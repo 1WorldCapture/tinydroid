@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL%203.0-2747FF" alt="License: AGPL 3.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-2747FF" alt="License: Apache 2.0"></a>
   <img src="https://img.shields.io/badge/runs%20on-Windows%20%C2%B7%20Linux%20%C2%B7%20browser-2747FF" alt="Runs on Windows, Linux and in the browser">
   <img src="https://img.shields.io/badge/Android-11%20(API%2030)-2747FF" alt="Android 11, API 30">
 </p>
@@ -83,6 +83,6 @@ A report about an app that fails, or a repair, helps just as much.
 
 ## License
 
-[GNU Affero General Public License 3.0](LICENSE). Android's system files and some libraries belong to others and have their own licenses, listed in [NOTICE](NOTICE).
+[Apache License 2.0](LICENSE). Android's system files and some libraries belong to others and have their own licenses, listed in [NOTICE](NOTICE).
 
 Android is a trademark of Google LLC. Tinydroid is an independent project and has no connection with Google.
