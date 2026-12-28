@@ -265,6 +265,8 @@ class Suara {
             t.play(); t.write(new short[9600], 0, 9600); Thread.sleep(60); eq(t.getPlaybackHeadPosition() > 0, true); e.release(); b.release(); l.release(); t.release(); eq(android.media.audiofx.AudioEffect.queryEffects().length >= 3, true);
             eq(((AudioManager) s.getSystemService(android.content.Context.AUDIO_SERVICE)).getParameters("apa"), "");
         });
-        s.test("tones", () -> { ToneGenerator g = new ToneGenerator(AudioManager.STREAM_MUSIC, 80); eq(g.startTone(ToneGenerator.TONE_DTMF_5, 100), true); eq(g.startTone(ToneGenerator.TONE_PROP_BEEP), true); g.stopTone(); g.release(); });
+        s.test("tones", () -> { ToneGenerator g = new ToneGenerator(AudioManager.STREAM_MUSIC, 80); eq(g.startTone(ToneGenerator.TONE_DTMF_5, 100), true); eq(g.startTone(ToneGenerator.TONE_PROP_BEEP), true);
+            // without a time it goes on until somebody ends it
+            AudioManager m = s.getSystemService(AudioManager.class); eq(g.startTone(ToneGenerator.TONE_DTMF_5), true); android.os.SystemClock.sleep(300); eq(m.isMusicActive(), true); g.stopTone(); eq(m.isMusicActive(), false); g.release(); });
     }
 }

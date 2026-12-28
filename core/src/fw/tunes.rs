@@ -295,7 +295,7 @@ pub fn register(n: &mut Nats) {
     n.n("native_finalize", end);
     n.n("getAudioSessionId", |_, _| Ok(8));
     n.n("stopTone", |vm, a| { quiet(vm, a); Ok(0) });
-    n.n("startTone", |vm, a| {
+    n.n("startTone(II)Z", |vm, a| {
         quiet(vm, a);
         let Some(t) = tones(vm, a) else { return Ok(0) };
         let (f, on, off, times) = tone(a.i(1));

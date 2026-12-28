@@ -59,6 +59,7 @@ class Teks {
             eq(Character.getType(0x1e900), (int) Character.UPPERCASE_LETTER); eq(Character.toLowerCase(0x1e900), 0x1e922); eq(Character.isTitleCase('ǅ'), true);
             eq(Character.getNumericValue('Ⅻ'), 12); eq(Character.getNumericValue('½'), -2); eq(Character.digit('٣', 10), 3); eq(Character.isLetter('²'), false); eq(Character.isIdeographic('字'), true);
             eq(Character.UnicodeScript.of('я'), Character.UnicodeScript.CYRILLIC); eq(Character.UnicodeBlock.of('€'), Character.UnicodeBlock.CURRENCY_SYMBOLS); eq(Character.isMirrored('≤'), true);
+            eq(Character.getName('é') + ", " + Character.getName(0x1f600) + ", " + Character.getName('한') + ", " + Character.getName(0xe000) + ", " + Character.getName(0x378), "LATIN SMALL LETTER E WITH ACUTE, GRINNING FACE, HANGUL SYLLABLE HAN, PRIVATE USE AREA E000, null"); eq("a☃b".split("\\N{SNOWMAN}").length, 2);
             eq(Character.getDirectionality('א'), Character.DIRECTIONALITY_RIGHT_TO_LEFT); eq(Character.isWhitespace('\u00a0'), false); eq(Character.isSpaceChar('\u00a0'), true); eq(Character.isJavaIdentifierStart('$'), true);
             eq("STRASSE ΣΑΣ".toLowerCase(Locale.ROOT), "strasse σας"); eq("ß ﬁ ŉ".toUpperCase(Locale.ROOT), "SS FI ʼN"); eq("I".toLowerCase(new Locale("tr")), "ı"); eq("Ａbc".equalsIgnoreCase("ａBC"), true);
             eq("a1 é٣_".replaceAll("\\w", "x"), "xx xxx"); eq("x\u2028y".split("\\R").length, 2); eq("Ünal".matches("\\p{Lu}\\p{Ll}+"), true); eq(new java.text.Bidi("abc אבג", 0).getRunCount(), 2);

@@ -171,6 +171,7 @@ final class Gambar {
             Bitmap b = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888); Canvas c = new Canvas(b); Paint p = new Paint(); p.setColor(R); c.drawLine(0, 0, 8, 0, p); c.drawPoint(3, 5, p); eq(b.getPixel(0, 0) == R && b.getPixel(7, 0) == R && b.getPixel(0, 1) == 0 && b.getPixel(3, 5) == R && b.getPixel(2, 5) == 0, true);
             p.setStrokeWidth(4); p.setStrokeWidth(-1); p.setTextSize(9); p.setTextSize(-2); eq(p.getStrokeWidth() + " " + p.getTextSize(), "4.0 9.0");
             Region r = new Region(1, 2, 5, 6); r.op(3, 3, 9, 9, Region.Op.UNION); Parcel q = Parcel.obtain(); r.writeToParcel(q, 0); q.setDataPosition(0); eq(Region.CREATOR.createFromParcel(q), r); q.recycle();
+            r = new Region(1, 2, 5, 6); eq(r.quickContains(new Rect(1, 2, 5, 6)) + " " + r.quickContains(new Rect(2, 3, 4, 7)) + " " + r.quickContains(2, 3, 4, 5) + " " + r.quickReject(new Rect(5, 2, 9, 6)) + " " + r.quickReject(new Rect(4, 5, 9, 9)), "true false true true false");
         });
         s.test("big pictures side by side", () -> {
             // others compute them: each thread gets its own, also one that is interrupted meanwhile, and what is broken comes back as nothing

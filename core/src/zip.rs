@@ -19,14 +19,25 @@ impl Entry {
             }
         }
     }
+    /// 0 its name, 1 what programs have to say about it, 2 what people have
+    pub fn part(p: *const u8, which: i32) -> &'static [u8] {
+        unsafe {
+            crate::mem::need(p, 46);
+            let n = [28, 30, 32].map(|o| rd16(std::slice::from_raw_parts(p, 46), o) as usize);
+            let (o, n) = match which { 0 => (46, n[0]), 1 => (46 + n[0], n[1]), 2 => (46 + n[0] + n[1], n[2]), _ => (46, 0) };
+            crate::mem::need(p, o + n);
+            std::slice::from_raw_parts(p.add(o), n)
+        }
+    }
 }
 impl Zip {
     pub fn open(vm: &mut Vm, path: &str) -> Option<Zip> { let d = vm.ext.files.map_file(path)?; Zip::parse(d, path) }
+    /// Where the list of entries ends
+    fn end(d: &[u8]) -> Option<usize> { (d.len().saturating_sub(66000)..=d.len().checked_sub(22)?).rev().find(|e| rd32(d, *e) == 0x0605_4b50) }
+    /// What people have to say about all of it
+    pub fn comment(&self) -> &'static [u8] { Zip::end(self.data).and_then(|e| self.data.get(e + 22..e + 22 + rd16(self.data, e + 20) as usize)).unwrap_or(&[]) }
     pub fn parse(data: &'static [u8], path: &str) -> Option<Zip> {
-        if data.len() < 22 { return None; }
-        let lo = data.len().saturating_sub(66000);
-        let mut e = data.len() - 22;
-        while rd32(data, e) != 0x0605_4b50 { if e == lo { return None; } e -= 1; }
+        let e = Zip::end(data)?;
         let count = rd16(data, e + 10) as u32;
         let cd = rd32(data, e + 16) as usize;
         if cd > data.len() { return None; }
@@ -44,6 +55,7 @@ impl Zip {
             tab[h] = o as u32;
             order.push(o as u32);
             o += 46 + n + rd16(data, o + 30) as usize + rd16(data, o + 32) as usize;
+            if o > data.len() { return None; }
         }
         Some(Zip { data, cd, count, tab, order, path: path.to_string() })
     }

@@ -812,6 +812,16 @@ impl Files {
         self.options.push((Rc::downgrade(&f), level, name, v));
     }
     pub fn option(&self, fd: i32, level: i32, name: i32) -> Option<u64> { if self.options.is_empty() { return None; } let f = self.get(fd).ok()?; self.options.iter().find(|o| o.0.as_ptr() == Rc::as_ptr(&f) && (o.1, o.2) == (level, name)).map(|o| o.3) }
+    /// Room for what will be written: the file gets that long, if the disk has so much left
+    pub fn reserve(&mut self, fd: i32, at: i64, len: i64) -> Result<(), i32> {
+        let f = self.get(fd)?;
+        let h = if let FKind::File(h) = f.borrow().kind { h } else { return Err(19) };
+        let Some(end) = at.checked_add(len).filter(|_| at >= 0 && len > 0) else { return Err(22) };
+        let n = self.fs.fstat(h)?.size;
+        if end as u64 <= n { return Ok(()); }
+        if end as u64 - n > self.fs.space().0 { return Err(28); }
+        self.fs.truncate(h, end as u64)
+    }
     pub fn get(&self, fd: i32) -> Result<Fd, i32> { if fd < 0 { return Err(EBADF); } self.fds.get(fd as usize).and_then(|x| x.clone()).ok_or(EBADF) }
     /// A library that lies in its archive as it is, at the beginning of a page, is read from there, as on a phone. None: it has to be written out, or is already.
     fn within(&mut self, path: &str) -> Option<u32> {

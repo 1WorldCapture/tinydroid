@@ -53,6 +53,8 @@ final class Radio {
             return d;
         }
         public boolean is5GHzBandSupported() { return true; }
+        /** Nobody can connect to this device. */
+        public int startLocalOnlyHotspot(ILocalOnlyHotspotCallback cb, String pkg, String feat, SoftApConfiguration c) { return WifiManager.LocalOnlyHotspotCallback.ERROR_GENERIC; }
     }
 
     /** The SIM card of the option --sim: a country, and neither number nor operator. */

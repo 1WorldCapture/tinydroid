@@ -408,7 +408,7 @@ unsafe extern "C" fn regexp(c: sq, _: c_int, v: *mut sq) {
     }
     let (mut m, n) = (Matcher::new((*re).clone()), t.len());
     m.set_input(t, 0, n);
-    sqlite3_result_int(c, m.run_at(0, true) as c_int);
+    sqlite3_result_int(c, m.run(true) as c_int);
     unsafe extern "C" fn gone(p: *mut c_void) { drop(Box::from_raw(p as *mut Rc<Regex>)); }
     if let Some(r) = own { sqlite3_set_auxdata(c, 0, Box::into_raw(Box::new(r)) as *mut c_void, Some(gone)); }
 }

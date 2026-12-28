@@ -29,8 +29,8 @@ pub fn register(n: &mut Nats) {
     n.n("getTzdbVersion", |vm, _| Ok(vm.str_new("2020a") as u64));
     n.class("Lcom/android/icu/util/CaseMapperNative;");
     fn turned(vm: &mut Vm, a: A, up: bool) -> NRes { let (s, l) = (vm.str_to16(a.r(0)), super::world::Tag::parse(&vm.str_get(a.r(1))).lang); let v = crate::casing::turn(&s, up, &l); if v == s { return Ok(a.r(0) as u64); } Ok(vm.str_utf16(&v) as u64) }
-    n.n("toLowerCase", |vm, a| turned(vm, a, false));
-    n.n("toUpperCase", |vm, a| turned(vm, a, true));
+    n.n("toLowerCase(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", |vm, a| turned(vm, a, false));
+    n.n("toUpperCase(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", |vm, a| turned(vm, a, true));
 
     // Thai, Chinese and so on have no spaces between their words, and the lists of their words lie in the second file. In an image without it (docs/building.md) a run of such letters is one word.
     n.class("Landroid/icu/text/RuleBasedBreakIterator;");
@@ -228,15 +228,16 @@ pub fn register(n: &mut Nats) {
     fn out(vm: &mut Vm, m: &Matcher, r: Ref, ok: bool) -> NRes { if ok { for i in 0..vm.heap.len(r).min(m.caps.len() as u32) { let mut v = m.caps[i as usize]; if m.caps[i as usize & !1] < 0 || m.caps[i as usize | 1] < 0 { v = -1; } iarr(vm, r, i, v); } } Ok(ok as u64) }
     n.n("getNativeFinalizer", |_, _| Ok(crate::finalizer::<Matcher>()));
     n.n("setInputImpl", |vm, a| { let t = vm.str_to16(a.r(2)); mt(a).set_input(t, a.u(3) as usize, a.u(4) as usize); Ok(0) });
-    n.n("findImpl", |vm, a| { let m = mt(a); m.matched = false; let ok = m.find_from(a.i(2).max(m.start as i32) as usize); out(vm, m, a.r(3), ok) });
+    // it forgets the region, as ICU does
+    n.n("findImpl", |vm, a| { let m = mt(a); m.region(0, m.text.len()); let ok = m.find_from(a.i(2).max(0) as usize); out(vm, m, a.r(3), ok) });
     n.n("findNextImpl", |vm, a| { let m = mt(a); let ok = m.find_next(); out(vm, m, a.r(2), ok) });
-    n.n("lookingAtImpl", |vm, a| { let m = mt(a); let s = m.start; let ok = m.run_at(s, false); out(vm, m, a.r(2), ok) });
-    n.n("matchesImpl", |vm, a| { let m = mt(a); let s = m.start; let ok = m.run_at(s, true); out(vm, m, a.r(2), ok) });
+    n.n("lookingAtImpl", |vm, a| { let m = mt(a); let ok = m.run(false); out(vm, m, a.r(2), ok) });
+    n.n("matchesImpl", |vm, a| { let m = mt(a); let ok = m.run(true); out(vm, m, a.r(2), ok) });
     n.n("groupCountImpl", |_, a| Ok(mt(a).re.groups as u64));
     n.n("hitEndImpl", |_, a| Ok(mt(a).hit_end as u64));
-    n.n("requireEndImpl", |_, _| Ok(0));
-    n.n("useAnchoringBoundsImpl", |_, _| Ok(0));
-    n.n("useTransparentBoundsImpl", |_, _| Ok(0));
+    n.n("requireEndImpl", |_, a| Ok(mt(a).need_end as u64));
+    n.n("useAnchoringBoundsImpl", |_, a| { mt(a).anchored = a.z(2); Ok(0) });
+    n.n("useTransparentBoundsImpl", |_, a| { mt(a).clear = a.z(2); Ok(0) });
     n.class("Ljava/util/TimeZone;");
     n.n("getSystemGMTOffsetID", |vm, _| Ok(vm.str_new("GMT") as u64));
     n.n("getSystemTimeZoneID", |vm, _| Ok(vm.str_new("Asia/Jakarta") as u64));

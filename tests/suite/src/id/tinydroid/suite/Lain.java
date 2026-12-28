@@ -4,6 +4,7 @@ import android.os.Binder;
 import android.os.Bundle;
 import android.os.Parcel;
 import android.os.ParcelFileDescriptor;
+import android.os.SystemClock;
 import java.io.*;
 import java.lang.invoke.*;
 import java.net.*;
@@ -230,6 +231,9 @@ class Lain {
             Socket b = new Socket("10.0.2.2", port); b.getOutputStream().write((me + "b").getBytes()); eq(b.getInputStream().read(), (int) '!'); String[] r = { null };
             Thread t = new Thread(() -> { try { r[0] = "" + b.getInputStream().read(); } catch (IOException e) { r[0] = e.getMessage(); } }); t.start(); Thread.sleep(50); b.close(); t.join(3000); eq(r[0], "Socket closed"); eq(end.apply("b"), "berakhir ");
             java.nio.channels.SocketChannel c = java.nio.channels.SocketChannel.open(new InetSocketAddress("10.0.2.2", port)); c.write(java.nio.ByteBuffer.wrap((me + "c").getBytes())); eq(c.read(java.nio.ByteBuffer.allocate(9)), 1); c.close(); eq(end.apply("c"), "berakhir ");
+            // how large its buffers are, and what else was set
+            try (java.nio.channels.SocketChannel h = java.nio.channels.SocketChannel.open()) { eq(h.getOption(java.net.StandardSocketOptions.SO_RCVBUF) >= 4096 && h.getOption(java.net.StandardSocketOptions.SO_SNDBUF) >= 4096, true); eq(h.getOption(java.net.StandardSocketOptions.SO_LINGER), -1); eq(h.getOption(java.net.StandardSocketOptions.TCP_NODELAY), false);
+                h.setOption(java.net.StandardSocketOptions.TCP_NODELAY, true).setOption(java.net.StandardSocketOptions.SO_RCVBUF, 50000).setOption(java.net.StandardSocketOptions.SO_LINGER, 3); eq(h.getOption(java.net.StandardSocketOptions.TCP_NODELAY), true); eq(h.getOption(java.net.StandardSocketOptions.SO_RCVBUF), 50000); eq(h.socket().getReceiveBufferSize(), 50000); eq(h.getOption(java.net.StandardSocketOptions.SO_LINGER), 3); }
             // it lives as long as it has another name
             Socket d = new Socket("10.0.2.2", port); d.getOutputStream().write((me + "d").getBytes()); eq(d.getInputStream().read(), (int) '!'); ParcelFileDescriptor m = ParcelFileDescriptor.fromSocket(d), p = m.dup(); m.close(); d.close();
             android.system.Os.write(p.getFileDescriptor(), "lagi".getBytes(), 0, 4); p.close(); eq(end.apply("d"), "berakhir lagi");
@@ -253,6 +257,22 @@ class Lain {
             java.nio.channels.SocketChannel c = java.nio.channels.SocketChannel.open(new InetSocketAddress(here, port)); eq(q.select(3000), 1); q.selectedKeys().clear(); java.nio.channels.SocketChannel a = l.accept(); eq(((InetSocketAddress) a.getRemoteAddress()).getPort(), ((InetSocketAddress) c.getLocalAddress()).getPort()); eq(((InetSocketAddress) c.getRemoteAddress()).getPort(), port);
             a.configureBlocking(false); java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(10); eq(a.read(b), 0); a.register(q, java.nio.channels.SelectionKey.OP_READ); c.write(java.nio.ByteBuffer.wrap("halo".getBytes())); eq(q.select(3000), 1); q.selectedKeys().clear(); eq(a.read(b), 4);
             c.close(); eq(q.select(3000), 1); eq(a.read(b), -1); a.close(); l.close(); q.close();
+        });
+        s.test("what waits at a channel, woken", () -> {
+            Thread me = Thread.currentThread(); java.nio.channels.Selector q = java.nio.channels.Selector.open();
+            for (Runnable r : new Runnable[] { q::wakeup, q::wakeup, me::interrupt }) {
+                Thread t = new Thread(() -> { SystemClock.sleep(60); r.run(); }); long at = SystemClock.uptimeMillis(); t.start(); eq(q.select(5000), 0); t.join(); long ms = SystemClock.uptimeMillis() - at; if (ms < 50 || ms > 3000) throw new AssertionError("woken after " + ms + " ms");
+            }
+            eq(Thread.interrupted(), true);
+            // one that comes too early counts for the next question, and several count as one
+            q.wakeup(); q.wakeup(); long at = SystemClock.uptimeMillis(); eq(q.select(5000), 0); long early = SystemClock.uptimeMillis() - at; eq(q.select(60), 0); long all = SystemClock.uptimeMillis() - at; eq(early < 3000 && all - early >= 55, true); q.close();
+            // a channel ends when the thread that waits there is interrupted, and whoever waits hears when somebody else ends it
+            for (int k = 0; k < 4; k++) for (boolean end : new boolean[] { false, true }) {
+                java.nio.channels.ServerSocketChannel l = java.nio.channels.ServerSocketChannel.open(); l.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0)); String[] got = { "still waits" }; java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(9);
+                java.nio.channels.Channel c = k == 0 ? java.nio.channels.Pipe.open().source() : k == 1 ? java.nio.channels.SocketChannel.open(l.getLocalAddress()) : k == 2 ? l : java.nio.channels.DatagramChannel.open().bind(new InetSocketAddress(0));
+                Thread t = new Thread(() -> { try { if (c instanceof java.nio.channels.DatagramChannel) ((java.nio.channels.DatagramChannel) c).receive(b); else if (c == l) l.accept(); else ((java.nio.channels.ReadableByteChannel) c).read(b); got[0] = "nothing"; } catch (Throwable e) { got[0] = e.getClass().getSimpleName(); } });
+                t.start(); SystemClock.sleep(50); if (end) c.close(); else t.interrupt(); t.join(3000); eq(k + " " + got[0] + " " + c.isOpen(), k + (end ? " AsynchronousCloseException" : " ClosedByInterruptException") + " false"); l.close();
+            }
         });
         s.test("live objects in parcels", () -> {
             // a bundle is read when the parcel that it came with is long gone, and its places are taken by others

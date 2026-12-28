@@ -113,9 +113,9 @@ fn rt_over(vm: &mut Vm) {
 }
 
 struct Vis { s: SurfRc, r: IRect, x: f32, y: f32, sx: f32, sy: f32, a: f32, clip: IRect, /* one can see through the window, but what is in it covers the whole screen (`look`) */ page: std::cell::Cell<bool> }
-fn flatten(vm: &Vm) -> Vec<Vis> {
+/// What one can see on the screen, or on this display of an app, the lowest first
+fn flatten(vm: &Vm, board: Option<&SurfRc>, full: &IRect) -> Vec<Vis> {
     let live: Vec<SurfRc> = vm.ext.fw.surfs.iter().filter_map(|w| w.upgrade()).filter(|s| !s.borrow().dead).collect();
-    let full = IRect::new(0, 0, vm.ext.fw.screen.w, vm.ext.fw.screen.h);
     let mut out = vec![];
     fn parent(s: &SurfRc) -> Option<SurfRc> { s.borrow().parent.as_ref().and_then(|p| p.upgrade()) }
     fn stack(s: &SurfRc) -> Option<SurfRc> { let b = s.borrow(); match &b.rel { Some((r, _)) => r.upgrade(), None => b.parent.as_ref().and_then(|p| p.upgrade()) } }
@@ -141,10 +141,38 @@ fn flatten(vm: &Vm) -> Vec<Vis> {
         }
         for (z, k) in &kids { if *z >= 0 { walk(k, live, full, out, depth + 1); } }
     }
-    let mut roots: Vec<(i32, SurfRc)> = live.iter().filter(|s| stack(s).is_none()).map(|s| (s.borrow().z, s.clone())).collect();
+    if let Some(b) = board { walk(b, &live, full, &mut out, 0); return out; }
+    let aside = |s: &SurfRc| vm.ext.fw.boards.iter().any(|b| b.s.as_ptr() == Rc::as_ptr(s));
+    let mut roots: Vec<(i32, SurfRc)> = live.iter().filter(|s| stack(s).is_none() && !aside(s)).map(|s| (s.borrow().z, s.clone())).collect();
     roots.sort_by_key(|r| r.0);
-    for (_, r) in &roots { walk(r, &live, &full, &mut out, 0); }
+    for (_, r) in &roots { walk(r, &live, full, &mut out, 0); }
     out
+}
+/// A display that an app has made for itself (tinydroid/Boards.java), the surface that gets its pictures, and what was on the last one
+pub struct Board { s: Weak<RefCell<Surf>>, to: Option<SurfRc>, was: Vec<(u64, u64, IRect, u32)> }
+/// Something is new on a display of an app: all that lies there goes into its surface as one picture, and one can see through where nothing is.
+fn boards(vm: &mut Vm) {
+    let mut all = std::mem::take(&mut vm.ext.fw.boards);
+    all.retain(|b| b.s.strong_count() > 0);
+    for b in &mut all {
+        let (Some(s), Some(to)) = (b.s.upgrade(), b.to.clone()) else { continue };
+        let full = { let s = s.borrow(); IRect::new(0, 0, s.w, s.h) };
+        let vis = flatten(vm, Some(&s), &full);
+        let now: Vec<_> = vis.iter().map(|v| { let mut s = v.s.borrow_mut(); s.dirty = false; (s.id, s.frames, v.r, v.a.to_bits()) }).collect();
+        if full.empty() || to.borrow().dead || now == b.was && !vm.ext.fw.anims.moving() { continue; }
+        b.was = now;
+        let p = Bmp::new(full.r, full.b, Fmt::Rgba);
+        for (i, v) in vis.iter().enumerate() {
+            let clip = if matches!(v.s.borrow().c, Content::Root(_)) { v.clip } else { v.r };
+            if clip.empty() { continue; }
+            let mut r = Ren::new(Target { p: p.px.borrow_mut().as_mut_ptr(), w: p.w, h: p.h, stride: p.stride(), fmt: Fmt::Rgba }, clip);
+            r.under = Some(Under::Own(holes(&vis, i)));
+            v.draw(&mut r);
+            if let Content::Buf(b) = &v.s.borrow().c { if let Some(f) = &b.gl { f.rest(); } }
+        }
+        queue(vm, &to, Rc::new(p));
+    }
+    vm.ext.fw.boards = all;
 }
 /// A window as it was on the last picture: where, how it is put there, and everything that it painted, which may be more than its size
 #[derive(Clone, Copy)]
@@ -227,12 +255,13 @@ fn look(vm: &mut Vm, vis: &[Vis], full: &IRect) -> (Vec<Item>, Vec<IRect>, bool)
 /// Show what changed. Returns true if anything did.
 pub fn compose(vm: &mut Vm) -> bool {
     use super::ledger::{ticks, COPY, HAND, LOOK, PAINT};
+    if !vm.ext.fw.boards.is_empty() { boards(vm); }
     if vm.ext.fw.screen.wait != 0 { if vm.host.now() < vm.ext.fw.screen.wait { rt_schedule(vm); return false; } vm.ext.fw.screen.wait = 0; }
     let from = if vm.ext.fw.pulse.cost.is_some() { vm.host.spent() } else { 0 };
     let (start, mut inked) = (crate::gl::show::now(), 0);
     let began = ticks();
-    let vis = flatten(vm);
     let full = IRect::new(0, 0, vm.ext.fw.screen.w, vm.ext.fw.screen.h);
+    let vis = flatten(vm, None, &full);
     let (items, more, drawn) = look(vm, &vis, &full);
     let new = plan(&items, &full, &more, true);
     vm.ext.fw.ledger.add(LOOK, began);
@@ -779,6 +808,16 @@ pub fn register(n: &mut Nats) {
     n.n("nativeMirrorSurface", |_, _| Ok(0));
     n.n("nativeGetPhysicalDisplayIds", |vm, _| Ok(vm.arr_longs(&[0]) as u64));
 
+    n.class("Ltinydroid/Boards;");
+    n.n("into", |vm, a| {
+        let s = sf(native_of(vm, a.r(0), "mNativeObject")).clone();
+        let to = match native_of(vm, a.r(1), "mNativeObject") { 0 => None, h => Some(sf(h).clone()) };
+        let all = &mut vm.ext.fw.boards;
+        match all.iter_mut().find(|b| b.s.as_ptr() == Rc::as_ptr(&s)) { Some(b) => (b.to, b.was) = (to, vec![]), None => all.push(Board { s: Rc::downgrade(&s), to, was: vec![] }) }
+        rt_schedule(vm);
+        Ok(0)
+    });
+
     n.class("Landroid/view/Surface;");
     n.n("nativeCreateFromSurfaceControl", |_, a| Ok(crate::handle(sf(a.j(0)).clone())));
     n.n("nativeGetFromSurfaceControl", |_, a| { let s = sf(a.j(2)); if a.j(0) != 0 && Rc::ptr_eq(sf(a.j(0)), s) { return Ok(a.j(0) as u64); } Ok(crate::handle(s.clone())) });
@@ -990,7 +1029,7 @@ pub fn register(n: &mut Nats) {
     n.n("isRect", |vm, a| Ok((me(vm, a.r(0)).len() == 1) as u64));
     n.n("isComplex", |vm, a| Ok((me(vm, a.r(0)).len() > 1) as u64));
     n.n("contains", |vm, a| Ok(me(vm, a.r(0)).iter().any(|r| r.l <= a.i(1) && r.r > a.i(1) && r.t <= a.i(2) && r.b > a.i(2)) as u64));
-    n.n("quickContains", |vm, a| { let v = me(vm, a.r(0)); Ok((v.len() == 1 && v[0].l <= a.i(1) && v[0].t <= a.i(2) && v[0].r >= a.i(3) && v[0].b >= a.i(4)) as u64) });
+    n.n("quickContains(IIII)Z", |vm, a| { let v = me(vm, a.r(0)); Ok((v.len() == 1 && v[0].l <= a.i(1) && v[0].t <= a.i(2) && v[0].r >= a.i(3) && v[0].b >= a.i(4)) as u64) });
     n.n("quickReject(IIII)Z", |vm, a| Ok(rb(me(vm, a.r(0))).sect(&IRect::new(a.i(1), a.i(2), a.i(3), a.i(4))).empty() as u64));
     n.n("quickReject(Landroid/graphics/Region;)Z", |vm, a| { let o = rb(me(vm, a.r(1))); Ok(rb(me(vm, a.r(0))).sect(&o).empty() as u64) });
     fn moved(vm: &mut Vm, a: A, to: Ref) -> NRes { let v: Vec<IRect> = me(vm, a.r(0)).iter().map(|r| IRect::new(r.l + a.i(1), r.t + a.i(2), r.r + a.i(1), r.b + a.i(2))).collect(); *me(vm, if to == 0 { a.r(0) } else { to }) = v; Ok(0) }

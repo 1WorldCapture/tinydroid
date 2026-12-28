@@ -147,8 +147,14 @@ pub fn register(n: &mut Nats) {
     n.n("isExclusiveBindAvailable", |_, _| Ok(-1i32 as u32 as u64));
     // the address that means any is one of IPv6 in Android, and a channel that knows only IPv4 refuses it
     n.n("isIPv6Available0", |_, _| Ok(1));
-    n.n("setIntOption0", |vm, a| { if a.i(2) == 1 && matches!(a.i(3), 2 | 15) && a.i(4) != 0 { let fd = fd_int(vm, a.r(0)); if let Some(h) = net(vm, fd) { vm.host.net_share(h); } } Ok(0) });
-    for k in ["canIPv6SocketJoinIPv4Group0", "canJoin6WithIPv4Group0", "initIDs", "getIntOption0", "joinOrDrop4", "joinOrDrop6", "setInterface4", "setInterface6", "getInterface4", "getInterface6"] { n.n(k, |_, _| Ok(0)); }
+    n.n("setIntOption0", |vm, a| { let fd = fd_int(vm, a.r(0)); if a.i(2) == 1 && matches!(a.i(3), 2 | 15) && a.i(4) != 0 { if let Some(h) = net(vm, fd) { vm.host.net_share(h); } } vm.ext.files.set_option(fd, a.i(2), a.i(3), a.u(4) as u64); Ok(0) });
+    // programs make buffers as large as they are told that those of the machine are. Linux says twice what it was asked for, and with `a.z(1)` that is taken back
+    n.n("getIntOption0", |vm, a| {
+        let fd = fd_int(vm, a.r(0));
+        let n = vm.ext.files.option(fd, a.i(2), a.i(3));
+        Ok(match (a.i(2), a.i(3)) { (1, 7 | 8) => n.unwrap_or(106496) << !a.z(1) as u32, (1, 13) => n.unwrap_or(-1i32 as u32 as u64), _ => n.unwrap_or(0) })
+    });
+    for k in ["canIPv6SocketJoinIPv4Group0", "canJoin6WithIPv4Group0", "initIDs", "joinOrDrop4", "joinOrDrop6", "setInterface4", "setInterface6", "getInterface4", "getInterface6"] { n.n(k, |_, _| Ok(0)); }
     // (descriptor, prefer IPv6, exclusive, address, port)
     n.n("bind0", |vm, a| { let fd = fd_int(vm, a.r(0)); let ip = if a.r(3) == 0 { vec![0; 4] } else { inet_bytes(vm, a.r(3)) }; match crate::a64::proc::bind(vm, fd, &ip, a.u(4) as u16) { Ok(()) => Ok(0), Err(e) => refuse(vm, e) } });
     n.n("listen", |vm, a| { let fd = fd_int(vm, a.r(0)); match crate::a64::proc::listen(vm, fd) { Ok(()) => Ok(0), Err(e) => refuse(vm, e) } });
@@ -242,7 +248,7 @@ pub fn register(n: &mut Nats) {
         let (p, k) = (a.j(1) as usize, a.i(3).max(0) as usize);
         wait(vm, a.j(4), &mut |vm| { let mut c = 0; for i in 0..k { unsafe { let q = (p + i * 8) as *mut u32; let fd = *q as i32; let ev = *q.add(1) & 0xffff; let r = if fd < 0 { 0 } else { ready(vm, fd, ev) }; *q.add(1) = ev | r << 16; if r != 0 { c += 1; } } } c })
     });
-    n.n("interrupt", |vm, a| { let _ = vm.ext.files.write(a.i(0), &[1], None); wake_io(vm); Ok(0) });
+    n.n("interrupt(I)V", |vm, a| { let _ = vm.ext.files.write(a.i(0), &[1], None); wake_io(vm); Ok(0) });
 
     // ---- AsynchronousSocketChannel: threads that wait for an epoll ----
     n.class("Lsun/nio/ch/EPoll;");
@@ -260,7 +266,7 @@ pub fn register(n: &mut Nats) {
         for i in 0..2 { let fd = vm.ext.files.add(OpenFile { kind: FKind::Chan(Some(q[i].clone()), Some(q[1 - i].clone())), pos: 0, flags: 2, path: String::new() }); vm.heap.w32(a.r(0), 8 + i as u32 * 4, fd as u32); }
         Ok(0)
     });
-    n.n("interrupt", |vm, a| { let _ = vm.ext.files.write(a.i(0), &[1], None); wake_io(vm); Ok(0) });
+    n.n("interrupt(I)V", |vm, a| { let _ = vm.ext.files.write(a.i(0), &[1], None); wake_io(vm); Ok(0) });
     n.n("drain1", |vm, a| { let _ = vm.ext.files.read(a.i(0), &mut [0], None, &mut |_| {}); Ok(0) });
     n.n("close0", |vm, a| { let _ = crate::a64::proc::close(vm, a.i(0)); wake_io(vm); Ok(0) });
     n.class("Lsun/nio/ch/UnixAsynchronousServerSocketChannelImpl;");

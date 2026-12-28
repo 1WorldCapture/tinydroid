@@ -82,7 +82,7 @@ public abstract class Ops extends IAppOpsService.Stub {
 
     public int checkPackage(int uid, String p) { return uid(p) == uid ? 0 : AppOpsManager.MODE_ERRORED; }
     public int checkOperation(int op, int uid, String p) { int m = uid(p) >= 0 && uid(p) != uid ? AppOpsManager.MODE_ERRORED : mode(op, p); return m == AppOpsManager.MODE_FOREGROUND ? 0 : m; }
-    public int checkOperationRaw(int op, int uid, String p, String f) { return mode(op, p); }
+    public int checkOperationRaw(int op, int uid, String p) { return mode(op, p); }
     public int checkAudioOperation(int op, int usage, int uid, String p) { return checkOperation(op, uid, p); }
     public int noteOperation(int op, int uid, String p, String f, boolean async, String msg, boolean stack) {
         int m = checkOperation(op, uid, p);
