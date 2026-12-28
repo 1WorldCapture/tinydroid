@@ -79,7 +79,7 @@ pub unsafe extern "C" fn boot(w: i32, h: i32, dpi: i32, level: i32, open: *mut u
     let mut c = Config { w, h, dpi, cache: "/data/cache".into(), ..Default::default() };
     let here: Vec<&str> = apps.next().unwrap_or("").split(' ').collect();
     if let [shown, counts, zone, hours] = here[..] {
-        let set = f.map_system("/data/system/setelan").map_or(String::new(), |d| String::from_utf8_lossy(d).into_owned());
+        let set = f.map_system("/data/system/prefs").map_or(String::new(), |d| String::from_utf8_lossy(d).into_owned());
         c.here(tinydroid_core::machine::languages(&shown.split(',').map(|s| s.to_string()).collect::<Vec<_>>(), counts), zone.into(), match hours { "24" => Some(true), "12" => Some(false), _ => None }, &set);
     }
     for l in apps { if let Some((p, i)) = l.rsplit_once(' ') { f.bind(p, i.parse().unwrap_or(0)); } }

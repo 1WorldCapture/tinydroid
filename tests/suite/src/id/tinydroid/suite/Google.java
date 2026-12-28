@@ -76,9 +76,9 @@ final class Google {
             eq(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/about")).resolveActivity(pm).getClassName(), "tinydroid.Peramban");
             // the page says how it is, and where else the app may be
             Buku.Minta.got.clear(); s.runOnUiThread(() -> s.startActivity(new Intent(s, Buku.Minta.class).putExtra("i", i)));
-            Buku.until(s, () -> Touch.windows().stream().anyMatch(w -> w.hasWindowFocus() && Touch.see(w).startsWith("Tidak ada Play Store di sini | org.contoh | "))); String[] see = { "" };
-            Buku.until(s, () -> { for (android.view.View w : Touch.windows()) if (w.hasWindowFocus()) see[0] = Touch.see(w); return true; }); eq(see[0].endsWith(" | Cari di situs F-Droid | Buka di browser komputer | Batal | "), true);
-            Touch.tap(s, "Batal"); eq(Buku.Minta.got.poll(10, java.util.concurrent.TimeUnit.SECONDS), "9 0");
+            Buku.until(s, () -> Touch.windows().stream().anyMatch(w -> w.hasWindowFocus() && Touch.see(w).startsWith("There is no Play Store here | org.contoh | "))); String[] see = { "" };
+            Buku.until(s, () -> { for (android.view.View w : Touch.windows()) if (w.hasWindowFocus()) see[0] = Touch.see(w); return true; }); eq(see[0].endsWith(" | Search on the F-Droid site | Open in the computer's browser | Cancel | "), true);
+            Touch.tap(s, "Cancel"); eq(Buku.Minta.got.poll(10, java.util.concurrent.TimeUnit.SECONDS), "9 0");
         });
         s.test("where an app has come from", () -> {
             // this one was put here by hand: nobody has brought it

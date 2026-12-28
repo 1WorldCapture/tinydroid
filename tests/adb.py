@@ -70,7 +70,7 @@ class Device:
     def __init__(self, bin, img, port, adb):
         self.dir = tempfile.mkdtemp(); self.n = self.bad = 0; self.name = f'localhost:{port}'; self.adb = adb; self.log = open(f'{self.dir}/log', 'wb')
         self.env = os.environ | {'ANDROID_ADB_SERVER_PORT': str(port + 8000), 'HOME': f'{self.dir}/home', 'ANDROID_ADB_LOG_PATH': f'{self.dir}/adb.log'}; os.mkdir(f'{self.dir}/home')
-        self.args = [bin, '--sys', img, '--data', f'{self.dir}/data', '--adb', str(port), '--net', '--log', '4']; self.port = port
+        self.args = [bin, '--sys', img, '--data', f'{self.dir}/data', '--adb', str(port), '--net', '--locale', 'en-US', '--log', '4']; self.port = port
         self.go()
     def go(self, *more):
         self.p = subprocess.Popen([*self.args, *more, '--script', 'wait 900000'], stdout=self.log, stderr=self.log, stdin=subprocess.DEVNULL)
@@ -149,7 +149,7 @@ def hands(d):
     d.like('its views', 'android.widget.EditText', d.out('dumpsys activity top'))
     d.says('monkey: events', 0, '^Events injected: 60$', 'shell', f'monkey -p {DEV} -s 7 --throttle 5 60')
     d.sh('am start -n %s/id.tinydroid.dev.Main --es do ask' % DEV); d.ok('the question is there', d.until(asks), d.out('dumpsys window'))
-    d.out('uiautomator dump /sdcard/x.xml'); b = [x.get('bounds') for x in XML.fromstring(d.out('cat /sdcard/x.xml')).iter('node') if x.get('text', '').upper() == 'IZINKAN']
+    d.out('uiautomator dump /sdcard/x.xml'); b = [x.get('bounds') for x in XML.fromstring(d.out('cat /sdcard/x.xml')).iter('node') if x.get('text', '').upper() == 'ALLOW']
     x = [int(v) for v in re.findall(r'\d+', b[0])] if b else [0] * 4; d.says('a question above an app under development', 0, '^$', 'shell', f'input tap {(x[0] + x[2]) // 2} {(x[1] + x[3]) // 2}'); d.hears('and its answer', '^allowed true$')
     # what comes while the device goes over to another app is not lost
     d.sh('input keyevent HOME'); d.says('a command between two apps', 0, '^Starting: ', 'shell', f'am start -n {REL}/id.tinydroid.dev.Main'); d.ok('and it is done', d.front(REL), d.out('dumpsys window'))
@@ -231,7 +231,7 @@ def shell(d):
     d.open(DEV); d.open(REL); d.eq('nobody is root', d.out('id -u; ls /system/bin/su /system/xbin/su /sbin/su 2>/dev/null; which su; getenforce'), '2000\nEnforcing')
     for p in (DEV, REL): no('the folder of an app', f'ls /data/data/{p}'); no('by its other name', f'ls /data/user/0/{p}/files'); no('to write there', f'echo x > /data/data/{p}/x'); no('to go there', f'cd /data/data/{p} || exit 1')
     for p in ('/data', '/data/data', '/data/user/0', '/data/app', '/data/system', '/data/system/apps', '/data/cache', '/data/misc', '/data/local', '/data/property', '/data/../data/system'): no(p, f'ls {p}')
-    for c in ('cat /data/system/packages.xml', 'cp -r /data/system /sdcard/s', 'find /data/system', 'mkdir /data/x', 'rm -r /data/system/apps', 'touch /data/app/x', f'mv /data/data/{REL} /sdcard/r', 'cat /proc/self/fd/9', 'cat /proc/4321/maps', 'sed -i s/a/b/ /data/system/setelan'): no(c, c)
+    for c in ('cat /data/system/packages.xml', 'cp -r /data/system /sdcard/s', 'find /data/system', 'mkdir /data/x', 'rm -r /data/system/apps', 'touch /data/app/x', f'mv /data/data/{REL} /sdcard/r', 'cat /proc/self/fd/9', 'cat /proc/4321/maps', 'sed -i s/a/b/ /data/system/prefs'): no(c, c)
     d.like('closed: pull', 'Permission denied', d.a('pull', f'/data/data/{REL}', d.dir)[1]); d.like('closed: push', 'Permission denied', d.a('push', APK['dev'], f'/data/data/{REL}/x')[1]); d.eq('closed: nothing was written', d.out('ls /sdcard/s /sdcard/r 2>/dev/null'), '')
     d.says('the apps themselves can be read', 0, '^[1-9][0-9]*$', 'shell', f'wc -c < $(pm path {REL} | cut -d: -f2)'); d.says('and pulled', 0, '1 file pulled', 'pull', d.out(f'pm path {REL}').split(':')[1], f'{d.dir}/x.apk')
     d.says('a place for everybody', 0, '^a$', 'shell', 'mkdir -p /data/local/tmp/q; echo a > /data/local/tmp/q/a; cat /data/local/tmp/q/a; rm -r /data/local/tmp/q')
@@ -248,7 +248,7 @@ def shell(d):
         c = f'{d.dir}/p.c'; open(c, 'w').write('int open(const char *, int, ...); int getuid(void); int printf(const char *, ...); int main(int n, char **a) { for (int i = 1; i < n; i++) printf("%d ", open(a[i], 0) >= 0); printf("%d\\n", getuid()); return 0; } extern void exit(int); void _start(void) { __asm__("mov x0, sp\\n b go"); } void go(long *s) { exit(main(*s, (char **) (s + 1))); }')
         L = f'{d.args[2]}/system/lib64/libc.so'; r = subprocess.run(['clang', '--target=aarch64-linux-android30', '-O2', '-fPIC', '-pie', '-Wl,-e,_start,--dynamic-linker=/system/bin/linker64', '-nostdlib', '-fuse-ld=lld', '-o', f'{d.dir}/p', c, L], capture_output=True, text=True)
         d.eq('a program is built', r.returncode, 0) if r.returncode else None
-        d.a('push', f'{d.dir}/p', '/data/local/tmp/p'); f = f'/data/data/{DEV}/files/a /data/data/{REL} /data/system/setelan /system/build.prop /data/local/tmp/p /system/etc/fonts.xml'
+        d.a('push', f'{d.dir}/p', '/data/local/tmp/p'); f = f'/data/data/{DEV}/files/a /data/data/{REL} /data/system/prefs /system/build.prop /data/local/tmp/p /system/etc/fonts.xml'
         d.eq('a program sees no more', d.out(f'chmod 755 /data/local/tmp/p; /data/local/tmp/p {f}').split(), '0 0 0'.split() + d.out(f'for i in /system/build.prop /data/local/tmp/p /system/etc/fonts.xml; do cat $i > /dev/null 2>&1 && echo 1 || echo 0; done').split() + ['2000'])
         d.like('nor with run-as', '^1 0 0 . 1 1 10085$', d.out(f'run-as {DEV} /data/local/tmp/p {f}'))
 
@@ -263,7 +263,7 @@ def installer(d):
         d.out('uiautomator dump /sdcard/x.xml'); b = [x.get('bounds') for x in XML.fromstring(d.out('cat /sdcard/x.xml')).iter('node') if x.get('text', '').lower() == t.lower()]
         if not b: return False
         x = [int(v) for v in re.findall(r'\d+', b[0])]; d.out(f'input tap {(x[0] + x[2]) // 2} {(x[1] + x[3]) // 2}'); return True
-    d.ok('and says yes', d.until(lambda: press('Pasang')), d.out('cat /sdcard/x.xml')); d.hears('it is installed', '^status 0$')
+    d.ok('and says yes', d.until(lambda: press('Install')), d.out('cat /sdcard/x.xml')); d.hears('it is installed', '^status 0$')
     d.like('pm list packages -i', f'^package:{REL}  installer={DEV}$', d.out('pm list packages -i')); d.eq('the app that was brought knows by whom', said(REL), DEV)
     d.a('uninstall', DEV); d.eq('a store that is gone is none', said(REL), 'null')
     # a released app that wants to bring one: that is for a person to allow

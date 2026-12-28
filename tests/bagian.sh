@@ -32,6 +32,7 @@ is "nothing is left over" "$(ls -A $T/data/data/app)" id.tinydroid.bagian
 # an archive that lies among the apps is installed and goes
 rm -rf $T/data; mkdir -p $T/data/data/app; cp $T/a.xapk $T/data/data/app/; run --data $T/data --script "wait 4000"
 is "put there by hand" "$(ls -A $T/data/data/app)" id.tinydroid.bagian
-for a in "e.xapk:hanya sebagian" "f.xapk:prosesor lain"; do rm -rf $T/data; run $T/${a%%:*} --data $T/data --script "wait 3000"; is "${a%%:*} is refused" "$(ls -A $T/data/data/app)$(grep -ac 'not installed' $T/log)" 1; done
+# (the log has the words of Android, and is in English, whatever the device speaks)
+for a in "e.xapk:Missing split" "f.xapk:only has code for other processors"; do rm -rf $T/data; run $T/${a%%:*} --data $T/data --script "wait 3000"; is "${a%%:*} is refused" "$(ls -A $T/data/data/app)$(grep -a 'not installed' $T/log | grep -c "${a#*:}")" 1; done
 [ -n "$KEEP" ] && cp -r $T/s $T/*.xapk $T/*.apk[sm] $KEEP; cp $T/log /tmp/bagian.log; rm -rf $T
 echo "bagian: $N ok, $E failed"; [ $E = 0 ]

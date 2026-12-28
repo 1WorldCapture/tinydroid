@@ -9,8 +9,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
-        <activity android:name=".Berkas" android:label="Berkas" android:theme="@style/Files" android:launchMode="singleTop" />
-        <activity android:name=".Atur" android:label="Setelan" android:theme="@style/Files" />
-        <activity android:name=".Lihat" android:label="Berkas" android:theme="@style/Files" />
+        <activity android:name=".Berkas" android:theme="@style/Files" android:launchMode="singleTop" />
+        <activity android:name=".Atur" android:theme="@style/Files" />
+        <activity android:name=".Lihat" android:theme="@style/Files" />
     </application>
 </manifest>

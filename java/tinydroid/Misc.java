@@ -20,6 +20,8 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
+import static tinydroid.Sys.tr;
+
 /** Small services; everything not written here answers with a default. */
 public final class Misc {
     static boolean online() { return SystemProperties.getBoolean("tinydroid.net", true); }
@@ -207,7 +209,7 @@ public final class Misc {
         public StorageVolume[] getVolumeList(int uid, String pkg, int flags) {
             File f = new File("/storage/emulated/0");
             f.mkdirs();
-            return new StorageVolume[] { new StorageVolume("emulated;0", f, f, "Penyimpanan bersama", true, false, true, false, 0L, UserHandle.of(0), null, Environment.MEDIA_MOUNTED) };
+            return new StorageVolume[] { new StorageVolume("emulated;0", f, f, tr("Internal shared storage"), true, false, true, false, 0L, UserHandle.of(0), null, Environment.MEDIA_MOUNTED) };
         }
         public VolumeInfo[] getVolumes(int flags) {
             VolumeInfo v = new VolumeInfo(VolumeInfo.ID_EMULATED_INTERNAL + ";0", VolumeInfo.TYPE_EMULATED, null, null), p = new VolumeInfo(VolumeInfo.ID_PRIVATE_INTERNAL, VolumeInfo.TYPE_PRIVATE, null, null);

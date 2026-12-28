@@ -1,7 +1,7 @@
 #!/bin/bash
 # together.sh [scene...]: what is new only where several parts of the runtime meet (tests/together). photos: photos that are packed, painted by several at once: the same pictures as from one
 # painter and with nothing packed. moves: code from files, classes in other places, and objects that move meanwhile. versions: an app is replaced by another version and that by the first again, and
-# what each has learned (kode, panas, tempat, fakta) stays there in all mixtures: it computes what an ordinary Java machine does. finals: what waits for its finalizer
+# what each has learned (code, warm, places, facts) stays there in all mixtures: it computes what an ordinary Java machine does. finals: what waits for its finalizer
 # is packed and moved. answer: garbage that was packed while it was alive is found although nothing rests. A line for each finding, and at the end how many. From outside: BIN or P, SYS, O (logs), ARGS
 cd "$(dirname "$0")/.."; . tools/dev/env.sh; [ -n "$P" ] && BIN=target/$P/tinydroid; O=$(realpath -m ${O:-target/together}); D=$(mktemp -d); mkdir -p $O; rm -f $O/*.log $O/*.ok $O/*.bad $O/*.png
 for v in 1 2; do
@@ -28,10 +28,10 @@ moves() { N=moves; for i in 1 2 3; do
     TINYDROID_KEPT=1000 TINYDROID_NEAR=$((i + 1)) ${MORE:+env $MORE} go $i 1 $D/p moves "wait 13000; jit; mem" --trace gc --budget 20; same 1 30; sees "objects moved" 'moved #[0-9]+: [1-9]'; sees "all of them are right" 'moves [2-9]: all right'
     [ $i = 1 ] || sees "code from files" 'kept: .*KiB; [1-9][0-9]* of them'; done; }
 versions() { N=versions; local S=$D/v/data/system k m i
-  learn() { for i in 1 2; do TINYDROID_KEPT=1000 go $2-$i $1 $D/v sums "wait $((i == 1 ? 22000 : 5000)); jit"; same $1 12; done; sees "code from files" 'kept: .*KiB; [1-9][0-9]* of them'; ls $S/kode-* $S/panas-* $S/tempat-* > /dev/null; yes "$2: it has learned" $((1 - $?)); }
+  learn() { for i in 1 2; do TINYDROID_KEPT=1000 go $2-$i $1 $D/v sums "wait $((i == 1 ? 22000 : 5000)); jit"; same $1 12; done; sees "code from files" 'kept: .*KiB; [1-9][0-9]* of them'; ls $S/code-* $S/warm-* $S/places-* > /dev/null; yes "$2: it has learned" $((1 - $?)); }
   learn 1 one; cp -a $S $D/s1; learn 2 two; cp -a $S $D/s2; learn 1 back
   # of each kind either what the first version has written or what the second one has
-  for m in {1..7}; do for v in 1 2; do rm -rf $D/m$m$v; mkdir -p $D/m$m$v; cp -a $D/v/. $D/m$m$v; i=0; for k in kode panas tempat; do i=$((i + 1)); rm -f $D/m$m$v/data/system/$k-*; cp -a $D/s$((1 + (m >> (i - 1) & 1)))/$k-* $D/m$m$v/data/system/; done; done; done
+  for m in {1..7}; do for v in 1 2; do rm -rf $D/m$m$v; mkdir -p $D/m$m$v; cp -a $D/v/. $D/m$m$v; i=0; for k in code warm places; do i=$((i + 1)); rm -f $D/m$m$v/data/system/$k-*; cp -a $D/s$((1 + (m >> (i - 1) & 1)))/$k-* $D/m$m$v/data/system/; done; done; done
   for m in {1..7}; do for v in 1 2; do echo "$m $v"; done; done > $D/list
   mix() { TINYDROID_KEPT=1000 go mix-$1-$2 $2 $D/m$1$2 sums "wait 3500; jit"; same $2 6; }
   while read -r m v; do ( D0=$D; D=$D/x$m$v; mkdir -p $D; ln -sfn $D0/m$m$v $D/m$m$v; mix $m $v ); done < $D/list; }

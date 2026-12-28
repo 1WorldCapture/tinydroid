@@ -80,8 +80,8 @@ pub fn context(vm: &mut Vm) -> Option<&'static mut Context> {
 }
 /// A window has another size now: whoever draws there finds out with the next call.
 pub fn resized(vm: &mut Vm) { egl(vm).hot = None; }
-/// Who draws, if somebody has set that: the line gl=gpu, gl=cpu or gl=auto (see tinydroid.Setelan). And do the pictures of the graphics card go into the window by themselves? langsung=0: no
-fn chosen(vm: &mut Vm) { let b = vm.ext.files.slurp("/data/system/setelan").unwrap_or_default(); for l in String::from_utf8_lossy(&b).lines() { if let Some(v) = l.strip_prefix("gl=") { host::setting(v.trim()); } if let Some(v) = l.strip_prefix("langsung=") { host::alone(v.trim() != "0"); } } }
+/// Who draws, if somebody has set that: the line gl=gpu, gl=cpu or gl=auto (see tinydroid.Setelan). And do the pictures of the graphics card go into the window by themselves? straight=0: no
+fn chosen(vm: &mut Vm) { let b = vm.ext.files.slurp("/data/system/prefs").unwrap_or_default(); for l in String::from_utf8_lossy(&b).lines() { if let Some(v) = l.strip_prefix("gl=") { host::setting(v.trim()); } if let Some(v) = l.strip_prefix("straight=") { host::alone(v.trim() != "0"); } } }
 pub fn create_context(vm: &mut Vm, share: u64, ver: i32) -> u64 {
     if !matches!(ver, 1..=3) { return fail(vm, BAD_CONFIG); }
     if egl(vm).next == 0 { chosen(vm); }
@@ -92,9 +92,10 @@ pub fn create_context(vm: &mut Vm, share: u64, ver: i32) -> u64 {
     let with = e.ctxs.get(&share).map(|c| &**c);
     let mut c = Box::new(Context::new(ver as u8, with));
     if let Some(m) = host::join(&mut c, with, || vm.host.gl()) {
-        // what follows "!" is for the user
-        if let Some((_, s)) = m.split_once('!') { crate::fw::sysui::toast(vm, s, 6000); }
-        vm.log(5, "gl", &m);
+        // what follows "!" is for the user, in the language of the device
+        let (why, say) = m.split_once('!').unwrap_or((&m, ""));
+        vm.log(5, "gl", why);
+        if !say.is_empty() { crate::fw::sysui::toast(vm, say, 6000); }
     }
     // what has nothing of its own in common with the other one is not what was asked for
     if with.is_some_and(|w| w.gpu.is_some()) && c.gpu.is_none() { return fail(vm, BAD_ALLOC); }

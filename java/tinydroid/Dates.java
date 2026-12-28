@@ -12,7 +12,7 @@ public final class Dates extends Table {
     static final String AUTH = "com.android.calendar";
     private static final Uri ALL = Uri.parse("content://" + AUTH);
     private static final long EVER = 253402300799000L;
-    public Dates() { super("kalender"); }
+    public Dates() { super("calendar"); }
 
     private static String some(String n, int k) { StringBuilder s = new StringBuilder(); for (int i = 1; i <= k; i++) s.append(',').append(n).append(i).append(" TEXT"); return s.toString(); }
     /** Columns of {t}, except for some */

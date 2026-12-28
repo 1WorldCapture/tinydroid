@@ -17,7 +17,7 @@ cp target/tinydroid.dex $D/image/system/framework/; cp target/home.apk $D/image/
 python3 tools/arrange.py $D/image
 # the class index and what is known about the methods of the platform (core/src/facts.rs) are made on the first start, the latter in its pauses; ship them
 target/quick/tinydroid --sys $D/image --data $T/storage --no-adb --script "wait 12000" > /dev/null 2>&1
-for x in classes fakta; do rm -f $D/image/system/framework/$x-*.idx; mv $(ls -S $T/storage/data/cache/$x-*.idx | head -1) $D/image/system/framework/; done
+for x in classes facts; do rm -f $D/image/system/framework/$x-*.idx; mv $(ls -S $T/storage/data/cache/$x-*.idx | head -1) $D/image/system/framework/; done
 mkdir -p $D/image/system/etc/apps; mv $T/storage/data/system/apps/system-app-home.apk.{txt,png} $D/image/system/etc/apps/ 2>/dev/null || true
 mkdir -p $D/storage/data/app
-tar -C $T -cf - tinydroid-linux-x86_64 | xz -T0 -6 > $O; rm -rf $T; ls -la $O
+tar -C $T --sort=name --owner=0 --group=0 --numeric-owner -cf - tinydroid-linux-x86_64 | xz -T0 -6 > $O; rm -rf $T; ls -la $O

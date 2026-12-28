@@ -11,6 +11,8 @@ import java.net.*;
 import java.util.*;
 import java.util.concurrent.*;
 
+import static tinydroid.Sys.tr;
+
 /** What DownloadManager talks to: a small table on disk, and threads that live as long as there is something to fetch. */
 public final class Loads extends ContentProvider {
     private static final String[] COLS = { "_id INTEGER PRIMARY KEY AUTOINCREMENT", "_data", "uri", "title", "description", "mimetype", "hint", "destination INTEGER DEFAULT 2", "status INTEGER DEFAULT 190", "control INTEGER DEFAULT 0", "total_bytes INTEGER DEFAULT -1", "current_bytes INTEGER DEFAULT 0", "lastmod INTEGER", "visibility INTEGER DEFAULT 0", "mediaprovider_uri", "mediastore_uri", "allow_write INTEGER DEFAULT 0", "notificationpackage", "is_visible_in_downloads_ui INTEGER DEFAULT 1", "allowed_network_types INTEGER", "allow_roaming INTEGER", "allow_metered INTEGER", "flags INTEGER", "is_public_api INTEGER", "scanned INTEGER", "deleted INTEGER DEFAULT 0", "numfailed INTEGER DEFAULT 0", "etag", "errorMsg", "headers" };
@@ -104,7 +106,7 @@ public final class Loads extends ContentProvider {
         String n = null;
         if (disp != null) { int i = disp.toLowerCase(Locale.ROOT).indexOf("filename="); if (i >= 0) { n = disp.substring(i + 9).trim(); int e = n.indexOf(';'); if (e > 0) n = n.substring(0, e); n = n.replace("\"", ""); } }
         if (n == null || n.isEmpty()) n = Uri.parse(url).getLastPathSegment();
-        if (n == null || n.isEmpty()) n = "unduhan";
+        if (n == null || n.isEmpty()) n = "download";
         return n;
     }
     private void run(long id) {
@@ -155,7 +157,7 @@ public final class Loads extends ContentProvider {
                 if (len >= 0 && n < len + have) { bad = 495; continue; }
                 if (!set(id, "status", 200, "current_bytes", n, "total_bytes", n)) { new File(data).delete(); return; }
                 String t = title;
-                if (show == 1 || show == 3) Store.toast("Selesai diunduh: " + t);
+                if (show == 1 || show == 3) Store.toast(tr("Downloaded: {0}", t));
                 done(id);
                 return;
             } catch (MalformedURLException | ClassCastException e) { bad = 400; why = String.valueOf(e.getMessage()); break; }
@@ -163,7 +165,7 @@ public final class Loads extends ContentProvider {
             finally { if (c != null) c.disconnect(); }
         }
         set(id, "status", bad, "errorMsg", why);
-        if (show == 1 || show == 3 || show == 0) Store.toast("Gagal mengunduh " + (title == null ? url : title));
+        if (show == 1 || show == 3 || show == 0) Store.toast(tr("Couldn't download {0}", title == null ? url : title));
         done(id);
     }
     private static void done(long id) {

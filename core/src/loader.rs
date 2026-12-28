@@ -199,7 +199,7 @@ pub fn index(vm: &mut Vm, v: &[u32]) -> u32 {
     let id = vm.indexes.len() as u32;
     vm.indexes.push(ix);
     for d in v { vm.dexes[*d as usize].set = id; }
-    if !dir.is_empty() { let name = name.replace("classes-", "fakta-"); crate::facts::came(vm, v, format!("{dir}/{name}"), v.first().filter(|d| vm.dexes[**d as usize].loader == 0).map(|_| format!("/system/framework/{name}"))); }
+    if !dir.is_empty() { let name = name.replace("classes-", "facts-"); crate::facts::came(vm, v, format!("{dir}/{name}"), v.first().filter(|d| vm.dexes[**d as usize].loader == 0).map(|_| format!("/system/framework/{name}"))); }
     id
 }
 pub fn register(n: &mut Nats) {

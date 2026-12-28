@@ -15,7 +15,7 @@ pub fn parts(c: String) -> Vec<String> {
 fn touch(m: &mut Machine, a: i32, x: f32, y: f32) { if let Ok(mut r) = m.robot() { r.touch(a, x, y); } }
 fn key(m: &mut Machine, a: i32, c: i32) { if let Ok(mut r) = m.robot() { r.key(a, c); } }
 /// Nothing that could be the name, the address or the number of somebody: it may be sent to a server.
-const WORDS: [&str; 8] = ["qzxvkwj", "q", "Selamat pagi, apa kabar?", "qzx 123", "000", "qzxvkwj@example.com", "\u{1f600} \u{2764}\u{fe0f}", "x  y\tz"];
+const WORDS: [&str; 8] = ["qzxvkwj", "q", "Good morning, how are you?", "qzx 123", "000", "qzxvkwj@example.com", "\u{1f600} \u{2764}\u{fe0f}", "x  y\tz"];
 /// `w`: how many, which number, and the app that it is about (it opens again if another one is in front). Anything behind that: without words, for apps in which
 /// they could log somebody in or send something.
 pub fn roam(m: &mut Machine, w: &[&str], spots: &RefCell<String>, run: &mut dyn FnMut(&mut Machine, u64, bool)) {

@@ -13,6 +13,8 @@ import android.system.StructStat;
 import java.io.*;
 import java.util.*;
 
+import static tinydroid.Sys.tr;
+
 /** The shared storage as documents, the way com.android.externalstorage shows it. */
 public final class Docs extends DocumentsProvider {
     private static final String[] ROOTS = { Root.COLUMN_ROOT_ID, Root.COLUMN_FLAGS, Root.COLUMN_ICON, Root.COLUMN_TITLE, Root.COLUMN_DOCUMENT_ID, Root.COLUMN_AVAILABLE_BYTES, Root.COLUMN_CAPACITY_BYTES };
@@ -21,7 +23,7 @@ public final class Docs extends DocumentsProvider {
 
     @Override public Cursor queryRoots(String[] p) {
         MatrixCursor c = new MatrixCursor(p != null ? p : ROOTS);
-        c.newRow().add(Root.COLUMN_ROOT_ID, "primary").add(Root.COLUMN_FLAGS, Root.FLAG_LOCAL_ONLY | Root.FLAG_SUPPORTS_CREATE | Root.FLAG_SUPPORTS_SEARCH | Root.FLAG_SUPPORTS_IS_CHILD).add(Root.COLUMN_ICON, android.R.drawable.ic_menu_save).add(Root.COLUMN_TITLE, "Penyimpanan").add(Root.COLUMN_DOCUMENT_ID, "primary:")
+        c.newRow().add(Root.COLUMN_ROOT_ID, "primary").add(Root.COLUMN_FLAGS, Root.FLAG_LOCAL_ONLY | Root.FLAG_SUPPORTS_CREATE | Root.FLAG_SUPPORTS_SEARCH | Root.FLAG_SUPPORTS_IS_CHILD).add(Root.COLUMN_ICON, android.R.drawable.ic_menu_save).add(Root.COLUMN_TITLE, tr("Storage")).add(Root.COLUMN_DOCUMENT_ID, "primary:")
             .add(Root.COLUMN_AVAILABLE_BYTES, Store.ROOT.getUsableSpace()).add(Root.COLUMN_CAPACITY_BYTES, Store.ROOT.getTotalSpace());
         return c;
     }
@@ -31,7 +33,7 @@ public final class Docs extends DocumentsProvider {
         int g = dir ? Document.FLAG_DIR_SUPPORTS_CREATE : Document.FLAG_SUPPORTS_WRITE;
         if (!top) g |= Document.FLAG_SUPPORTS_DELETE | Document.FLAG_SUPPORTS_RENAME | Document.FLAG_SUPPORTS_MOVE | Document.FLAG_SUPPORTS_COPY | Document.FLAG_SUPPORTS_REMOVE;
         if (m.startsWith("image/")) g |= Document.FLAG_SUPPORTS_THUMBNAIL;
-        c.newRow().add(Document.COLUMN_DOCUMENT_ID, id).add(Document.COLUMN_MIME_TYPE, m).add(Document.COLUMN_DISPLAY_NAME, top ? "Penyimpanan" : f.getName()).add(Document.COLUMN_LAST_MODIFIED, s.st_mtim.tv_sec * 1000 + s.st_mtim.tv_nsec / 1000000).add(Document.COLUMN_FLAGS, g).add(Document.COLUMN_SIZE, dir ? null : s.st_size);
+        c.newRow().add(Document.COLUMN_DOCUMENT_ID, id).add(Document.COLUMN_MIME_TYPE, m).add(Document.COLUMN_DISPLAY_NAME, top ? tr("Storage") : f.getName()).add(Document.COLUMN_LAST_MODIFIED, s.st_mtim.tv_sec * 1000 + s.st_mtim.tv_nsec / 1000000).add(Document.COLUMN_FLAGS, g).add(Document.COLUMN_SIZE, dir ? null : s.st_size);
     }
     @Override public Cursor queryDocument(String id, String[] p) throws FileNotFoundException {
         File f = Store.file(id);

@@ -31,9 +31,9 @@ python3 tools/arrange.py $D/image
 # the class index and what is known about the methods of the platform (core/src/facts.rs) are made on the first start, the latter in its pauses; they are the same on every system, so ship them
 cp -a $I $S/image; cp $D/image/system/framework/*.dex $S/image/system/framework/; cp target/home.apk $S/image/system/app/
 target/quick/tinydroid --sys $S/image --data $S/storage --no-adb --script "wait 12000" > /dev/null 2>&1
-for x in classes fakta; do rm -f $D/image/system/framework/$x-*.idx; cp $(ls -S $S/storage/data/cache/$x-*.idx | head -1) $D/image/system/framework/; done
+for x in classes facts; do rm -f $D/image/system/framework/$x-*.idx; cp $(ls -S $S/storage/data/cache/$x-*.idx | head -1) $D/image/system/framework/; done
 mkdir -p $D/image/system/etc/apps; cp $S/storage/data/system/apps/system-app-home.apk.{txt,png} $D/image/system/etc/apps/ 2>/dev/null || true
-mkdir -p $D/storage/data/app; echo "Berkas .apk, .xapk, .apks, dan .apkm yang ditaruh di sini terpasang." | sed 's/$/\r/' > $D/storage/data/app/baca.txt
+mkdir -p $D/storage/data/app; echo "Apps that are put here are installed: .apk, .xapk, .apks and .apkm." | sed 's/$/\r/' > $D/storage/data/app/readme.txt
 rm -f $O; (cd $T && python3 - $O <<'P'
 import os, sys, zipfile
 z = zipfile.ZipFile(sys.argv[1], 'w', zipfile.ZIP_DEFLATED, compresslevel=9)

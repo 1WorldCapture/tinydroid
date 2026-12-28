@@ -102,7 +102,7 @@ fn as_if_painted() {
         let inside = r.to(3) == 0;
         let flow = node(0, 60 + r.to(100) as i32, W, 500, lines(&posts, 0, inside));
         { let mut m = flow.borrow_mut(); m.clip = r.to(4) > 0; if r.to(4) == 0 { m.layer = 2; } if r.to(5) == 0 { m.outline = Outline::Round(IRect::new(0, 0, W, 500), 40., 1.); m.clip_outline = true; } }
-        let top = node(0, 0, W, 110, vec![Op::Color(if r.to(2) == 0 { 0xffff_ffff } else { 0xc0ff_ffff }, SRC_OVER), Op::Text(run("Untuk Anda", 30.), 60., 70., ink(0xff00_0000))]);
+        let top = node(0, 0, W, 110, vec![Op::Color(if r.to(2) == 0 { 0xffff_ffff } else { 0xc0ff_ffff }, SRC_OVER), Op::Text(run("For you", 30.), 60., 70., ink(0xff00_0000))]);
         if r.to(2) == 0 { let mut m = top.borrow_mut(); m.elev = 8.; m.outline = Outline::Round(IRect::new(0, 0, W, 110), 0., 1.); }
         let over = node(210, 450, 120, 120, vec![Op::Color(0xff30_60f0, SRC_OVER), Op::Text(run("+", 60.), 40., 80., ink(!0))]);
         { let mut m = over.borrow_mut(); m.elev = 12.; m.outline = Outline::Round(IRect::new(0, 0, 120, 120), 60., 1.); m.clip_outline = true; }

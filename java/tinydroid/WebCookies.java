@@ -28,7 +28,7 @@ public abstract class WebCookies extends CookieManager {
     private LinkedHashMap<String, Cookie> all;
     private int orders, changes;
     private boolean accept = true;
-    private static File file() { return new File(WebEngine.folder(), "kue"); }
+    private static File file() { return new File(WebEngine.folder(), "cookies"); }
     /** Several threads of an app ask here, and to read or write the file takes a while: all of it is behind the lock of this object, and nobody of the app is called there. */
     private synchronized LinkedHashMap<String, Cookie> all() {
         if (all != null) return all;

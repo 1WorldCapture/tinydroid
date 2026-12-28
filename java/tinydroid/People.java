@@ -17,9 +17,9 @@ import java.util.*;
 public final class People extends Table {
     static final String AUTH = "com.android.contacts";
     private static final Uri ALL = Uri.parse("content://" + AUTH);
-    private static final File FACES = new File("/data/system/wajah");
+    private static final File FACES = new File("/data/system/faces");
     private static final String CUR = "vnd.android.cursor.item/", NAME = CUR + "name", PHONE = CUR + "phone_v2", MAIL = CUR + "email_v2", POST = CUR + "postal-address_v2", PHOTO = CUR + "photo", GROUP = CUR + "group_membership", ORG = CUR + "organization", NICK = CUR + "nickname", NOTE = CUR + "note", WEB = CUR + "website", DAY = CUR + "contact_event";
-    public People() { super("kontak"); }
+    public People() { super("contacts"); }
 
     /** What somebody has picked for the app: it may read that, and what belongs to it. */
     private static final ArrayList<String> given = new ArrayList<>();

@@ -16,6 +16,8 @@ import java.io.*;
 import java.util.*;
 import java.util.regex.*;
 
+import static tinydroid.Sys.tr;
+
 /** The media store as apps see it: addresses, questions, and what may be done by whom. The rows are in Index; the rules are those of Android 11. */
 public final class Media extends ContentProvider implements Index.Told {
     // ---- for the rest of the system ----
@@ -489,7 +491,7 @@ public final class Media extends ContentProvider implements Index.Told {
             // the user can be asked about one that the app can see
             if (write && w.k <= VIDEO && first(d, w, o, false) != null) {
                 PendingIntent ask = Allow.request(getContext(), "create_write_request", ClipData.newRawUri(null, w.with(w.id).buildUpon().path("external_primary/" + SEG[w.k] + "/" + w.id).build()), null);
-                throw new RecoverableSecurityException(no, no.getMessage(), new RemoteAction(android.graphics.drawable.Icon.createWithResource("android", android.R.drawable.ic_menu_edit), "Izinkan", "Izinkan", ask));
+                throw new RecoverableSecurityException(no, no.getMessage(), new RemoteAction(android.graphics.drawable.Icon.createWithResource("android", android.R.drawable.ic_menu_edit), tr("Allow"), tr("Allow"), ask));
             }
             // whoever deletes a file by its path and then its row does nothing wrong
             if (first(d, w, new Who("android", true), false) == null && w.id <= Index.number(d, "SELECT seq FROM sqlite_sequence WHERE name='files'")) return null;

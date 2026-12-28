@@ -46,6 +46,13 @@ public final class Sys {
     static native int[] screen();
     /** Ask the host for something: "home", "launch <package>", "title <text>", "ime 1". */
     public static native void host(String cmd);
+    /** A text that people read, in the language of the device. English stands in the code and is what the others are found by, in lang/. `{0}` is the place of the first of {with}, and
+     *  `{0|file|files}` stands for the word that goes with this number (core/src/lang.rs). */
+    public static String tr(String en, Object... with) { return text(en, true, with); }
+    /** The same in English, for the log */
+    static String en(String en, Object... with) { return text(en, false, with); }
+    private static String text(String en, boolean mine, Object[] with) { String[] w = new String[with.length]; for (int i = 0; i < w.length; i++) w[i] = String.valueOf(with[i]); return said(en, mine, w); }
+    private static native String said(String en, boolean mine, String[] with);
     /** Milliseconds of CPU time spent in the last frames and other counters, for the overlay. */
     public static native long[] stats();
     /** Body of every thread that native code creates. */

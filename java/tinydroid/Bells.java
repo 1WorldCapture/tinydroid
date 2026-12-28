@@ -5,19 +5,22 @@ import android.database.sqlite.SQLiteDatabase;
 import android.os.ParcelFileDescriptor;
 import java.io.*;
 
+import static tinydroid.Sys.tr;
+
 /** The sounds that the device brings along: apps look for them in the volume "internal" of the media store, and many rely on it that there is one of each kind. They are counted out (Player.bell) when somebody asks. */
 final class Bells {
-    private static final String[] KIND = { "ringtone", "notification", "alarm" }, NAME = { "Nada dering", "Nada pemberitahuan", "Nada alarm" };
+    private static final String[] KIND = { "ringtone", "notification", "alarm" };
+    private static String title(int k) { return k == 0 ? tr("Ringtone") : k == 1 ? tr("Notification sound") : tr("Alarm sound"); }
     static final String MIME = "audio/x-wav";
     static boolean known(long id) { return id >= 1 && id <= KIND.length; }
     /** What the settings say that rings */
     static String uri(int k) { return "content://media/internal/audio/media/" + (k + 1); }
     private static File file(int k) throws IOException {
-        File f = new File("/data/cache/bunyi/" + KIND[k] + "s", NAME[k] + ".wav");
+        File f = new File("/data/cache/bells/" + KIND[k] + "s", KIND[k] + ".wav");
         if (f.exists()) return f;
         f.getParentFile().mkdirs();
         // two may ask at the same time
-        File t = File.createTempFile("nada", null, f.getParentFile());
+        File t = File.createTempFile("bell", null, f.getParentFile());
         try (FileOutputStream o = new FileOutputStream(t)) { o.write(Player.bell(k != 1)); }
         if (!t.renameTo(f)) { t.delete(); throw new IOException("No room for " + f); }
         return f;
@@ -44,8 +47,8 @@ final class Bells {
             case "_id": return "" + (k + 1);
             case "_data": return Table.str(f.getPath());
             case "_display_name": return Table.str(f.getName());
-            case "title": return Table.str(NAME[k]);
-            case "title_key": return Table.str(android.provider.MediaStore.Audio.keyFor(NAME[k]));
+            case "title": return Table.str(title(k));
+            case "title_key": return Table.str(android.provider.MediaStore.Audio.keyFor(title(k)));
             case "artist": case "album": return Table.str(android.provider.MediaStore.UNKNOWN_STRING);
             case "mime_type": return Table.str(MIME);
             case "media_type": return "" + Index.AUDIO;

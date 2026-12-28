@@ -12,7 +12,7 @@ import java.util.*;
 /** Which app is the one for messages, for calls: whoever was chosen (Ask). A line role=package for each. */
 public abstract class Roles extends IRoleManager.Stub {
     static final String PRE = "android.app.role.", SMS = PRE + "SMS", DIALER = PRE + "DIALER";
-    private static final File FILE = new File("/data/system/peran");
+    private static final File FILE = new File("/data/system/roles");
     private static final List<IOnRoleHoldersChangedListener> ears = new java.util.concurrent.CopyOnWriteArrayList<>();
     private static ArrayList<String> all() { ArrayList<String> l = new ArrayList<>(); if (FILE.exists()) try { for (String s : Apps.read(FILE).split("\n")) if (s.indexOf('=') > 0) l.add(s); } catch (IOException e) { } return l; }
     /** The app that has it, if it is still there */

@@ -80,12 +80,12 @@ is "folder is the same" "" diff -r $D/dir/sub $D/dir2/sub
 like "ls over sync" " dir$" a ls /sdcard/
 like "push to a place that is read-only" "Read-only file system" a push $D/dir/one /system/x
 # what the system keeps is nobody's business, not even that of a shell
-echo rahasia > $D/data/data/system/akun
-like "accounts: cat" "Permission denied" a shell "cat /data/system/akun"
-like "accounts: pull" "Permission denied" a pull /data/system/akun $D/akun
+echo rahasia > $D/data/data/system/app-accounts
+like "accounts: cat" "Permission denied" a shell "cat /data/system/app-accounts"
+like "accounts: pull" "Permission denied" a pull /data/system/app-accounts $D/app-accounts
 like "accounts: ls" "Permission denied" a shell "ls -a /data/system"
 like "accounts: another place" "Permission denied" a shell "mv /data/system /data/local/tmp/s"
-is "accounts: still there" "rahasia" cat $D/data/data/system/akun; rm $D/data/data/system/akun
+is "accounts: still there" "rahasia" cat $D/data/data/system/app-accounts; rm $D/data/data/system/app-accounts
 code "rm -r" 1 a shell "rm -r /sdcard/dir; ls /sdcard/dir"
 a shell rm /data/local/tmp/big
 # ---- apps ----

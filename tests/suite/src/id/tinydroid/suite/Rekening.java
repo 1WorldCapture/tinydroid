@@ -125,7 +125,7 @@ final class Rekening {
             // there is none yet: straight to the page of the app where somebody signs in
             eq(choose(s, null, null, "ani"), "9 -1 ani"); eq(Arrays.asList(m.getAccountsByType(TYPE)), Arrays.asList(a));
             // one of those that are there, nobody, or one more
-            m.addAccountExplicitly(b, "x", null); eq(choose(s, null, null, null, "*budi", "OK"), "9 -1 budi"); eq(choose(s, null, null, null, "Batal"), "9 0"); eq(choose(s, null, null, "citra", "*Tambah akun", "OK"), "9 -1 citra");
+            m.addAccountExplicitly(b, "x", null); eq(choose(s, null, null, null, "*budi", "OK"), "9 -1 budi"); eq(choose(s, null, null, null, "Cancel"), "9 0"); eq(choose(s, null, null, "citra", "*Add account", "OK"), "9 -1 citra");
             // the one that the app has at the moment is marked; and only those that it allows
             eq(choose(s, b, null, null, "OK"), "9 -1 budi"); eq(choose(s, null, new ArrayList<>(Arrays.asList(b)), null, "OK"), "9 -1 budi");
             // the page of the system for one more
@@ -133,15 +133,15 @@ final class Rekening {
             // an app that only says which kind it wants: several are there, so somebody is asked
             for (String t : new String[] { "budi", null }) {
                 Buku.until(s, () -> s.hasWindowFocus() && Touch.windows().size() == 1); AccountManagerFuture<Bundle> f = m.getAuthTokenByFeatures(TYPE, "kunci", null, s, null, null, null, null);
-                if (t == null) { Touch.tap(s, "Batal"); try { f.getResult(10, TimeUnit.SECONDS); throw new AssertionError("nobody has chosen"); } catch (android.accounts.OperationCanceledException | IllegalStateException e) { } continue; }
+                if (t == null) { Touch.tap(s, "Cancel"); try { f.getResult(10, TimeUnit.SECONDS); throw new AssertionError("nobody has chosen"); } catch (android.accounts.OperationCanceledException | IllegalStateException e) { } continue; }
                 Buku.row(s, t); Touch.tap(s, "OK"); Bundle r = f.getResult(10, TimeUnit.SECONDS); eq(r.getString(AccountManager.KEY_ACCOUNT_NAME) + r.getString(AccountManager.KEY_AUTHTOKEN).startsWith("kunci-"), "buditrue");
             }
             for (Account x : m.getAccountsByType(TYPE)) if (!x.equals(a)) m.removeAccountExplicitly(x); Bundle r = m.getAuthTokenByFeatures(TYPE, "kunci", null, s, null, null, null, null).getResult(10, TimeUnit.SECONDS); eq(r.getString(AccountManager.KEY_ACCOUNT_NAME), "ani"); m.removeAccountExplicitly(a);
         });
         s.test("what is kept about accounts is nobody's business", () -> {
             Account a = new Account("rahasia", TYPE); m.addAccountExplicitly(a, "x", null); File d = new File("/data/system");
-            for (String f : new String[] { "/data/system/akun-aplikasi", "/data/system/../system/akun-aplikasi", "/data//system/./AKUN-aplikasi" }) { eq(new File(f).exists(), false); try { new FileInputStream(f).close(); throw new AssertionError(f + " can be read"); } catch (IOException e) { } }
-            for (String n : d.list()) eq(n.toLowerCase(Locale.ROOT).startsWith("akun"), false); eq(d.renameTo(new File("/data/local/tmp/x")), false);
+            for (String f : new String[] { "/data/system/app-accounts", "/data/system/../system/app-accounts", "/data//system/./APP-accounts" }) { eq(new File(f).exists(), false); try { new FileInputStream(f).close(); throw new AssertionError(f + " can be read"); } catch (IOException e) { } }
+            for (String n : d.list()) eq(n.toLowerCase(Locale.ROOT).startsWith("app-accounts"), false); eq(d.renameTo(new File("/data/local/tmp/x")), false);
             // nor does the system hand it out to somebody who knows how to ask
             Class<?> c = Class.forName("tinydroid.Accounts"); java.lang.reflect.Method v = c.getDeclaredMethod("vault", byte[].class), get = c.getDeclaredMethod("get"); v.setAccessible(true); get.setAccessible(true); eq(v.invoke(null, (Object) null), null); eq(v.invoke(null, (Object) new byte[0]), null);
             // read once more, it is all still there

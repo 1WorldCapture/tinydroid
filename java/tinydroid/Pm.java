@@ -15,6 +15,8 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
+import static tinydroid.Sys.tr;
+
 /** The package manager reads manifests straight from the APKs; there is no package database. */
 public abstract class Pm extends IPackageManager.Stub {
     private static Pm me;
@@ -364,13 +366,13 @@ public abstract class Pm extends IPackageManager.Stub {
         if (l.isEmpty() || Intent.ACTION_MAIN.equals(i.getAction())) if (sees()) others(i, l);
         // pages are for the browser of the computer: whoever looks for one before he opens a page finds it
         if (l.isEmpty() && Intent.ACTION_VIEW.equals(i.getAction()) && i.getComponent() == null && (i.getPackage() == null || i.getPackage().equals("android")) && ("https".equals(i.getScheme()) || "http".equals(i.getScheme()))) {
-            ResolveInfo r = new ResolveInfo(); r.activityInfo = Store.screen(WEB); r.activityInfo.nonLocalizedLabel = "Browser komputer"; r.match = 0x208000; r.isDefault = r.system = true;
+            ResolveInfo r = new ResolveInfo(); r.activityInfo = Store.screen(WEB); r.activityInfo.nonLocalizedLabel = tr("Browser on the computer"); r.match = 0x208000; r.isDefault = r.system = true;
             if ((flags & 0x40) != 0) { r.filter = new IntentFilter(Intent.ACTION_VIEW); r.filter.addCategory(Intent.CATEGORY_BROWSABLE); r.filter.addCategory(Intent.CATEGORY_DEFAULT); r.filter.addDataScheme("http"); r.filter.addDataScheme("https"); }
             l.add(r);
         }
-        if (l.isEmpty() && i.getComponent() == null && settings(i.getAction())) { ResolveInfo r = new ResolveInfo(); r.activityInfo = Store.screen(PAGE); r.activityInfo.nonLocalizedLabel = "Setelan"; r.match = 0x108000; r.isDefault = r.system = true; l.add(r); }
+        if (l.isEmpty() && i.getComponent() == null && settings(i.getAction())) { ResolveInfo r = new ResolveInfo(); r.activityInfo = Store.screen(PAGE); r.activityInfo.nonLocalizedLabel = tr("Settings"); r.match = 0x108000; r.isDefault = r.system = true; l.add(r); }
         // what is sent, shown or chosen: our own sheet takes it, and apps ask whether somebody does before they offer it
-        if (l.isEmpty() && Share.asked(i)) { ResolveInfo r = new ResolveInfo(); r.activityInfo = Store.screen("tinydroid.Share"); r.activityInfo.nonLocalizedLabel = "Bagikan"; r.match = 0x108000; r.isDefault = r.system = true; l.add(r); }
+        if (l.isEmpty() && Share.asked(i)) { ResolveInfo r = new ResolveInfo(); r.activityInfo = Store.screen("tinydroid.Share"); r.activityInfo.nonLocalizedLabel = tr("Share"); r.match = 0x108000; r.isDefault = r.system = true; l.add(r); }
         return l;
     }
     /** Who takes it, apart from the sheet and the browser of the computer: those are for Atm.start */
@@ -426,7 +428,7 @@ public abstract class Pm extends IPackageManager.Stub {
         ResolveInfo r = l.get(0), n = l.size() > 1 && i.getComponent() == null ? l.get(1) : null;
         if (n == null || r.system || r.priority != n.priority || r.isDefault != n.isDefault) return r;
         r = new ResolveInfo();
-        r.activityInfo = Store.screen(WHICH); r.activityInfo.nonLocalizedLabel = "Buka dengan"; r.match = 0x108000; r.isDefault = r.system = true;
+        r.activityInfo = Store.screen(WHICH); r.activityInfo.nonLocalizedLabel = tr("Open with"); r.match = 0x108000; r.isDefault = r.system = true;
         return r;
     }
     public ResolveInfo resolveService(Intent i, String type, int flags, int user) { List<ResolveInfo> l = services(i, type, flags); return l.isEmpty() ? null : l.get(0); }

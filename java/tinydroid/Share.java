@@ -12,6 +12,8 @@ import android.widget.*;
 import java.io.*;
 import java.util.*;
 
+import static tinydroid.Sys.tr;
+
 /** What to do with something that an app hands out: keep it, copy it, or give it to another app. */
 public final class Share extends Activity {
     private Intent what;
@@ -84,19 +86,19 @@ public final class Share extends Activity {
         List<Uri> l = which ? new ArrayList<>() : streams(what);
         CharSequence t = which ? null : what.getCharSequenceExtra(Intent.EXTRA_TEXT);
         boolean view = which || !String.valueOf(what.getAction()).startsWith(Intent.ACTION_SEND);
-        TextView h = text(view ? "Buka dengan" : "Bagikan", 20, Browse.DEEP, "sans-serif-medium");
+        TextView h = text(view ? tr("Open with") : tr("Share"), 20, Browse.DEEP, "sans-serif-medium");
         h.setPadding(dp(24), 0, dp(24), dp(2));
         sheet.addView(h);
-        String about = l.size() > 1 ? l.size() + " berkas" : l.size() == 1 ? name(l.get(0)) : t == null ? "" : t.toString().replace('\n', ' ');
+        String about = l.size() > 1 ? tr("{0} {0|file|files}", l.size()) : l.size() == 1 ? name(l.get(0)) : t == null ? "" : t.toString().replace('\n', ' ');
         TextView a = text(about, 14, Browse.SOFT, "sans-serif");
         if (which) a.setVisibility(View.GONE);
         a.setSingleLine(); a.setEllipsize(android.text.TextUtils.TruncateAt.END); a.setPadding(dp(24), 0, dp(24), dp(10));
         sheet.addView(a);
         if (which) those(getIntent().getStringExtra("type"));
         else for (Apps.Door d : Apps.doors(what, type(), about)) row(d.label, d.label.equals(d.app.label) ? null : d.app.label, d.app.icon(), null, () -> hand(d));
-        if (l.size() == 1 && type().equals("application/vnd.android.package-archive")) row("Pasang aplikasi", "Lalu langsung dibuka", null, "apk", this::install);
-        if (!l.isEmpty() || t != null) row("Simpan ke Berkas", "Masuk ke folder Unduhan", null, null, this::keep);
-        if (t != null) row("Salin teks", null, null, "txt", () -> { getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("", t)); Store.toast("Teks disalin"); finish(); });
+        if (l.size() == 1 && type().equals("application/vnd.android.package-archive")) row(tr("Install the app"), tr("It opens right after that"), null, "apk", this::install);
+        if (!l.isEmpty() || t != null) row(tr("Save to Files"), tr("In the Downloads folder"), null, null, this::keep);
+        if (t != null) row(tr("Copy text"), null, null, "txt", () -> { getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("", t)); Store.toast(tr("Text copied")); finish(); });
         s.addView(sheet);
         FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
         p.setMargins(dp(8), dp(60), dp(8), dp(8));
@@ -120,7 +122,7 @@ public final class Share extends Activity {
         String n = null;
         if ("content".equals(u.getScheme())) try (android.database.Cursor c = getContentResolver().query(u, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) { if (c != null && c.moveToFirst()) n = c.getString(0); } catch (RuntimeException e) { }
         if (n == null) n = u.getLastPathSegment();
-        return n == null ? "berkas" : n.substring(n.lastIndexOf('/') + 1);
+        return n == null ? "file" : n.substring(n.lastIndexOf('/') + 1);
     }
     /** Copies everything into a folder, in the background. */
     private void copy(File dir, Fin then) {
@@ -139,17 +141,17 @@ public final class Share extends Activity {
                 if (l.isEmpty()) {
                     String t = String.valueOf(what.getCharSequenceExtra(Intent.EXTRA_TEXT)), n = what.getStringExtra(Intent.EXTRA_SUBJECT);
                     if (n == null) n = t.trim().split("\n")[0];
-                    File f = Store.reserve(dir, "text/plain", n.length() > 40 ? n.substring(0, 40) : n.isEmpty() ? "teks" : n);
+                    File f = Store.reserve(dir, "text/plain", n.length() > 40 ? n.substring(0, 40) : n.isEmpty() ? "text" : n);
                     try (OutputStream o = new FileOutputStream(f)) { o.write(t.getBytes("UTF-8")); }
                     r.add(f);
                 }
-            } catch (IOException | RuntimeException e) { android.util.Log.w("tinydroid", "share: " + e); bad = "Berkas tidak bisa dibaca"; }
+            } catch (IOException | RuntimeException e) { android.util.Log.w("tinydroid", "share: " + e); bad = tr("The file can't be read."); }
             String b = bad;
             runOnUiThread(() -> { busy = false; if (b != null) { Store.toast(b); finish(); } else then.done(r); });
         }, "copy").start();
     }
     interface Fin { void done(List<File> f); }
-    private void keep() { copy(Store.DOWN, r -> { Store.toast(r.size() == 1 ? "Disimpan: Download/" + r.get(0).getName() : r.size() + " berkas disimpan di Download"); finish(); }); }
+    private void keep() { copy(Store.DOWN, r -> { Store.toast(r.size() == 1 ? tr("Saved to Downloads: {0}", r.get(0).getName()) : tr("{0} {0|file|files} saved to Downloads", r.size())); finish(); }); }
     private void install() { copy(new File("/data/app"), r -> { finish(); Atm.get().leave("open " + r.get(0).getPath()); }); }
     /** Another app gets a copy, because this one will not be there any more to be asked. */
     private void hand(Apps.Door d) {

@@ -2,6 +2,7 @@
 //! that must not happen at every start: a small file says that it is at work, and goes when the program ends as it should.
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use tinydroid_core::tr;
 static FILE: Mutex<Option<PathBuf>> = Mutex::new(None);
 /// How often it went wrong, and whether a run is under way
 fn state(f: &Path) -> (u32, bool) { let s = crate::disk::text(f).unwrap_or_default(); let mut w = s.split_whitespace(); (w.next().and_then(|n| n.parse().ok()).unwrap_or(0), w.next() == Some("run")) }
@@ -20,7 +21,7 @@ pub fn begin(sure: bool) -> Result<(), String> {
     let _ = std::fs::write(f, format!("{n} {}\n", if no { "rest" } else { "run" }));
     #[cfg(windows)]
     if !no { at(f); }
-    if no { Err("!Kartu grafis tidak dipakai kali ini, karena terakhir kali Tinydroid berhenti di tengah jalan".into()) } else { Ok(()) }
+    if no { Err(format!("Tinydroid ended while the card was at work the last time!{}", tr!("The graphics card isn't used this time, because Tinydroid stopped unexpectedly last time."))) } else { Ok(()) }
 }
 /// Where the file is, for somebody who may not use the heap any more
 #[cfg(windows)]

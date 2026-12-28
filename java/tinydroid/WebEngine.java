@@ -26,13 +26,21 @@ final class WebEngine {
     private static final SparseArray<Done> waits = new SparseArray<>();
     static final SparseArray<WebPage> pages = new SparseArray<>();
     static final Handler main = new Handler(Looper.getMainLooper());
-    static File folder() { return new File(Pm.get().app.applicationInfo.dataDir, "app_webview"); }
+    private static File folder;
+    static File folder() {
+        if (folder != null) return folder;
+        File d = new File(Pm.get().app.applicationInfo.dataDir, "app_webview");
+        // older versions had other names in it
+        String[] n = "mesin engine kue cookies kirim send".split(" ");
+        for (int i = 0; i < n.length; i += 2) new File(d, n[i]).renameTo(new File(d, n[i + 1]));
+        return folder = d;
+    }
 
     // ---- when it runs ----
-    /** Somebody has chosen: "auto" for pages that can be seen, "selalu" for hidden ones, too, "mati" for none */
+    /** Somebody has chosen: "auto" for pages that can be seen, "always" for hidden ones, too, "off" for none */
     private static int there;
     /** Can there be pages at all? */
-    static boolean able() { if (Setelan.web().equals("mati")) return false; if (there == 0) there = tell("there") ? 1 : 2; return there == 1; }
+    static boolean able() { if (Setelan.web().equals("off")) return false; if (there == 0) there = tell("there") ? 1 : 2; return there == 1; }
     /** It did not work: say so once and do without until the next app. */
     static void never() { there = 2; }
     private static final Runnable end = WebEngine::quit;
@@ -40,7 +48,7 @@ final class WebEngine {
         main.removeCallbacks(end);
         if (up) return true;
         if (!able()) return false;
-        File d = new File(folder(), "mesin");
+        File d = new File(folder(), "engine");
         d.mkdirs();
         if (!tell("open " + Sys.display()[2] / 160f + " " + d)) { never(); return false; }
         up = true;

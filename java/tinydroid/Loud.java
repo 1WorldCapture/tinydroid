@@ -8,6 +8,8 @@ import android.os.*;
 import java.io.File;
 import java.util.ArrayList;
 
+import static tinydroid.Sys.tr;
+
 /** How loud each kind of sound is, and who in the app has the word. The numbers lie in a file that the mixer reads as well (core/src/fw/audio.rs): they stay when another app comes. */
 public abstract class Loud extends IAudioService.Stub {
     private static final File FILE = new File("/data/system/volume");
@@ -43,7 +45,7 @@ public abstract class Loud extends IAudioService.Stub {
             Am am = Am.get();
             if (am.app != null) am.tell(new Intent("android.media.VOLUME_CHANGED_ACTION").putExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", k).putExtra("android.media.EXTRA_VOLUME_STREAM_TYPE_ALIAS", k).putExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", Math.max(0, step)).putExtra("android.media.EXTRA_PREV_VOLUME_STREAM_VALUE", old));
         }
-        if ((flags & AudioManager.FLAG_SHOW_UI) != 0) Sys.host("toast 1200 Volume " + Math.max(0, step) * 100 / MOST[k] + "%");
+        if ((flags & AudioManager.FLAG_SHOW_UI) != 0) Sys.host("toast 1200 " + tr("Volume {0}%", Math.max(0, step) * 100 / MOST[k]));
     }
     private int least(int k) { return k == AudioManager.STREAM_VOICE_CALL || k == AudioManager.STREAM_ALARM || k == AudioManager.STREAM_ACCESSIBILITY ? 1 : 0; }
 

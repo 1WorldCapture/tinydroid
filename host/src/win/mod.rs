@@ -269,12 +269,12 @@ pub fn computer() -> String {
         let (f, mut p) = (far("powrprof.dll", c"CallNtPowerInformation"), vec![0u32; cores * 6]);
         if f != 0 {
             let f: unsafe extern "system" fn(i32, *const u8, u32, *mut u32, u32) -> i32 = std::mem::transmute(f);
-            if f(11, std::ptr::null(), 0, p.as_mut_ptr(), cores as u32 * 24) == 0 { let _ = write!(o, " ({} MHz, sekarang {}, batas {})", p[1], p[2], p[3]); }
+            if f(11, std::ptr::null(), 0, p.as_mut_ptr(), cores as u32 * 24) == 0 { let _ = write!(o, " ({} MHz, now {}, limit {})", p[1], p[2], p[3]); }
         }
-        if let Some(saves) = battery() { let _ = write!(o, ", memakai baterai{}", if saves { " (hemat daya)" } else { "" }); }
+        if let Some(saves) = battery() { let _ = write!(o, ", on battery{}", if saves { " (saving power)" } else { "" }); }
         let mut m = [0u64; 8];
         m[0] = 64;
-        if GlobalMemoryStatusEx(m.as_mut_ptr()) != 0 { let _ = write!(o, "; RAM {} MB, kosong {} MB", m[1] >> 20, m[2] >> 20); }
+        if GlobalMemoryStatusEx(m.as_mut_ptr()) != 0 { let _ = write!(o, "; RAM {} MB, free {} MB", m[1] >> 20, m[2] >> 20); }
         // size, name, what it is, flags, two more names
         let (f, mut d) = (far("user32.dll", c"EnumDisplayDevicesW"), vec![0u16; 420]);
         let mut cards: Vec<String> = vec![];
@@ -368,12 +368,12 @@ pub fn console() {
 /// and whoever looks for a mistake wants to know what the one before had to say.
 pub fn log_to(p: &str, what: &str) {
     let full = std::fs::metadata(p).map_or(false, |m| m.len() > 4 << 20);
-    if full { unsafe { MoveFileExW(fs::long(p).as_ptr(), fs::long(&format!("{}-lama.log", p.trim_end_matches(".log"))).as_ptr(), 1); } }
+    if full { unsafe { MoveFileExW(fs::long(p).as_ptr(), fs::long(&format!("{}-old.log", p.trim_end_matches(".log"))).as_ptr(), 1); } }
     let mut t = [0u16; 8];
     // marked as temporary: many short lines, which Windows writes all at once when the last handle is closed
     if !crate::disk::safe() { unsafe { SetFileAttributesW(fs::long(p).as_ptr(), 0x100); } }
     unsafe { let h = CreateFileW(fs::long(p).as_ptr(), 0x12_0114, 7, 0, 4, if crate::disk::safe() { 0x80 } else { 0x100 }, 0); if h != BAD { SetStdHandle(-11i32 as u32, h); SetStdHandle(-12i32 as u32, h); } GetLocalTime(&mut t); }
-    if full { eprintln!("(yang sebelumnya ada di tinydroid-lama.log)"); }
+    if full { eprintln!("(what was before is in tinydroid-old.log)"); }
     eprintln!("---- {}-{:02}-{:02} {:02}:{:02}:{:02}, Tinydroid {}, process {}: {what}", t[0], t[1], t[3], t[4], t[5], t[6], env!("CARGO_PKG_VERSION"), std::process::id());
 }
 pub fn random(b: &mut [u8]) { fs::touch(b.as_ptr(), b.len()); unsafe { BCryptGenRandom(0, b.as_mut_ptr(), b.len() as u32, 2); } }

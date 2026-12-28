@@ -14,6 +14,8 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
+import static tinydroid.Sys.tr;
+
 /** The back stack. */
 public abstract class Atm extends IActivityTaskManager.Stub {
     private static Atm me;
@@ -380,7 +382,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
             Log.e("tinydroid", "no launcher activity");
             // (the app itself is not on its way yet)
             Handler h = new Handler(Looper.getMainLooper());
-            h.postDelayed(() -> { if (stack.isEmpty()) Sys.host("toast 5000 " + Pm.get().app.applicationInfo.loadLabel(Boot.thread.getApplication().getPackageManager()) + " tidak punya layar sendiri untuk dibuka"); }, 300);
+            h.postDelayed(() -> { if (stack.isEmpty()) Sys.host("toast 5000 " + tr("{0} has no screen to open", Pm.get().app.applicationInfo.loadLabel(Boot.thread.getApplication().getPackageManager()))); }, 300);
             h.postDelayed(() -> { if (stack.isEmpty()) leave("home"); }, 2500);
             return;
         }
@@ -470,14 +472,14 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         String a = String.valueOf(i.getAction()), s = String.valueOf(i.getScheme());
         if (Intent.ACTION_VIEW.equals(a) && (s.equals("http") || s.equals("https"))) { String b = Pm.get().names(); if (!b.isEmpty()) Sys.host("kembali " + Boot.file + b); Sys.host("url " + i.getDataString()); return true; }
         String t = null;
-        if (a.startsWith("android.settings.") || Pm.settings(a) || a.equals("android.app.role.action.REQUEST_ROLE") || a.startsWith("android.app.action.")) t = "Tinydroid tidak punya layar setelan untuk ini";
-        else if (Intent.ACTION_CHOOSER.equals(a)) { t = "Belum ada aplikasi lain yang bisa menerima ini"; }
-        else if (Intent.ACTION_DIAL.equals(a) || Intent.ACTION_CALL.equals(a) || s.equals("tel")) t = "Tidak ada telepon di sini";
-        else if (a.startsWith("android.media.action.") && (a.contains("IMAGE_CAPTURE") || a.contains("IMAGE_CAMERA") || a.contains("VIDEO_CA"))) t = "Tidak ada kamera di sini";
-        else if (s.equals("sms") || s.equals("smsto") || s.equals("mms") || s.equals("mmsto")) t = "Belum ada aplikasi untuk SMS";
-        else if (s.equals("mailto")) t = "Belum ada aplikasi untuk email";
-        else if (a.startsWith("android.intent.action.") && (a.endsWith("_ALARM") || a.endsWith("_ALARMS") || a.endsWith("_TIMER") || a.endsWith("_TIMERS"))) t = "Belum ada aplikasi jam";
-        else if (i.getData() != null && "com.android.calendar".equals(i.getData().getAuthority()) || "vnd.android.cursor.item/event".equals(i.getType())) t = "Belum ada aplikasi kalender";
+        if (a.startsWith("android.settings.") || Pm.settings(a) || a.equals("android.app.role.action.REQUEST_ROLE") || a.startsWith("android.app.action.")) t = tr("Tinydroid has no settings page for this");
+        else if (Intent.ACTION_CHOOSER.equals(a)) { t = tr("No apps can perform this action."); }
+        else if (Intent.ACTION_DIAL.equals(a) || Intent.ACTION_CALL.equals(a) || s.equals("tel")) t = tr("This device can't make phone calls");
+        else if (a.startsWith("android.media.action.") && (a.contains("IMAGE_CAPTURE") || a.contains("IMAGE_CAMERA") || a.contains("VIDEO_CA"))) t = tr("This device has no camera");
+        else if (s.equals("sms") || s.equals("smsto") || s.equals("mms") || s.equals("mmsto")) t = tr("There is no SMS app yet");
+        else if (s.equals("mailto")) t = tr("There is no email app yet");
+        else if (a.startsWith("android.intent.action.") && (a.endsWith("_ALARM") || a.endsWith("_ALARMS") || a.endsWith("_TIMER") || a.endsWith("_TIMERS"))) t = tr("There is no clock app yet");
+        else if (i.getData() != null && "com.android.calendar".equals(i.getData().getAuthority()) || "vnd.android.cursor.item/event".equals(i.getType())) t = tr("There is no calendar app yet");
         if (t == null) return false;
         Log.i("tinydroid", "absorbed " + i);
         Sys.host("toast 2500 " + t);

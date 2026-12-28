@@ -119,8 +119,8 @@ class Parts {
         s.test("what the settings allow", () -> {
             android.app.AppOpsManager o = s.getSystemService(android.app.AppOpsManager.class); java.util.function.IntSupplier use = () -> o.unsafeCheckOpNoThrow("android:get_usage_stats", android.os.Process.myUid(), s.getPackageName());
             Intent q = new Intent(s, Buku.Minta.class).putExtra("i", new Intent("android.settings.USAGE_ACCESS_SETTINGS")), over = new Intent(s, Buku.Minta.class).putExtra("i", new Intent("android.settings.action.MANAGE_OVERLAY_PERMISSION", Uri.parse("package:" + s.getPackageName())));
-            eq(use.getAsInt() == 0, false); eq(Buku.ask(s, q, "Izinkan"), "9 0"); eq(use.getAsInt(), 0); eq(Buku.ask(s, q, "Tolak"), "9 0"); eq(use.getAsInt() == 0, false);
-            eq(android.provider.Settings.canDrawOverlays(s), false); eq(Buku.ask(s, over, "Izinkan"), "9 0"); eq(android.provider.Settings.canDrawOverlays(s), true); eq(Buku.ask(s, over, "Tolak"), "9 0"); eq(android.provider.Settings.canDrawOverlays(s), false);
+            eq(use.getAsInt() == 0, false); eq(Buku.ask(s, q, "Allow"), "9 0"); eq(use.getAsInt(), 0); eq(Buku.ask(s, q, "Don't allow"), "9 0"); eq(use.getAsInt() == 0, false);
+            eq(android.provider.Settings.canDrawOverlays(s), false); eq(Buku.ask(s, over, "Allow"), "9 0"); eq(android.provider.Settings.canDrawOverlays(s), true); eq(Buku.ask(s, over, "Don't allow"), "9 0"); eq(android.provider.Settings.canDrawOverlays(s), false);
         });
         s.test("widgets of an app, and which WebView there is", () -> {
             android.appwidget.AppWidgetManager m = android.appwidget.AppWidgetManager.getInstance(s); ComponentName me = new ComponentName(s, Widget.class); eq(m.getAppWidgetIds(me).length, 0);
@@ -132,7 +132,7 @@ class Parts {
         s.test("a network of an app's own", () -> {
             Intent i = VpnService.prepare(s); eq(i != null, true); eq(new Tunnel().new Builder().addAddress("10.1.2.3", 24).establish(), null);
             Intent q = new Intent(s, Buku.Minta.class).putExtra("i", i);
-            eq(Buku.ask(s, q, "Batal"), "9 0"); eq(VpnService.prepare(s) != null, true); eq(Buku.ask(s, q, "OK"), "9 -1"); eq(VpnService.prepare(s), null); eq(tunnels(s), 0);
+            eq(Buku.ask(s, q, "Cancel"), "9 0"); eq(VpnService.prepare(s) != null, true); eq(Buku.ask(s, q, "OK"), "9 -1"); eq(VpnService.prepare(s), null); eq(tunnels(s), 0);
             try (ParcelFileDescriptor p = new Tunnel().new Builder().setSession("uji").setMtu(1400).addAddress("10.1.2.3", 24).addRoute("0.0.0.0", 0).addDnsServer("10.1.2.1").establish()) {
                 byte[] b = new byte[1400]; b[0] = 0x45; eq(Os.write(p.getFileDescriptor(), b, 0, 40), 40);
                 try { Os.read(p.getFileDescriptor(), b, 0, 1400); eq(1, 2); } catch (ErrnoException e) { eq(e.errno, OsConstants.EAGAIN); }

@@ -85,7 +85,7 @@ impl Report {
     }
     fn head(&mut self, s: &str) { self.l.push(String::new()); self.l.push(s.into()); }
     fn note(&mut self, s: &str) { let s = self.clean(s); self.l.push(format!("         {s}")); }
-    fn is(&mut self, ok: bool, s: &str) -> bool { let s = self.clean(s); self.l.push(format!("{} {s}", if ok { "[ok]    " } else { "[GAGAL] " })); if ok { self.good += 1 } else { self.bad += 1 } ok }
+    fn is(&mut self, ok: bool, s: &str) -> bool { let s = self.clean(s); self.l.push(format!("{} {s}", if ok { "[ok]    " } else { "[FAILED]" })); if ok { self.good += 1 } else { self.bad += 1 } ok }
 }
 
 // ---- the little window that says how far it is ----
@@ -130,7 +130,7 @@ fn face_up() {
         ReleaseDC(0, d);
         let mut a = Rect::default();
         SystemParametersInfoW(0x30, 0, &mut a, 0);
-        FACE = CreateWindowExW(8, name.as_ptr(), wide("Tinydroid: pemeriksaan").as_ptr(), 0x00ca_0000, a.l + 24 * k / 96, a.t + 24 * k / 96, 470 * k / 96, 330 * k / 96, 0, 0, inst, 0);
+        FACE = CreateWindowExW(8, name.as_ptr(), wide("Tinydroid self-check").as_ptr(), 0x00ca_0000, a.l + 24 * k / 96, a.t + 24 * k / 96, 470 * k / 96, 330 * k / 96, 0, 0, inst, 0);
         ShowWindow(FACE, 5);
         SetForegroundWindow(FACE);
     }
@@ -151,7 +151,7 @@ fn rest(ms: u64) -> bool {
 #[allow(static_mut_refs)]
 fn step(r: &Report, s: &str) {
     unsafe {
-        SAYS = format!("Tinydroid sedang memeriksa komputer ini. Biasanya selesai dalam dua menit.\n\nJendela lain akan muncul dan hilang sendiri: biarkan saja.\nData Tinydroid yang sudah ada tidak disentuh.\n\n{s}\n\nSejauh ini: {} lulus, {} gagal\n\nTutup jendela ini untuk berhenti.", r.good, r.bad);
+        SAYS = format!("Tinydroid is checking this computer. That usually takes two minutes.\n\nOther windows will appear and go by themselves: leave them alone.\nYour apps and their data are not touched.\n\n{s}\n\nSo far: {} passed, {} failed\n\nClose this window to stop.", r.good, r.bad);
         InvalidateRect(FACE, std::ptr::null(), 0);
     }
     println!("{s}");
@@ -182,7 +182,7 @@ fn wait(c: &mut Child, secs: u64, mut look: impl FnMut(&Child) -> bool) -> Optio
 }
 /// Private working set in KiB, as the Task Manager shows it. None where Windows does not tell.
 fn private(h: H) -> Option<u64> { let mut c = Counters { cb: 96, ..Default::default() }; if unsafe { K32GetProcessMemoryInfo(h, &mut c, 96) } != 0 && c.pws > 0 { Some(c.pws as u64 >> 10) } else { None } }
-fn mb(k: u64) -> String { format!("{:.1} MB", k as f64 / 1024.).replace('.', ",") }
+fn mb(k: u64) -> String { format!("{:.1} MB", k as f64 / 1024.) }
 fn read(p: &str) -> String { crate::disk::read(p).map_or(String::new(), |b| String::from_utf8_lossy(&b).into_owned()) }
 
 // ---- the computer ----
@@ -195,7 +195,7 @@ pub fn registry(key: &str, name: &str) -> Option<String> {
     Some(if ty == 4 { (b[0] as u32 | (b[1] as u32) << 16).to_string() } else { text(&b) })
 }
 fn computer(r: &mut Report, data: &str) {
-    r.head("Komputer");
+    r.head("Computer");
     let nt = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
     let mut v = [0u32; 72];
     v[0] = 284;
@@ -203,12 +203,12 @@ fn computer(r: &mut Report, data: &str) {
         let f = GetProcAddress(GetModuleHandleW(wide("ntdll.dll").as_ptr()), c"RtlGetVersion".as_ptr() as *const u8);
         if f != 0 { let f: unsafe extern "system" fn(*mut u32) -> i32 = std::mem::transmute(f); f(v.as_mut_ptr()); }
         let wine = GetProcAddress(GetModuleHandleW(wide("ntdll.dll").as_ptr()), c"wine_get_version".as_ptr() as *const u8);
-        let wine = if wine == 0 { String::new() } else { let f: unsafe extern "C" fn() -> *const i8 = std::mem::transmute(wine); format!(", ini Wine {}", std::ffi::CStr::from_ptr(f() as *const _).to_string_lossy()) };
+        let wine = if wine == 0 { String::new() } else { let f: unsafe extern "C" fn() -> *const i8 = std::mem::transmute(wine); format!(", this is Wine {}", std::ffi::CStr::from_ptr(f() as *const _).to_string_lossy()) };
         r.note(&format!("Windows {}{}, {}.{}.{}.{}{wine}", if v[3] >= 22000 { 11 } else { v[1] }, registry(nt, "DisplayVersion").map_or(String::new(), |x| format!(" {x}")), v[1], v[2], v[3], registry(nt, "UBR").unwrap_or_default()));
-        r.note(&format!("{}, {} inti", registry("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "ProcessorNameString").unwrap_or("prosesor".into()).trim(), std::thread::available_parallelism().map_or(0, |n| n.get())));
+        r.note(&format!("{}, {} cores", registry("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "ProcessorNameString").unwrap_or("processor".into()).trim(), std::thread::available_parallelism().map_or(0, |n| n.get())));
         let mut m = Ram { size: 64, ..Default::default() };
         GlobalMemoryStatusEx(&mut m);
-        r.note(&format!("RAM {} MB, kosong {} MB; boleh dipesan lagi {} MB", m.v[0] >> 20, m.v[1] >> 20, m.v[3] >> 20));
+        r.note(&format!("RAM {} MB, free {} MB; {} MB more can be reserved", m.v[0] >> 20, m.v[1] >> 20, m.v[3] >> 20));
         let (mut root, mut kind, mut flags) = ([0u16; 300], [0u16; 64], 0);
         let p = std::path::absolute(data).unwrap_or_default().to_string_lossy().into_owned();
         GetVolumePathNameW(wide(&p).as_ptr(), root.as_mut_ptr(), 300);
@@ -216,19 +216,19 @@ fn computer(r: &mut Report, data: &str) {
         let (mut free, mut total) = (0u64, 0u64);
         GetDiskFreeSpaceExW(root.as_ptr(), &mut free, &mut total, std::ptr::null_mut());
         let cloud = ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"].iter().filter_map(|k| std::env::var(k).ok()).any(|o| !o.is_empty() && p.to_lowercase().starts_with(&o.to_lowercase()));
-        r.note(&format!("Disk {} {}, kosong {} MB dari {} MB; hapus gaya POSIX: {}; di dalam OneDrive: {}; panjang nama folder {}", match GetDriveTypeW(root.as_ptr()) { 2 => "lepasan", 3 => "tetap", 4 => "jaringan", _ => "lain" }, text(&kind), free >> 20, total >> 20, if flags & 0x400 != 0 { "ya" } else { "tidak" }, if cloud { "ya" } else { "tidak" }, p.chars().count()));
+        r.note(&format!("Disk {} {}, free {} MB of {} MB; deletes as POSIX does: {}; inside of OneDrive: {}; length of the folder's name {}", match GetDriveTypeW(root.as_ptr()) { 2 => "removable", 3 => "fixed", 4 => "network", _ => "other" }, text(&kind), free >> 20, total >> 20, if flags & 0x400 != 0 { "yes" } else { "no" }, if cloud { "yes" } else { "no" }, p.chars().count()));
         let d = GetDC(0);
         let dpi = GetDeviceCaps(d, 88);
         ReleaseDC(0, d);
         let mut a = Rect::default();
         SystemParametersInfoW(0x30, 0, &mut a, 0);
         let f = window::fit();
-        r.note(&format!("Layar {}x{}, ruang kerja {}x{}, {dpi} dpi, {} monitor{}; layar Android {}x{}", GetSystemMetrics(0), GetSystemMetrics(1), a.r - a.l, a.b - a.t, GetSystemMetrics(80), if GetSystemMetrics(0x1000) != 0 { ", desktop jarak jauh" } else { "" }, f.0, f.1));
-        r.note(&format!("Penghitung RAM privat (96 bita): {}", if private(GetCurrentProcess()).is_some() { "ada" } else { "tidak ada" }));
+        r.note(&format!("Screen {}x{}, work area {}x{}, {dpi} dpi, monitors: {}{}; Android's screen {}x{}", GetSystemMetrics(0), GetSystemMetrics(1), a.r - a.l, a.b - a.t, GetSystemMetrics(80), if GetSystemMetrics(0x1000) != 0 { ", remote desktop" } else { "" }, f.0, f.1));
+        r.note(&format!("Counter of private RAM (96 bytes): {}", if private(GetCurrentProcess()).is_some() { "there" } else { "missing" }));
     }
     let _ = std::fs::create_dir_all(data);
     let w = format!("{data}\\.coba");
-    r.is(std::fs::write(&w, "x").is_ok() && std::fs::remove_file(&w).is_ok(), "folder storage bisa ditulisi");
+    r.is(std::fs::write(&w, "x").is_ok() && std::fs::remove_file(&w).is_ok(), "the storage folder can be written to");
 }
 
 // ---- what somebody has to answer on the network of the test app ----
@@ -269,11 +269,11 @@ fn suite(r: &mut Report, a: &All, port: u16, name: &str, more: &[&str]) -> Optio
     let sig = read(&format!("{}\\system\\etc\\check\\suite.sig", a.sys));
     let (p, s) = (format!("debug.port={port}"), format!("debug.sig={}", sig.trim()));
     let t = Instant::now();
-    let mut args = vec!["--sys", &a.sys, "--data", &data, "--net", "--sim", "id", "--log", "4", "--prop", &p, "--prop", &s];
+    let mut args = vec!["--sys", &a.sys, "--data", &data, "--net", "--locale", "en-US", "--sim", "id", "--log", "4", "--prop", &p, "--prop", &s];
     args.extend(more);
     // (it ends as soon as the last test does; a slow computer needs three minutes for it, and an app that hangs is the only one that takes all of this)
     args.extend([apk.as_str(), "--script", "suite 400000; cold; jit; mem"]);
-    let mut c = match a.start(&args, &log) { Ok(c) => c, Err(e) => { r.is(false, &format!("{name}: tidak bisa dijalankan: {e}")); return None; } };
+    let mut c = match a.start(&args, &log) { Ok(c) => c, Err(e) => { r.is(false, &format!("{name}: cannot be started: {e}")); return None; } };
     let (mut most, mut at) = (0, 0u64);
     let code = wait(&mut c, 420, |c| { if let Some(k) = private(c.as_raw_handle() as H) { most = most.max(k); at = k; } false });
     let l = read(&log);
@@ -285,17 +285,17 @@ fn suite(r: &mut Report, a: &All, port: u16, name: &str, more: &[&str]) -> Optio
         if n == "tls" || n == "signature" && sig.is_empty() { skipped.push(n); } else { bad.push(format!("{n}: {why}")); }
     }
     let done = l.contains("Suite: done");
-    r.is(done && code == Some(0) && bad.is_empty(), &format!("{name}: {good} bagian lulus, {} gagal, {} dilewati ({:.0} detik){}", bad.len(), skipped.len(), t.elapsed().as_secs_f32(), if !done { ", tidak sampai selesai" } else if code != Some(0) { ", tidak berakhir dengan baik" } else { "" }));
+    r.is(done && code == Some(0) && bad.is_empty(), &format!("{name}: {good} parts passed, {} failed, {} skipped ({:.0} seconds){}", bad.len(), skipped.len(), t.elapsed().as_secs_f32(), if !done { ", did not come to its end" } else if code != Some(0) { ", did not end well" } else { "" }));
     for b in bad.iter().take(8) { r.note(b); }
-    if !done || code != Some(0) { r.note(&format!("kode akhir {}", code.map_or("tidak ada, dihentikan".into(), |c| format!("{:x}", c)))); for x in l.lines().filter(|x| trouble(x)).take(3) { r.note(x); } }
-    if let Some(x) = l.lines().find(|x| x.contains("pages open ")) { let v: Vec<u64> = x.split(|c: char| !c.is_ascii_digit()).filter_map(|x| x.parse().ok()).collect(); let i = if v.len() > 6 { v.len().min(2) } else { 0 }; if v.len() > i + 4 { r.note(&format!("memori yang jarang dipakai: {} dipadatkan menjadi {}, {} isinya nol", mb(v[i + 2]), mb(v[i + 3]), mb(v[i + 5]))); } }
-    if most > 0 { r.note(&format!("RAM privat: paling banyak {}, di akhir {}", mb(most), mb(at))); }
+    if !done || code != Some(0) { r.note(&format!("exit code {}", code.map_or("none, it was stopped".into(), |c| format!("{:x}", c)))); for x in l.lines().filter(|x| trouble(x)).take(3) { r.note(x); } }
+    if let Some(x) = l.lines().find(|x| x.contains("pages open ")) { let v: Vec<u64> = x.split(|c: char| !c.is_ascii_digit()).filter_map(|x| x.parse().ok()).collect(); let i = if v.len() > 6 { v.len().min(2) } else { 0 }; if v.len() > i + 4 { r.note(&format!("memory that is hardly used: {} packed into {}, {} full of zeros", mb(v[i + 2]), mb(v[i + 3]), mb(v[i + 5]))); } }
+    if most > 0 { r.note(&format!("private RAM: {} at most, {} at the end", mb(most), mb(at))); }
     if more.is_empty() {
         // code of the app for ARM: translated, or read instruction by instruction, which is slow
         let line = l.lines().find_map(|x| x.split_once(" jit: ").map(|x| x.1)).unwrap_or("off");
         let n: Vec<u64> = line.split(|c: char| !c.is_ascii_digit()).filter_map(|x| x.parse().ok()).collect();
-        let why = l.lines().find_map(|x| x.split_once("which is slow: ").map(|x| x.1)).unwrap_or("dimatikan");
-        if line.starts_with("off") || n.len() < 9 { r.is(false, &format!("kode ARM64 tidak diterjemahkan, hanya dibaca satu per satu (lambat): {why}")); } else { r.is(true, &format!("kode ARM64 diterjemahkan ke x86-64: {} instruksi dalam {} ms", n[7], n[9])); }
+        let why = l.lines().find_map(|x| x.split_once("which is slow: ").map(|x| x.1)).unwrap_or("it is turned off");
+        if line.starts_with("off") || n.len() < 9 { r.is(false, &format!("ARM64 code is not translated, only read instruction by instruction (slow): {why}")); } else { r.is(true, &format!("ARM64 code is translated to x86-64: {} instructions in {} ms", n[7], n[9])); }
     }
     Some(bad)
 }
@@ -360,10 +360,10 @@ impl Tour {
     }
     /// The same, for the report. False: no use to go on.
     fn go(&mut self, r: &mut Report, what: &str, pkg: &str, f: impl FnOnce(&mut Tour)) -> bool {
-        let Some((ms, gone, there)) = self.way(pkg, f) else { r.is(false, &format!("{what}: jendelanya tidak muncul dalam 100 detik")); return false; };
-        r.is(gone && there, &format!("{what}: {ms} ms{}{}", if gone { "" } else { ", proses sebelumnya tidak berakhir" }, if there { ", adb tetap tersambung" } else { ", adb terputus" }));
+        let Some((ms, gone, there)) = self.way(pkg, f) else { r.is(false, &format!("{what}: its window did not appear within 100 seconds")); return false; };
+        r.is(gone && there, &format!("{what}: {ms} ms{}{}", if gone { "" } else { ", the process before it did not end" }, if there { ", adb stays connected" } else { ", adb lost its connection" }));
         // the next app needs somebody who opens it
-        if !there { match Adb::new(self.port) { Some(a) => { self.a = a; r.note("adb bisa disambungkan lagi"); } None => { r.note("adb tidak bisa disambungkan lagi"); return false; } } }
+        if !there { match Adb::new(self.port) { Some(a) => { self.a = a; r.note("adb can be connected again"); } None => { r.note("adb cannot be connected again"); return false; } } }
         true
     }
     fn button(&self, i: i32) { let mut c = Rect::default(); unsafe { GetClientRect(self.w, &mut c); let at = ((c.b - 20) << 16 | (c.r * super::window::middle(i) / 100) & 0xffff) as isize; PostMessageW(self.w, 0x201, 1, at); PostMessageW(self.w, 0x202, 0, at); } }
@@ -373,7 +373,7 @@ impl Tour {
         let (a, t) = (work(), Instant::now());
         rest(4000);
         let ms = t.elapsed().as_secs_f64() * 1000.;
-        match (a, work()) { (Some(a), Some(b)) => { r.is((b - a) / ms < 0.05, &format!("{what}: {:.0} ms kerja dalam {:.1} detik, {:.1}% dari satu inti", b - a, ms / 1000., (b - a) / ms * 100.).replace('.', ",")); } _ => r.note(&format!("{what}: waktu prosesor tidak terbaca")) }
+        match (a, work()) { (Some(a), Some(b)) => { r.is((b - a) / ms < 0.05, &format!("{what}: {:.0} ms of work in {:.1} seconds, {:.1}% of one core", b - a, ms / 1000., (b - a) / ms * 100.)); } _ => r.note(&format!("{what}: the time of the processor cannot be read")) }
     }
     /// Private memory, and what the title of the window says about it
     fn holds(&self) -> (Option<u64>, Option<u64>) {
@@ -389,7 +389,7 @@ impl Tour {
         rest(4000);
         let (mut k, mut own) = self.holds();
         while !super::wine() && k.map(|k| k / 1024).or(own).map_or(false, |m| m > MOST) && t.elapsed().as_secs() < 10 && rest(250) { (k, own) = self.holds(); }
-        let s = format!("RAM privat {what}: {}, menurut jendelanya {} MB{}", k.map_or("tidak diberi tahu Windows".into(), mb), own.map_or("?".into(), |x| x.to_string()), match first { Some(f) => format!("; {:.1} detik sebelumnya {}", t.elapsed().as_secs_f64(), mb(f)).replace('.', ","), None => String::new() });
+        let s = format!("private RAM {what}: {}, {} MB according to its window{}", k.map_or("Windows does not say".into(), mb), own.map_or("?".into(), |x| x.to_string()), match first { Some(f) => format!("; {:.1} seconds earlier {}", t.elapsed().as_secs_f64(), mb(f)), None => String::new() });
         // Wine does not know what is private
         if super::wine() { r.note(&s); } else { r.is(k.map(|k| k / 1024).or(own).map_or(false, |m| m <= MOST), &s); }
     }
@@ -408,7 +408,7 @@ fn turns(r: &mut Report, a: &All) {
     let _ = std::fs::create_dir_all(format!("{data}\\data\\app"));
     let _ = std::fs::copy(format!("{}\\system\\etc\\check\\suite.apk", a.sys), format!("{data}\\data\\app\\suite.apk"));
     let port = TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_or(5586, |a| a.port());
-    let what = "game yang memutar layar";
+    let what = "a game that turns the screen";
     // whatever draws OpenGL here, even if it is no card
     let mut c = match a.start_with(&["--sys", &a.sys, "--data", &data, "--adb", &port.to_string(), "--game"], &out, &[("TINYDROID_GL", "gpu,direct")]) { Ok(c) => c, Err(e) => { r.is(false, &format!("{what}: {e}")); return; } };
     let mut go = || -> Option<()> {
@@ -432,15 +432,15 @@ fn turns(r: &mut Report, a: &All) {
             let e = Instant::now() + Duration::from_secs(3);
             let got = loop { let g = told(&mut t.a, "touch "); if g.is_some() || Instant::now() > e || !rest(100) { break g; } };
             let want = (dev.0 * x / 100, dev.1 * y / 100);
-            if !got.is_some_and(|g| (g.0 - want.0).abs() < 4 && (g.1 - want.1).abs() < 4) { bad.push(format!("klik di {},{} {}", want.0, want.1, got.map_or("tidak terasa".into(), |g| format!("terasa di {},{}", g.0, g.1)))); }
+            if !got.is_some_and(|g| (g.0 - want.0).abs() < 4 && (g.1 - want.1).abs() < 4) { bad.push(format!("a click at {},{} {}", want.0, want.1, got.map_or("was not felt".into(), |g| format!("was felt at {},{}", g.0, g.1)))); }
         }
-        r.is(c.r > c.b && bad.is_empty(), &format!("{what}: {}x{}, jendelanya {}x{}, {}", dev.0, dev.1, c.r, c.b, if bad.is_empty() { "klik sampai di tempatnya".into() } else { bad.join(", ") }));
-        r.is(keen == 1, &format!("selama game itu bergerak, prosesor diminta bekerja penuh{}", if keen == 1 { String::new() } else { format!(": tidak (prioritas {keen})") }));
-        r.note(if read(&log).contains("goes straight into the window") { "gambarnya langsung dari OpenGL ke jendela" } else { "gambarnya tidak langsung ke jendela di komputer ini" });
+        r.is(c.r > c.b && bad.is_empty(), &format!("{what}: {}x{}, its window {}x{}, {}", dev.0, dev.1, c.r, c.b, if bad.is_empty() { "clicks arrive where they should".into() } else { bad.join(", ") }));
+        r.is(keen == 1, &format!("while that game moves, the processor is asked to run at full speed{}", if keen == 1 { String::new() } else { format!(": no (priority {keen})") }));
+        r.note(if read(&log).contains("goes straight into the window") { "its frames go straight from OpenGL into the window" } else { "on this computer its frames do not go straight into the window" });
         unsafe { PostMessageW(t.w, 0x10, 0, 0); WaitForSingleObject(t.old, 10_000); }
         Some(())
     };
-    if go().is_none() { r.is(false, &format!("{what}: tidak sampai berputar")); for x in read(&log).lines().rev().take(4).collect::<Vec<_>>().iter().rev() { r.note(x); } }
+    if go().is_none() { r.is(false, &format!("{what}: it did not come to that")); for x in read(&log).lines().rev().take(4).collect::<Vec<_>>().iter().rev() { r.note(x); } }
     let _ = c.kill();
     let _ = c.wait();
 }
@@ -456,16 +456,16 @@ fn rates(r: &mut Report, a: &mut Adb) {
         let most = tinydroid_core::fw::pulse::fit(beat, n, false).map_or(n as f64, |k| 1e9 / (beat * k as u64) as f64);
         a.shell(&format!("fps {n}"));
         rest(500);
-        // "180 gambar dalam 3 detik, 60.0 per detik. Jarak antar gambar: tengah 16.7 ms, 95% di bawah 17.1 ms, terlama 20.2 ms"
+        // "180 frames in 3 seconds, 60.0 per second. Time between them: median 16.7 ms, 95% below 17.1 ms, longest 20.2 ms"
         let s = a.shell("laju 3").unwrap_or_default();
         let v: Vec<f64> = s.split(|c: char| !c.is_ascii_digit() && c != '.').filter_map(|x| x.trim_end_matches('.').parse().ok()).collect();
-        if v.len() < 7 { fine = false; l.push(format!("{n}: tidak terukur")); continue; }
+        if v.len() < 7 { fine = false; l.push(format!("{n}: could not be measured")); continue; }
         fine &= v[2] > most * 0.9;
-        l.push(format!("{n}: {:.0} per detik dari {most:.0} yang pas dengan monitor, jarak {:.1} sampai {:.1} ms, terlama {:.1}", v[2], v[3], v[5], v[6]).replace('.', ","));
+        l.push(format!("{n}: {:.0} per second of the {most:.0} that fit the monitor, {:.1} to {:.1} ms between them, {:.1} at most", v[2], v[3], v[5], v[6]));
     }
-    r.is(fine, "gambar per detik sesuai pilihan");
+    r.is(fine, "as many frames per second as chosen");
     for x in l { r.note(&x); }
-    a.shell("fps dinamis");
+    a.shell("fps dynamic");
     a.shell("input keyevent 4");
 }
 fn tour(r: &mut Report, a: &All) {
@@ -476,34 +476,34 @@ fn tour(r: &mut Report, a: &All) {
     let at = TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_or(5585, |a| a.port());
     let port = at.to_string();
     let t = Instant::now();
-    let mut first = match a.start(&["--sys", &a.sys, "--data", &data, "--adb", &port], &out) { Ok(c) => c, Err(e) => { r.is(false, &format!("jendela: tidak bisa dijalankan: {e}")); return; } };
+    let mut first = match a.start(&["--sys", &a.sys, "--data", &data, "--adb", &port], &out) { Ok(c) => c, Err(e) => { r.is(false, &format!("the window cannot be started: {e}")); return; } };
     let up = arrival(&log, 0, 120);
-    r.is(up.is_some(), &format!("beranda muncul dalam jendela: {} ms", t.elapsed().as_millis()));
+    r.is(up.is_some(), &format!("the home screen appears in its window: {} ms", t.elapsed().as_millis()));
     let ok = up.map_or(false, |(pid, w)| {
         // one connection says something and one says nothing
         let quiet = TcpStream::connect(("127.0.0.1", at));
         let c = Adb::new(at);
-        r.is(c.is_some() && quiet.is_ok(), "adb tersambung ke jendela itu");
+        r.is(c.is_some() && quiet.is_ok(), "adb connects to that window");
         let mut t = match c { Some(a) => Tour { log: log.clone(), port: at, a, w, pid, old: unsafe { OpenProcess(0x10_1000, 0, pid) } }, None => return false };
-        t.memory(r, "di beranda");
-        t.calm(r, "beranda yang diam");
+        t.memory(r, "on the home screen");
+        t.calm(r, "the home screen at rest");
         rates(r, &mut t.a);
         let open = |c: &str| { let c = c.to_string(); move |t: &mut Tour| { t.a.shell(&format!("am start -n {c}")); } };
         let suite = "id.tinydroid.suite/.Suite";
-        if !(t.go(r, "beranda ke aplikasi", "id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity")) && t.go(r, "kembali lewat tombol Beranda", "id.tinydroid.home", |t| t.button(1)) && t.go(r, "ke aplikasi lain", "id.tinydroid.suite", open(suite))) { return false; }
+        if !(t.go(r, "from the home screen to an app", "id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity")) && t.go(r, "back with the Home button", "id.tinydroid.home", |t| t.button(1)) && t.go(r, "to another app", "id.tinydroid.suite", open(suite))) { return false; }
         let e = Instant::now() + Duration::from_secs(120);
         // (without an answer the app has ended in the middle of it)
-        let done = loop { match t.a.shell("logcat -d -v raw -s Suite:I") { Some(x) if x.lines().any(|l| l.trim() == "done") => break true, None => { r.note("adb terputus: aplikasinya berhenti di tengah jalan"); break false } _ => {} } if Instant::now() > e || !rest(500) { break false; } };
-        r.is(done, "aplikasi uji berjalan di dalam jendela");
-        t.memory(r, "di aplikasi uji");
-        if !(t.go(r, "aplikasi langsung ke aplikasi", "id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity")) && t.go(r, "ke beranda lagi", "id.tinydroid.home", |t| t.button(1)) && t.go(r, "sekali lagi ke aplikasi", "id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity"))) { return false; }
+        let done = loop { match t.a.shell("logcat -d -v raw -s Suite:I") { Some(x) if x.lines().any(|l| l.trim() == "done") => break true, None => { r.note("adb lost its connection: the app stopped halfway"); break false } _ => {} } if Instant::now() > e || !rest(500) { break false; } };
+        r.is(done, "the test app runs in the window");
+        t.memory(r, "in the test app");
+        if !(t.go(r, "straight from one app to another", "id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity")) && t.go(r, "to the home screen again", "id.tinydroid.home", |t| t.button(1)) && t.go(r, "to the app once more", "id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity"))) { return false; }
         // the same way there and back some more times: it once took a second now and then, because the window waited for a picture that nobody had to paint
         let mut ways = [vec![], vec![]];
         for k in 0..12 {
             let w = if k % 2 == 0 { t.way("id.tinydroid.home", |t| t.button(1)) } else { t.way("id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity")) };
             match w { Some((ms, true, true)) => ways[k % 2].push(ms.to_string()), _ => break }
         }
-        r.is(ways[1].len() == 6, &format!("enam kali bolak-balik: ke beranda {} ms, ke aplikasi {} ms", ways[0].join(" "), ways[1].join(" ")));
+        r.is(ways[1].len() == 6, &format!("six times there and back: to the home screen {} ms, to the app {} ms", ways[0].join(" "), ways[1].join(" ")));
         if ways[1].len() < 6 { return false; }
         // closed with an app in front, which gets a moment to save
         unsafe { PostMessageW(t.w, 0x10, 0, 0); }
@@ -511,15 +511,15 @@ fn tour(r: &mut Report, a: &All) {
         let t0 = Instant::now();
         let mut code = 1;
         let gone = unsafe { while WaitForSingleObject(old, 0) != 0 && t0.elapsed().as_secs() < 10 { if !rest(50) { break; } } GetExitCodeProcess(old, &mut code); WaitForSingleObject(old, 0) == 0 };
-        r.is(gone && code == 0, &format!("menutup jendela mengakhiri program{}", if gone { format!(", kode {code}") } else { ": tidak berakhir dalam 10 detik".into() }));
+        r.is(gone && code == 0, &format!("closing the window ends the program{}", if gone { format!(", code {code}") } else { ": it did not end within 10 seconds".into() }));
         drop(quiet);
         drop(t);
-        r.is((0..50).any(|_| TcpListener::bind(("127.0.0.1", at)).is_ok() || !rest(100)), "port adb bebas lagi sesudahnya");
+        r.is((0..50).any(|_| TcpListener::bind(("127.0.0.1", at)).is_ok() || !rest(100)), "the port of adb is free again afterwards");
         true
     });
     let l = read(&log);
     let bad: Vec<&str> = l.lines().filter(|x| trouble(x)).collect();
-    r.is(ok && bad.is_empty(), &format!("catatan selama itu: {} baris, {} tentang masalah", l.lines().count(), bad.len()));
+    r.is(ok && bad.is_empty(), &format!("the log of all that: {} lines, {} about trouble", l.lines().count(), bad.len()));
     for x in bad.iter().take(6) { r.note(x); }
     if !ok { for x in l.lines().rev().take(4).collect::<Vec<_>>().iter().rev() { r.note(x); } }
     let _ = first.kill();
@@ -565,14 +565,14 @@ unsafe extern "system" fn question(w: H, p: isize) -> i32 {
 }
 /// An app that breaks or gets stuck is followed by a new process with the same app, at the same place of the monitor.
 fn falls(r: &mut Report, a: &All) {
-    for (kind, what) in [("alamat", "aplikasi yang rusak"), ("tumpukan", "aplikasi yang kehabisan tumpukan"), ("macet", "aplikasi yang macet"), ("diam", "aplikasi yang tidak menjawab")] {
+    for (kind, what) in [("alamat", "an app that breaks"), ("tumpukan", "an app that runs out of stack"), ("macet", "an app that is stuck"), ("diam", "an app that does not answer")] {
         if unsafe { STOP } { return; }
         let (data, out) = (format!("{}\\jatuh-{kind}", a.dir), format!("{}\\jatuh-{kind}.txt", a.dir));
         let log = format!("{data}\\tinydroid.log");
         let _ = std::fs::create_dir_all(format!("{data}\\data\\app"));
         let _ = std::fs::copy(format!("{}\\system\\etc\\check\\hello.apk", a.sys), format!("{data}\\data\\app\\hello.apk"));
         let mut c = match a.start(&["--sys", &a.sys, "--data", &data, "--no-adb", "--open", "/data/app/hello.apk", "--prop", &format!("debug.jatuh={kind},2")], &out) { Ok(c) => c, Err(e) => { r.is(false, &format!("{what}: {e}")); return; } };
-        let Some((pid, w)) = arrival(&log, 0, 60) else { r.is(false, &format!("{what}: jendelanya tidak muncul")); let _ = c.kill(); continue; };
+        let Some((pid, w)) = arrival(&log, 0, 60) else { r.is(false, &format!("{what}: its window did not appear")); let _ = c.kill(); continue; };
         let mut at = Rect::default();
         // somewhere else than where a new window appears
         unsafe { GetWindowRect(w, &mut at); SetWindowPos(w, 0, at.l - 37, at.t, at.r - at.l, at.b - at.t, 0x14); GetWindowRect(w, &mut at); }
@@ -582,7 +582,7 @@ fn falls(r: &mut Report, a: &All) {
             let e = Instant::now() + Duration::from_secs(30);
             let mut f = Found { pid, w: 0 };
             while f.w == 0 && Instant::now() < e && rest(200) { unsafe { EnumWindows(question, &mut f as *mut _ as isize); } }
-            r.is(f.w != 0, &format!("{what} ketahuan, dan pemakainya ditanya"));
+            r.is(f.w != 0, &format!("{what} is noticed, and its user is asked"));
             if f.w == 0 { let _ = c.kill(); continue; }
             unsafe { PostMessageW(f.w, 0x111, 6, 0); }
         }
@@ -594,8 +594,8 @@ fn falls(r: &mut Report, a: &All) {
         let l = read(&log);
         let same = l.lines().filter(|x| x.starts_with("---- ") && x.ends_with(": /data/app/hello.apk")).count() == 2;
         // Wine says yes to the 48 KB that are to be left of a full stack (`room` in mod.rs) and leaves 8: that is not enough to say anything
-        if next.is_none() && kind == "tumpukan" && super::wine() { r.note(&format!("{what}: tidak bisa dicoba, Wine tidak menyisakan tumpukan yang diminta")); let _ = c.kill(); let _ = c.wait(); continue; }
-        r.is(next.is_some() && same && (b.l, b.t) == (at.l, at.t), &format!("{what} terbuka lagi sendiri: {}", if next.is_none() { "tidak".into() } else { format!("{ms} ms{}{}", if same { "" } else { ", tetapi bukan aplikasi yang sama" }, if (b.l, b.t) == (at.l, at.t) { String::new() } else { format!(", tetapi di tempat lain ({}, {} dan bukan {}, {})", b.l, b.t, at.l, at.t) }) }));
+        if next.is_none() && kind == "tumpukan" && super::wine() { r.note(&format!("{what}: cannot be tried, Wine does not leave as much stack as it is asked to")); let _ = c.kill(); let _ = c.wait(); continue; }
+        r.is(next.is_some() && same && (b.l, b.t) == (at.l, at.t), &format!("{what} opens again by itself: {}", if next.is_none() { "no".into() } else { format!("{ms} ms{}{}", if same { "" } else { ", but it is not the same app" }, if (b.l, b.t) == (at.l, at.t) { String::new() } else { format!(", but at another place ({}, {} and not {}, {})", b.l, b.t, at.l, at.t) }) }));
         if let Some(x) = l.lines().find(|x| trouble(x)) { r.note(&x.chars().take(300).collect::<String>()); }
         if let Some((p, _)) = next { unsafe { let h = OpenProcess(1 | 0x10_0000, 0, p); if h != 0 { TerminateProcess(h, 0); WaitForSingleObject(h, 5000); CloseHandle(h); } } }
         let _ = c.kill();
@@ -626,42 +626,42 @@ pub fn run(sys: &str, data: &str, file: &str) -> i32 {
     let a = All { job, dir, sys };
     let mut c = [0u16; 8];
     unsafe { GetLocalTime(&mut c); }
-    r.l.push(format!("Pemeriksaan Tinydroid {}, {}-{:02}-{:02} {:02}:{:02}", env!("CARGO_PKG_VERSION"), c[0], c[1], c[3], c[4], c[5]));
+    r.l.push(format!("Self-check of Tinydroid {}, {}-{:02}-{:02} {:02}:{:02}", env!("CARGO_PKG_VERSION"), c[0], c[1], c[3], c[4], c[5]));
     let t0 = Instant::now();
     // for whoever works on it: only the apps that break, or only the game that turns the device
-    if let Some(f) = match std::env::var("TINYDROID_PERIKSA").as_deref() { Ok("jatuh") => Some(falls as fn(&mut Report, &All)), Ok("putar") => Some(turns as _), _ => None } { f(&mut r, &a); a.end(); println!("\n{}\n{} lulus, {} gagal", r.l.join("\n"), r.good, r.bad); let _ = std::fs::remove_dir_all(&a.dir); return r.bad as i32; }
-    step(&r, "1 dari 5: komputer ini");
+    if let Some(f) = match std::env::var("TINYDROID_PERIKSA").as_deref() { Ok("jatuh") => Some(falls as fn(&mut Report, &All)), Ok("putar") => Some(turns as _), _ => None } { f(&mut r, &a); a.end(); println!("\n{}\n{} passed, {} failed", r.l.join("\n"), r.good, r.bad); let _ = std::fs::remove_dir_all(&a.dir); return r.bad as i32; }
+    step(&r, "1 of 5: this computer");
     computer(&mut r, &data);
 
-    step(&r, "2 dari 5: janji-janji Windows");
-    r.head("Janji Windows");
+    step(&r, "2 of 5: what Windows promises");
+    r.head("What Windows promises");
     let out = format!("{}\\janji.txt", a.dir);
     match a.start(&["--probe", &a.dir], &out) {
         Ok(mut c) => {
             let code = wait(&mut c, 120, |_| false);
             let l = read(&out);
             for x in l.lines() { match x.split_once('|') { Some(("1", s)) => { r.is(true, s); } Some(("0", s)) => { r.is(false, s); } Some(("-", s)) => r.note(s), _ => {} } }
-            if !l.lines().any(|x| x == ".") { let at = l.lines().filter_map(|x| x.strip_prefix("?|")).last().unwrap_or("awal").to_string(); r.is(false, &format!("berhenti di tengah jalan pada: {at} (kode {})", code.map_or("tidak ada".into(), |c| format!("{c:x}")))); for x in l.lines().filter(|x| trouble(x)).take(2) { r.note(x); } }
+            if !l.lines().any(|x| x == ".") { let at = l.lines().filter_map(|x| x.strip_prefix("?|")).last().unwrap_or("the beginning").to_string(); r.is(false, &format!("stopped halfway at: {at} (code {})", code.map_or("none".into(), |c| format!("{c:x}")))); for x in l.lines().filter(|x| trouble(x)).take(2) { r.note(x); } }
         }
-        Err(e) => { r.is(false, &format!("proses baru: {e}")); }
+        Err(e) => { r.is(false, &format!("a new process: {e}")); }
     }
     let port = serve().unwrap_or(0);
     unsafe {
-        if !STOP { step(&r, "3 dari 5: aplikasi uji"); r.head("Runtime"); if suite(&mut r, &a, port, "aplikasi uji", &[]).map_or(false, |b| !b.is_empty() && !STOP) { suite(&mut r, &a, port, "aplikasi uji sekali lagi", &[]); } }
-        if !STOP { step(&r, "4 dari 5: aplikasi uji dengan memori yang sempit"); suite(&mut r, &a, port, "aplikasi uji dengan anggaran 20 MB", &["--budget", "20"]); }
-        if !STOP { step(&r, "5 dari 5: jendela, perpindahan aplikasi, dan adb"); r.head("Jendela"); tour(&mut r, &a); if !STOP { turns(&mut r, &a); } if !STOP { falls(&mut r, &a); } }
+        if !STOP { step(&r, "3 of 5: the test app"); r.head("Runtime"); if suite(&mut r, &a, port, "the test app", &[]).map_or(false, |b| !b.is_empty() && !STOP) { suite(&mut r, &a, port, "the test app once more", &[]); } }
+        if !STOP { step(&r, "4 of 5: the test app with little memory"); suite(&mut r, &a, port, "the test app with a budget of 20 MB", &["--budget", "20"]); }
+        if !STOP { step(&r, "5 of 5: the window, going from app to app, and adb"); r.head("Window"); tour(&mut r, &a); if !STOP { turns(&mut r, &a); } if !STOP { falls(&mut r, &a); } }
     }
     a.end();
     let stopped = unsafe { STOP };
-    r.head(&if stopped { "Dihentikan sebelum selesai.".into() } else { format!("Hasil: {} lulus, {} gagal, {:.0} detik.", r.good, r.bad, t0.elapsed().as_secs_f32()) });
-    step(&r, "Selesai. Hasilnya sedang ditulis.");
+    r.head(&if stopped { "Stopped before the end.".into() } else { format!("Result: {} passed, {} failed, {:.0} seconds.", r.good, r.bad, t0.elapsed().as_secs_f32()) });
+    step(&r, "Done. The report is being written.");
     let mut e = 0;
     while std::fs::remove_dir_all(&a.dir).is_err() && std::path::Path::new(&a.dir).exists() && e < 30 { e += 1; std::thread::sleep(Duration::from_millis(100)); }
-    if std::path::Path::new(&a.dir).exists() { r.note("Folder sementara \"periksa-...\" belum bisa dihapus; boleh dihapus sendiri."); }
+    if std::path::Path::new(&a.dir).exists() { r.note(&format!("The temporary folder {} could not be deleted yet; you may delete it.", std::path::Path::new(&a.dir).file_name().unwrap_or_default().to_string_lossy())); }
     let b = r.l.join("\r\n") + "\r\n";
     println!("\n{}", r.l.join("\n"));
-    let file = if file.is_empty() { format!("{data}\\pemeriksaan.txt") } else { std::path::absolute(file).map_or(file.into(), |p| p.to_string_lossy().into_owned()) };
-    match std::fs::write(&file, b) { Ok(()) => if !stopped { window::explore(&file) }, Err(e) => window::say(&format!("Hasil pemeriksaan tidak bisa ditulis: {e}")) }
+    let file = if file.is_empty() { format!("{data}\\check.txt") } else { std::path::absolute(file).map_or(file.into(), |p| p.to_string_lossy().into_owned()) };
+    match std::fs::write(&file, b) { Ok(()) => if !stopped { window::explore(&file) }, Err(e) => window::say(&[&format!("The report can't be written: {e}")]) }
     unsafe { DestroyWindow(FACE); }
     if stopped { 2 } else if r.bad == 0 { 0 } else { 1 }
 }
@@ -707,8 +707,8 @@ fn sockets(_: &str) {
         Ok((String::from_utf8_lossy(&p.wait_with_output()?.stdout).trim().to_string(), live, more))
     };
     match f() {
-        Ok((w, a, b)) => { yes(a && b, format!("soket yang diwariskan ke proses berikutnya: {}, {}", if a { "sambungannya hidup terus" } else { "SAMBUNGANNYA PUTUS" }, if b { "menerima yang baru" } else { "TIDAK MENERIMA YANG BARU" })); info(format!("sifat \"jangan menunggu\" {} (kode {w})", if w == "10035" { "ikut diwariskan" } else { "hilang saat diwariskan" })); }
-        Err(e) => yes(false, format!("soket yang diwariskan: {e}")),
+        Ok((w, a, b)) => { yes(a && b, format!("sockets that the next process inherits: {}, {}", if a { "the connection lives on" } else { "THE CONNECTION BREAKS" }, if b { "new ones are accepted" } else { "NO NEW ONES ARE ACCEPTED" })); info(format!("\"do not wait\" is {} (code {w})", if w == "10035" { "inherited with them" } else { "lost on the way" })); }
+        Err(e) => yes(false, format!("sockets that are inherited: {e}")),
     }
 }
 fn network(_: &str) {
@@ -716,9 +716,9 @@ fn network(_: &str) {
     let port = TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_or(1, |a| a.port());
     let t = Instant::now();
     let r = sock::open(false).and_then(|s| { let r = sock::connect(s, (ip, port)); let mut e = None; while e.is_none() && t.elapsed().as_secs() < 15 { e = sock::connected(s); std::thread::sleep(Duration::from_millis(2)); } let p = sock::ready(s); sock::close(s); if matches!(r, Ok(()) | Err(115)) { Ok((e, p)) } else { r.map(|_| (e, p)) } });
-    yes(matches!(r, Ok((Some(111), _)) | Err(111)), format!("sambungan yang ditolak ketahuan setelah {} ms ({})", t.elapsed().as_millis(), match r { Ok((e, p)) => format!("kode {}, tanda {p:x}", e.unwrap_or(0)), Err(e) => format!("kode {e} seketika") }));
+    yes(matches!(r, Ok((Some(111), _)) | Err(111)), format!("a refused connection is noticed after {} ms ({})", t.elapsed().as_millis(), match r { Ok((e, p)) => format!("code {}, flags {p:x}", e.unwrap_or(0)), Err(e) => format!("code {e} at once") }));
     let r = sock::open(true).and_then(|s| { sock::send_to(s, b"halo", (ip, port))?; std::thread::sleep(Duration::from_millis(100)); let mut b = [0u8; 9]; let r = sock::recv(s, &mut b, false); sock::close(s); Ok(r.map(|x| x.0)) });
-    yes(matches!(r, Ok(Err(11))), format!("datagram yang tidak diterima siapa pun tidak merusak soketnya{}", match r { Ok(Err(11)) => String::new(), Ok(Err(e)) | Err(e) => format!(" (kode {e})"), Ok(Ok(n)) => format!(" (ada jawaban, {n} bita)") }));
+    yes(matches!(r, Ok(Err(11))), format!("a datagram that nobody receives does no harm to its socket{}", match r { Ok(Err(11)) => String::new(), Ok(Err(e)) | Err(e) => format!(" (code {e})"), Ok(Ok(n)) => format!(" (there was an answer, {n} bytes)") }));
     let f = || -> std::io::Result<(u16, u16)> {
         let l = TcpListener::bind("127.0.0.1:0")?;
         let c = TcpStream::connect(l.local_addr()?)?;
@@ -730,19 +730,19 @@ fn network(_: &str) {
         std::thread::sleep(Duration::from_millis(50));
         Ok((a, sock::ready(c.as_raw_socket() as usize)))
     };
-    match f() { Ok((a, b)) => yes(a & 1 != 0 && a & 0x18 == 0, format!("akhir sambungan dari sisi lain bisa dibaca (tanda {a:x}, lalu {b:x})")), Err(e) => yes(false, format!("akhir sambungan: {e}")) }
+    match f() { Ok((a, b)) => yes(a & 1 != 0 && a & 0x18 == 0, format!("the end of a connection by the other side can be read (flags {a:x}, then {b:x})")), Err(e) => yes(false, format!("the end of a connection: {e}")) }
 }
-fn answer(r: Result<(), u32>) -> String { r.map_or_else(|e| format!("tidak (kode {e})"), |_| "ya".into()) }
+fn answer(r: Result<(), u32>) -> String { r.map_or_else(|e| format!("no (code {e})"), |_| "yes".into()) }
 fn files(dir: &str) {
     let mut f = fs::HostFs::new(dir, &format!("{dir}\\berkas"));
     let get = |f: &mut fs::HostFs, h: u32| { let mut b = [0u8; 16]; let n = f.read(h, 0, &mut b).unwrap_or(0); String::from_utf8_lossy(&b[..n]).into_owned() };
     let put = |f: &mut fs::HostFs, p: &str, s: &str| -> Result<u32, i32> { let h = f.open(p, 2 | O_CREAT, 0o600)?; f.write(h, 0, s.as_bytes())?; Ok(h) };
     let mut a = || -> Result<bool, i32> { let h = put(&mut f, "/data/a", "satu")?; f.remove("/data/a", None)?; let gone = matches!(f.stat("/data/a", true), Err(2)); let k = f.open("/data/a", 2 | O_CREAT | O_EXCL, 0)?; f.write(k, 0, b"dua")?; let ok = gone && get(&mut f, h) == "satu" && get(&mut f, k) == "dua"; f.close(h); f.close(k); Ok(ok) };
     let r = a();
-    yes(r == Ok(true), format!("berkas yang sedang terbuka bisa dihapus dan namanya langsung bebas{}", r.map_or_else(|e| format!(" (galat {e})"), |_| String::new())));
+    yes(r == Ok(true), format!("a file that is open can be deleted, and its name is free at once{}", r.map_or_else(|e| format!(" (error {e})"), |_| String::new())));
     let mut b = || -> Result<bool, i32> { let h = put(&mut f, "/data/lama", "lama")?; let k = put(&mut f, "/data/baru", "baru")?; f.close(k); f.rename("/data/baru", "/data/lama")?; let k = f.open("/data/lama", 0, 0)?; let ok = get(&mut f, h) == "lama" && get(&mut f, k) == "baru"; f.close(h); f.close(k); Ok(ok) };
     let r = b();
-    yes(r == Ok(true), format!("berkas yang sedang terbuka bisa diganti dengan yang lain{}", r.map_or_else(|e| format!(" (galat {e})"), |_| String::new())));
+    yes(r == Ok(true), format!("a file that is open can be replaced by another one{}", r.map_or_else(|e| format!(" (error {e})"), |_| String::new())));
     // what is mapped: first what Windows says to it, then how we deal with that
     let big = vec![7u8; 600_000];
     let mut c = || -> Result<(String, bool), i32> {
@@ -756,9 +756,9 @@ fn files(dir: &str) {
             ok &= v(5) == 7;
             let w = f.host(n);
             match i {
-                0 => { said.push(format!("hapus {}", answer(fs::erase(&w)))); if fs::exists(&w) { f.remove(n, None)?; } ok &= f.stat(n, true).is_err(); }
-                1 => { said.push(format!("potong {}", answer(fs::cut(f.fd(h)?, 100)))); f.truncate(h, 100)?; ok &= f.fstat(h)?.size == 100; }
-                _ => { let k = put(&mut f, "/data/ganti", "ganti")?; f.close(k); let x = f.host("/data/ganti"); let r = fs::shift(&x, &w); said.push(format!("ganti {}", answer(r))); if r.is_err() { f.rename("/data/ganti", n)?; } ok &= f.stat(n, true)?.size == 5; }
+                0 => { said.push(format!("delete: {}", answer(fs::erase(&w)))); if fs::exists(&w) { f.remove(n, None)?; } ok &= f.stat(n, true).is_err(); }
+                1 => { said.push(format!("cut: {}", answer(fs::cut(f.fd(h)?, 100)))); f.truncate(h, 100)?; ok &= f.fstat(h)?.size == 100; }
+                _ => { let k = put(&mut f, "/data/ganti", "ganti")?; f.close(k); let x = f.host("/data/ganti"); let r = fs::shift(&x, &w); said.push(format!("replace: {}", answer(r))); if r.is_err() { f.rename("/data/ganti", n)?; } ok &= f.stat(n, true)?.size == 5; }
             }
             if i != 1 { ok &= v(599_999) == 7 && v(300_000) == 7; }
             f.unmap(p, big.len());
@@ -766,7 +766,7 @@ fn files(dir: &str) {
         }
         Ok((said.join(", "), ok))
     };
-    match c() { Ok((s, ok)) => { yes(ok, "berkas yang terpetakan ke memori bisa dihapus, dipotong, dan diganti".into()); info(format!("Windows sendiri menjawab: {s}")); } Err(e) => yes(false, format!("berkas yang terpetakan ke memori (galat {e})")) }
+    match c() { Ok((s, ok)) => { yes(ok, "a file that is mapped into memory can be deleted, cut and replaced".into()); info(format!("what Windows itself says: {s}")); } Err(e) => yes(false, format!("a file that is mapped into memory (error {e})")) }
     let mut d = || -> Result<(String, bool), i32> {
         f.mkdir("/data/map")?;
         f.mkdir("/data/map/dalam")?;
@@ -780,19 +780,19 @@ fn files(dir: &str) {
         f.close(k);
         Ok((answer(r), ok))
     };
-    match d() { Ok((s, ok)) => yes(ok, format!("folder berisi berkas yang terbuka bisa berganti nama (Windows sendiri: {s})")), Err(e) => yes(false, format!("folder berisi berkas yang terbuka tidak bisa berganti nama (galat {e})")) }
+    match d() { Ok((s, ok)) => yes(ok, format!("a folder with an open file in it can be renamed (Windows itself: {s})")), Err(e) => yes(false, format!("a folder with an open file in it cannot be renamed (error {e})")) }
     let mut g = || -> Result<bool, i32> { let mut p = "/data".to_string(); for i in 0..12 { p += &format!("/folder-{i}-dengan-nama-panjang"); f.mkdir(&p)?; } p += "/a:b?*.txt "; let h = put(&mut f, &p, "x")?; f.close(h); let l = f.list(p.rsplit_once('/').unwrap().0)?; f.remove(&p, None)?; Ok(l == ["a:b?*.txt "]) };
     let r = g();
-    yes(r == Ok(true), format!("jalur panjang dan nama yang tidak dikenal Windows{}", r.map_or_else(|e| format!(" (galat {e})"), |_| String::new())));
+    yes(r == Ok(true), format!("long paths, and names that Windows does not know{}", r.map_or_else(|e| format!(" (error {e})"), |_| String::new())));
     // the same bytes by both ways
     let mut j = || -> Result<bool, i32> { let h = put(&mut f, "/data/s", "")?; f.truncate(h, 300_000)?; let p = f.map(h, 0, 300_000, true, true)?; unsafe { p.add(70_000).write_volatile(9); } let mut b = [0u8; 1]; f.read(h, 70_000, &mut b)?; f.write(h, 80_000, &[8])?; let ok = b[0] == 9 && unsafe { p.add(80_000).read_volatile() } == 8; f.unmap(p, 300_000); f.close(h); Ok(ok) };
     let r = j();
-    yes(r == Ok(true), format!("berkas yang dipetakan untuk ditulis sama dengan yang dibaca{}", r.map_or_else(|e| format!(" (galat {e})"), |_| String::new())));
+    yes(r == Ok(true), format!("a file that is mapped for writing is the same one that is read{}", r.map_or_else(|e| format!(" (error {e})"), |_| String::new())));
     // caches are marked as temporary, and what leaves them is not
     for d in ["/data/user/0/a", "/data/user/0/a/cache"] { let _ = f.mkdir(d); }
     let mut t = || -> Result<bool, i32> { let v = "/data/user/0/a/cache/v"; let k = |f: &fs::HostFs, p: &str| unsafe { GetFileAttributesW(f.host(p).iter().copied().chain([0]).collect::<Vec<u16>>().as_ptr()) }; let h = put(&mut f, v, "satu")?; f.close(h); let a = k(&f, v); f.rename(v, "/data/v")?; let b = k(&f, "/data/v"); let h = f.open("/data/v", 0, 0)?; let ok = get(&mut f, h) == "satu"; f.close(h); f.remove("/data/v", None)?; Ok(ok && (super::wine() || a & 0x100 != 0) && b & 0x100 == 0) };
     let r = t();
-    yes(r == Ok(true), format!("berkas cache ditandai sementara, dan tidak lagi setelah pindah{}", r.map_or_else(|e| format!(" (galat {e})"), |_| String::new())));
+    yes(r == Ok(true), format!("files in a cache are marked as temporary, and not any more once they have left it{}", r.map_or_else(|e| format!(" (error {e})"), |_| String::new())));
     // they are written in a way of their own (keep.rs): whatever is done to them, they hold what every file would
     let mut m = |seed: u32| -> Result<Option<String>, i32> {
         let (mut x, mut want, mut name) = (seed, Vec::<u8>::new(), "/data/user/0/a/cache/acak0".to_string());
@@ -819,11 +819,11 @@ fn files(dir: &str) {
                 13 => f.turn(step as u64 * 1_000_000_000),
                 _ => {
                     let (s, t) = (f.stat(&name, true)?.size, f.fstat(other)?.size);
-                    if s != want.len() as u64 || t != s { return Ok(Some(format!("langkah {step}: {s} dan {t} byte, seharusnya {}", want.len()))); }
+                    if s != want.len() as u64 || t != s { return Ok(Some(format!("step {step}: {s} and {t} bytes, not {}", want.len()))); }
                     let at = any(want.len() as u32 + 1) as usize;
                     let mut b = vec![0u8; 150_000.min(want.len() - at)];
                     let k = f.read(if what == 14 { h } else { other }, at as u64, &mut b)?;
-                    if k != b.len() || b != want[at..at + k] { return Ok(Some(format!("langkah {step}: isi berbeda mulai {at}"))); }
+                    if k != b.len() || b != want[at..at + k] { return Ok(Some(format!("step {step}: the contents differ from {at} on"))); }
                 }
             }
         }
@@ -836,10 +836,10 @@ fn files(dir: &str) {
         let ok = f.read(other, 0, &mut b)? == want.len() && b == want && f.stat(&name, true).is_err();
         f.close(h);
         f.close(other);
-        Ok(if ok { None } else { Some("setelah dihapus isinya berbeda".into()) })
+        Ok(if ok { None } else { Some("once it is deleted its contents differ".into()) })
     };
     let r = (1..=5).map(|s| m(s * 7919)).find(|r| !matches!(r, Ok(None))).unwrap_or(Ok(None));
-    yes(r == Ok(None), format!("berkas cache berisi sama dengan berkas biasa setelah 2000 langkah acak{}", match r { Err(e) => format!(" (galat {e})"), Ok(Some(s)) => format!(" ({s})"), _ => String::new() }));
+    yes(r == Ok(None), format!("after 2000 random steps files in a cache hold the same as ordinary ones{}", match r { Err(e) => format!(" (error {e})"), Ok(Some(s)) => format!(" ({s})"), _ => String::new() }));
     // does Windows keep them away from the disk? Others write as well, so this is only told
     let mut w = || -> Result<Option<String>, i32> {
         let (big, mut o) = (vec![7u8; 1 << 20], vec![]);
@@ -851,9 +851,9 @@ fn files(dir: &str) {
             o.push(mb((written(dir).unwrap_or(n) - n) >> 10));
             for k in 0..48 { f.remove(&format!("{p}{k}"), None)?; }
         }
-        Ok(Some(o.join(", berkas biasa ")))
+        Ok(Some(o.join(", ordinary files ")))
     };
-    if let Ok(Some(s)) = w() { info(format!("48 foto (48 MB) selama 8 detik, yang sampai ke disk: cache {s}")); }
+    if let Ok(Some(s)) = w() { info(format!("48 photos (48 MB) in 8 seconds, what of them came to the disk: cache {s}")); }
 }
 fn memory(_: &str) {
     const M: usize = 16 << 20;
@@ -861,7 +861,7 @@ fn memory(_: &str) {
     let bit = |a: usize| { let mut v = 0u8; if page::there(a, 1, &mut v) { v & 1 } else { 9 } };
     let base = now();
     let a = page::reserve(M);
-    if a == 0 { return yes(false, "ruang alamat".into()); }
+    if a == 0 { return yes(false, "address space".into()); }
     let mut s = vec![bit(a)];
     page::commit(a, M);
     s.push(bit(a));
@@ -879,10 +879,10 @@ fn memory(_: &str) {
     page::drop(a, M);
     s.push(bit(a));
     let gone = now() - base;
-    let m = |k: i64| format!("{:.1}", k as f64 / 1024.).replace('.', ",");
+    let m = |k: i64| format!("{:.1}", k as f64 / 1024.);
     // Wine does not count like this
-    yes(same && (super::wine() || used > 15 << 10 && gone < 2 << 10), format!("16 MB dipakai dan dikembalikan: {} MB, dikunci {} MB, dibuka {} MB, sesudahnya {} MB", m(used), m(locked), m(open), m(gone)));
-    info(format!("halaman ada di RAM: {} (dipesan, disediakan, dipakai, dikunci, dibuka, dibaca, dikembalikan)", s.iter().map(|x| x.to_string()).collect::<String>()));
+    yes(same && (super::wine() || used > 15 << 10 && gone < 2 << 10), format!("16 MB used and given back: {} MB, locked {} MB, opened {} MB, afterwards {} MB", m(used), m(locked), m(open), m(gone)));
+    info(format!("a page is in RAM: {} (reserved, committed, used, locked, opened, read, given back)", s.iter().map(|x| x.to_string()).collect::<String>()));
 }
 static mut SPOT: usize = 0;
 static mut SEEN: u32 = 0;
@@ -892,13 +892,13 @@ fn faults(dir: &str) {
     let a = map();
     unsafe {
         (a as *mut u32).write_volatile(5);
-        yes(a != 0 && (a as *const u32).read_volatile() == 5, "halaman muncul saat disentuh".into());
+        yes(a != 0 && (a as *const u32).read_volatile() == 5, "a page appears when it is touched".into());
         // a window procedure that Windows calls from the inside, while CreateWindowEx is at work
         SPOT = map();
         let (inst, name) = (GetModuleHandleW(std::ptr::null()), wide("TinydroidCoba"));
         RegisterClassExW(&WndClass { size: std::mem::size_of::<WndClass>() as u32, style: 0, f: made, cx: 0, wx: 0, inst, icon: 0, cursor: 0, back: 0, menu: 0, name: name.as_ptr(), small: 0 });
         let w = CreateWindowExW(0, name.as_ptr(), name.as_ptr(), 0, 0, 0, 9, 9, 0, 0, inst, 0);
-        yes(w != 0 && SEEN == 77, format!("juga di dalam panggilan dari sistem jendela{}", if w == 0 { format!(" (tidak ada jendela, kode {})", GetLastError()) } else { String::new() }));
+        yes(w != 0 && SEEN == 77, format!("also inside of a call from the window system{}", if w == 0 { format!(" (no window, code {})", GetLastError()) } else { String::new() }));
         DestroyWindow(w);
         // the system does not wait for us: it must say no instead of ending the program
         let p = map();
@@ -906,14 +906,14 @@ fn faults(dir: &str) {
         let mut n = 0;
         let r = f.as_ref().map_or(0, |f| if WriteFile(f.as_raw_handle() as H, p as *const u8, 4096, &mut n, std::ptr::null_mut()) == 0 { GetLastError() } else { 0 });
         let ok = fs::HostFs::new(dir, &format!("{dir}\\berkas")).open("/data/k", 2 | O_CREAT, 0).is_ok();
-        yes(ok && r != 0, format!("sistem menolak halaman yang belum ada dengan tenang (kode {r})"));
+        yes(ok && r != 0, format!("the system refuses a page that is not there yet, and nothing breaks (code {r})"));
         // a library may touch what is not there and catch that itself, as drivers of graphics cards do. If it does not, whoever called it for an app does
         use tinydroid_core::a64::trap;
         let (f, g) = (far("kernel32.dll", c"IsBadReadPtr"), GetProcAddress(GetModuleHandleW(wide("ntdll.dll").as_ptr()), c"RtlCompareMemory".as_ptr() as *const u8) as usize);
         let own = f != 0 && { let f: unsafe extern "system" fn(usize, usize) -> i32 = std::mem::transmute(f); trap::catch(|| f(0x10, 1)) == Some(1) };
         let x = 5u64;
         let ours = g != 0 && { let g: unsafe extern "system" fn(usize, *const u64, usize) -> usize = std::mem::transmute(g); trap::catch(|| g(0x10, &x, 8)).is_none() };
-        yes(own && ours, format!("kesalahan di pustaka lain: {}, {}", if own { "ditangkapnya sendiri" } else { "tidak sampai kepadanya" }, if ours { "atau dikembalikan ke aplikasinya" } else { "tidak kembali ke aplikasinya" }));
+        yes(own && ours, format!("a fault in another library: {}, {}", if own { "it catches it itself" } else { "it does not get it" }, if ours { "or its app gets it" } else { "its app does not get it" }));
     }
 }
 fn packing(dir: &str) {
@@ -921,7 +921,7 @@ fn packing(dir: &str) {
     super::page::space();
     crate::cold::start(1);
     const N: usize = 8192;
-    let Ok(a) = mem::mmap(0, N * 4096, 3, 0x22, None, 0) else { return yes(false, "tempat untuk 32 MB".into()) };
+    let Ok(a) = mem::mmap(0, N * 4096, 3, 0x22, None, 0) else { return yes(false, "room for 32 MB".into()) };
     let a = a as usize;
     // a quarter of it cannot be guessed, but half of that is the same in four pages in a row
     let word = |i: usize, j: usize, seed: u64| { let (i_, seed) = if j % 8 == 0 { (i / 4, 0) } else { (i, seed) }; let mut x = (i_ as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ (j as u64) << 7 ^ seed; if j % 4 == 0 { x ^= x << 13; x ^= x >> 7; x ^= x << 17; x } else { (i as u64) << 32 | j as u64 / 16 } };
@@ -953,12 +953,12 @@ fn packing(dir: &str) {
         for i in (round as usize..N).step_by(3) { seed[i] = round; fill(i, round); }
     }
     let c = crate::cold::stats().map(|x| x.3).unwrap_or_default();
-    yes(bad == 0 && wrote && c.packed > 3 * 6000 && c.pressed > 3 * 5000, format!("memadatkan 32 MB tiga kali: {packed} MB menjadi {small} MB, {bad} halaman rusak{}", if wrote { "" } else { ", BERKASNYA SALAH" }));
-    info(format!("RAM privat {} menjadi {}; memadatkan {:.0} ms, membuka {:.0} ms ({} halaman)", mb(full), mb(least), tp * 1000., tu * 1000., c.unpacked + c.scanned));
-    info(format!("empat halaman bersama: {} halaman, {} ms", c.pressed, c.pressing / 1000));
+    yes(bad == 0 && wrote && c.packed > 3 * 6000 && c.pressed > 3 * 5000, format!("packing 32 MB three times: {packed} MB into {small} MB, {bad} pages damaged{}", if wrote { "" } else { ", THE FILE IS WRONG" }));
+    info(format!("private RAM {}, then {}; packing {:.0} ms, opening {:.0} ms ({} pages)", mb(full), mb(least), tp * 1000., tu * 1000., c.unpacked + c.scanned));
+    info(format!("four pages together: {} pages, {} ms", c.pressed, c.pressing / 1000));
     // To Windows a page that is packed looks like one that was never used, and those come sixteen at a time: a new one next to it must leave it alone
     const G: usize = 200;
-    let Ok(b) = mem::mmap(0, (G + 1) << 16, 3, 0x22, None, 0) else { return yes(false, "tempat untuk 13 MB".into()) };
+    let Ok(b) = mem::mmap(0, (G + 1) << 16, 3, 0x22, None, 0) else { return yes(false, "room for 13 MB".into()) };
     let b = (b as usize + 0xffff) & !0xffff;
     let at = |g: usize, k: usize| (b + (g << 16) + k * 4096) as *mut u64;
     for g in 0..G { unsafe { at(g, 9).write_volatile(g as u64 + 1); } }
@@ -976,14 +976,14 @@ fn packing(dir: &str) {
             if at(g, 9).read_volatile() != g as u64 + 1000 || at(g, 2).read_volatile() != 7 { old += 1; }
         }
     }
-    yes(lost == 0 && old == 0 && packed >= G as u64, format!("halaman baru di sebelah yang dipadatkan: {packed} dipadatkan, {lost} hilang isinya, {old} kembali ke isi lama"));
+    yes(lost == 0 && old == 0 && packed >= G as u64, format!("a new page beside a packed one: {packed} packed, {lost} lost what was in them, {old} went back to what was in them before"));
 }
 /// The same while others are at work: what is locked is packed by a thread that does nothing else, and three more use the pages meanwhile, each of them its own.
 /// Once with what an app has mapped and once with blocks of its own, which come back in another way.
 fn together(_: &str) {
     const N: usize = 24 << 20;
-    crowded("yang dipetakan", mem::mmap(0, N, 3, 0x22, None, 0).unwrap_or(0) as usize);
-    crowded("blok aplikasi", tinydroid_core::a64::blok::alloc(N, 16, true).0);
+    crowded("mapped memory", mem::mmap(0, N, 3, 0x22, None, 0).unwrap_or(0) as usize);
+    crowded("blocks of the app", tinydroid_core::a64::blok::alloc(N, 16, true).0);
 }
 fn crowded(what: &str, a: usize) {
     use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::*};
@@ -992,7 +992,7 @@ fn crowded(what: &str, a: usize) {
     static STOP: AtomicUsize = AtomicUsize::new(0);
     static BAD: AtomicU64 = AtomicU64::new(0);
     static USED: AtomicU64 = AtomicU64::new(0);
-    if a == 0 { return yes(false, "tempat untuk 24 MB".into()); }
+    if a == 0 { return yes(false, "room for 24 MB".into()); }
     STOP.store(0, SeqCst);
     BAD.store(0, SeqCst);
     USED.store(0, SeqCst);
@@ -1062,8 +1062,8 @@ fn crowded(what: &str, a: usize) {
     let without = wait();
     let (packed, back) = (c.packed - was.packed, c.unpacked + c.lent - was.unpacked - was.lent);
     // (Wine needs milliseconds to stop three threads, Windows a few hundredths of one)
-    yes(bad == 0 && packed > 2000 && back > if super::wine() { 100 } else { 1000 }, format!("memadatkan {what} selagi tiga inti lain memakainya: {packed} halaman dipadatkan, {back} dibuka lagi, {bad} rusak, {} kali dipakai", USED.load(SeqCst)));
-    info(format!("membuka satu halaman: {:.1} mikrodetik, selagi {busy} inti lain bekerja {:.1} ({} dan {} halaman); menghentikan mereka: {stop:.1}, kalau tidak ada siapa pun {:.1}", without.1, with.1, without.0, with.0, still()).replace('.', ","));
+    yes(bad == 0 && packed > 2000 && back > if super::wine() { 100 } else { 1000 }, format!("packing {what} while three other cores use it: {packed} pages packed, {back} opened again, {bad} damaged, used {} times", USED.load(SeqCst)));
+    info(format!("opening one page: {:.1} microseconds, {:.1} while {busy} other cores work ({} and {} pages); stopping them: {stop:.1}, and {:.1} if nobody is there", without.1, with.1, without.0, with.0, still()));
 }
 /// The program's own memory: blocks of all sizes come, grow and go on three threads, and all that time what nobody uses is packed and what is free is given back
 fn heap(_: &str) {
@@ -1122,13 +1122,13 @@ fn heap(_: &str) {
     STOP.store(2, SeqCst);
     let bad = BAD.load(SeqCst) + l.into_iter().map(|h| h.join().is_err() as u64).sum::<u64>();
     for (_, t) in &super::HANDS[1..4] { let h = t.swap(0, SeqCst); if h != 0 { unsafe { CloseHandle(h); } } }
-    yes(bad == 0 && wrong + p.2 == 0 && p.1 > 0, format!("memori program: {} blok oleh tiga inti, {bad} rusak, {} halaman salah hitung; {} dari {} MB dikembalikan", MADE.load(SeqCst), wrong + p.2, p.1 / 256, p.0 / 256));
-    info(format!("mengembalikan yang kosong: {n} kali, paling lama {most:.1} ms").replace('.', ","));
+    yes(bad == 0 && wrong + p.2 == 0 && p.1 > 0, format!("the program's own memory: {} blocks by three cores, {bad} damaged, {} pages counted wrongly; {} of {} MB given back", MADE.load(SeqCst), wrong + p.2, p.1 / 256, p.0 / 256));
+    info(format!("giving back what is empty: {n} times, {most:.1} ms at most"));
 }
 fn clock(_: &str) {
     // two looks: the beat goes on, and Windows says when
     let v: Vec<_> = (0..2).map(|_| { std::thread::sleep(Duration::from_millis(40)); super::window::monitor() }).collect();
-    info(match v[1] { Some((_, e)) => format!("monitor: {:.2} gambar per detik menurut Windows", 1e9 / e as f64).replace('.', ","), None => "monitor: Windows tidak memberi tahu iramanya".into() });
+    info(match v[1] { Some((_, e)) => format!("monitor: {:.2} frames per second according to Windows", 1e9 / e as f64), None => "monitor: Windows does not say how many frames it shows".into() });
     unsafe {
         let mut fine = true;
         let mut h = CreateWaitableTimerExW(0, 0, 2, 0x1f_0003);
@@ -1137,50 +1137,50 @@ fn clock(_: &str) {
         // messages that nobody takes would end every wait at once
         for _ in 0..60 { rest(0); let t = Instant::now(); SetWaitableTimer(h, &-50_000, 0, 0, 0, 0); MsgWaitForMultipleObjectsEx(1, &h, u32::MAX, 0x4ff, 4); let d = t.elapsed().as_secs_f64() * 1000.; sum += d; most = most.max(d); }
         CloseHandle(h);
-        yes(sum / 60. > 4. && sum / 60. < 18., format!("tidur 5 ms berlangsung rata-rata {:.1} ms, paling lama {:.1} ms{}", sum / 60., most, if fine { "" } else { " (jam yang kasar)" }).replace('.', ","));
+        yes(sum / 60. > 4. && sum / 60. < 18., format!("a sleep of 5 ms takes {:.1} ms on average, {:.1} ms at most{}", sum / 60., most, if fine { "" } else { " (the clock is coarse)" }));
     }
     let mut v = vec![];
-    for _ in 0..3 { let t = Instant::now(); let ok = Command::new(me()).args(["--probe", "@"]).stdin(Stdio::null()).stdout(Stdio::null()).status().is_ok(); v.push(if ok { format!("{}", t.elapsed().as_millis()) } else { "gagal".into() }); }
-    yes(!v.contains(&"gagal".into()), format!("menjalankan proses baru: {} ms", v.join(", ")));
+    for _ in 0..3 { let t = Instant::now(); let ok = Command::new(me()).args(["--probe", "@"]).stdin(Stdio::null()).stdout(Stdio::null()).status().is_ok(); v.push(if ok { format!("{}", t.elapsed().as_millis()) } else { "failed".into() }); }
+    yes(!v.contains(&"failed".into()), format!("starting a new process: {} ms", v.join(", ")));
 }
 fn others(_: &str) {
     let n = far("winmm.dll", c"waveOutGetNumDevs");
     let n = if n == 0 { 0 } else { let f: unsafe extern "system" fn() -> u32 = unsafe { std::mem::transmute(n) }; unsafe { f() } };
-    if n == 0 { info("suara: tidak ada perangkat".into()); }
+    if n == 0 { info("sound: there is no device".into()); }
     else {
         // too quiet for anybody to hear
         let quiet = [1i16; 960 * 2];
         // it may take a moment until it is there
         for _ in 0..250 { super::sound::play(&quiet); std::thread::sleep(Duration::from_millis(20)); if super::sound::state().is_none_or(|s| s.0 > 12) { break; } }
         let s = super::sound::state();
-        yes(s.map_or(false, |(played, _)| played > 5), format!("suara: {n} perangkat, {}", s.map_or("tidak bisa dibuka".into(), |(p, w)| format!("{p} potongan dimainkan, {w} menunggu"))));
+        yes(s.map_or(false, |(played, _)| played > 5), format!("sound, devices: {n}, {}", s.map_or("cannot be opened".into(), |(p, w)| format!("{p} pieces played, {w} waiting"))));
         super::sound::stop();
     }
     let ok = unsafe { (0..20).any(|_| { if OpenClipboard(0) != 0 { CloseClipboard(); true } else { Sleep(5); false } }) };
-    yes(ok, "papan klip bisa dibuka".into());
+    yes(ok, "the clipboard can be opened".into());
 }
 /// What signing in needs: something that only this user can open, and a name for addresses that the browser hands to us. Both are gone afterwards.
 fn keys(_: &str) {
     let s = super::seal(b"rahasia");
-    yes(s.as_ref().is_some_and(|s| !s.windows(7).any(|w| w == b"rahasia") && super::unseal(s).as_deref() == Some(b"rahasia")), "kunci akun bisa disegel untuk pengguna Windows ini".into());
+    yes(s.as_ref().is_some_and(|s| !s.windows(7).any(|w| w == b"rahasia") && super::unseal(s).as_deref() == Some(b"rahasia")), "keys of accounts can be sealed for this user of Windows".into());
     let n = ["tinydroid.uji.alamat".to_string()];
     let got = super::link::claim(&n, &["tinydroid.exe".into()]);
     let there = super::link::ours(&n[0]);
     super::link::release(&n);
-    yes(got == n && there && !super::link::ours(&n[0]), "alamat untuk kembali dari browser bisa didaftarkan dan dicabut".into());
+    yes(got == n && there && !super::link::ours(&n[0]), "an address for the way back from the browser can be registered and removed".into());
 }
 /// What shows web pages in apps
 fn pages(dir: &str) {
-    crate::web::home(dir, "id-ID", None);
+    crate::web::home(dir, "en-US", None);
     match crate::web::trial(&format!("{dir}\\halaman")) {
-        Ok((exe, v, ms, n)) => { yes(n > 400, format!("Chrome {v} menampilkan halaman: {ms} ms")); info(exe); }
-        Err(e) if e.is_empty() => info("Chrome tidak ada di komputer ini, jadi halaman web di dalam aplikasi tidak tampil".into()),
-        Err(e) => yes(false, format!("Chrome untuk halaman web: {e}")),
+        Ok((exe, v, ms, n)) => { yes(n > 400, format!("Chrome {v} shows a page: {ms} ms")); info(exe); }
+        Err(e) if e.is_empty() => info("Chrome is not on this computer, so apps cannot show web pages".into()),
+        Err(e) => yes(false, format!("Chrome for web pages: {e}")),
     }
 }
 pub fn probe(dir: &str) -> i32 {
     if let Some(x) = dir.strip_prefix('@') { return match x.split_once(',') { Some((l, s)) => heir(l, s).is_none() as i32, None => 0 }; }
-    let all: [(&str, fn(&str)); 12] = [("soket", sockets), ("jaringan", network), ("berkas", files), ("memori", memory), ("halaman", faults), ("jam", clock), ("lain-lain", others), ("akun", keys), ("halaman web", pages), ("pemadatan", packing), ("pemadatan bersama", together), ("memori program", heap)];
+    let all: [(&str, fn(&str)); 12] = [("sockets", sockets), ("network", network), ("files", files), ("memory", memory), ("pages", faults), ("clock", clock), ("others", others), ("keys", keys), ("web pages", pages), ("packing", packing), ("packing together", together), ("the program's own memory", heap)];
     for (n, f) in all { println!("?|{n}"); f(dir); }
     println!(".");
     0

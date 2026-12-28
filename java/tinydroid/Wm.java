@@ -9,6 +9,8 @@ import android.util.MergedConfiguration;
 import android.view.*;
 import java.util.ArrayList;
 
+import static tinydroid.Sys.tr;
+
 /** Window manager: a list of windows, front last, in one process. */
 public abstract class Wm extends IWindowManager.Stub {
     private static Wm me;
@@ -260,7 +262,7 @@ public abstract class Wm extends IWindowManager.Stub {
         int was = user, r = s.isEmpty() ? Sys.display()[4] & 1 ^ 1 : Integer.parseInt(s) & 3;
         user = r;
         Atm.get().follow();
-        if (s.isEmpty() && Sys.display()[4] != r) { user = was; Sys.host("toast 3000 " + (r == 1 ? "Aplikasi ini hanya mau layar tegak" : "Aplikasi ini hanya mau layar mendatar")); return; }
+        if (s.isEmpty() && Sys.display()[4] != r) { user = was; Sys.host("toast 3000 " + (r == 1 ? tr("This app only works in portrait") : tr("This app only works in landscape"))); return; }
         Setelan.held(r);
     }
     private static IBinder owner(Win w) { while (w.parent != null) w = w.parent; return w.a.token; }

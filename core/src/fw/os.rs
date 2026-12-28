@@ -310,7 +310,7 @@ pub fn keep_prop(vm: &mut Vm, k: &str, v: &str) {
 
 /// A number for something, always the same on this device and of no use on any other. 64 hex digits
 fn id(vm: &mut Vm, what: &str) -> String {
-    const SEED: &str = "/data/system/benih";
+    const SEED: &str = "/data/system/seed";
     let s = match vm.ext.files.slurp(SEED) { Some(s) if s.len() == 32 => s, _ => {
         let mut s = vec![0u8; 32];
         vm.host.random(&mut s);
@@ -326,7 +326,7 @@ fn id(vm: &mut Vm, what: &str) -> String {
 fn vault(vm: &mut Vm, a: A) -> NRes {
     let t = vm.t();
     if !vm.frames(t).iter().all(|f| vm.cls(vm.mth(f.0).class).loader() == 0) { vm.log(5, "tinydroid", "an app has asked for what is kept about accounts"); return Ok(0); }
-    const NAME: &str = "akun-aplikasi";
+    const NAME: &str = "app-accounts";
     let b = if a.r(0) == 0 { None } else { Some(vm.heap.bytes(a.r(0)).to_vec()) };
     let r = vm.host.vault(NAME, b.as_deref()).or_else(|| {
         // a host without a place of its own for this: there is one app only, and it is its own
@@ -390,11 +390,19 @@ pub fn register(n: &mut Nats) {
             "bar" => { let b = v.parse().unwrap_or(1); if vm.ext.fw.ui.bar != b { vm.ext.fw.ui.bar = b; vm.ext.fw.ui.at = 0; super::sysui::damage_bar(vm); } }
             "notes" => { vm.ext.fw.ui.notes = v.parse().unwrap_or(0); super::sysui::damage_bar(vm); }
             "toast" => { let (ms, t) = v.split_once(' ').unwrap_or(("2000", v)); let ms = ms.parse().unwrap_or(2000); let t = t.to_string(); super::sysui::toast(vm, &t, ms); }
+            // (the host has texts of its own: around the window, on the page of --serve)
+            "language" => { crate::lang::speak(v); vm.ext.fw.cmds.push(s.clone()); }
             // the windows have their new size: show them
             "seen" => { let w = &mut vm.ext.fw.screen.wait; *w = (*w).min(1); }
             _ => vm.ext.fw.cmds.push(s.clone()),
         }
         Ok(0)
+    });
+    n.n("said", |vm, a| {
+        let (en, l) = (vm.str_get(a.r(0)), a.r(2));
+        let w: Vec<String> = (0..vm.heap.len(l)).map(|i| vm.str_get(vm.heap.r32(l, 8 + i * 4))).collect();
+        let s = crate::lang::fill(if a.z(1) { crate::lang::find(&en) } else { &en }, &w.iter().map(|s| s.as_str()).collect::<Vec<_>>());
+        Ok(vm.str_new(&s) as u64)
     });
     n.n("adb", |vm, a| { let (o, e) = (vm.str_get(a.r(2)), vm.str_get(a.r(3))); if let Some(s) = &mut vm.ext.adb { s.said.push((a.u(0), a.i(1), o, e)); } Ok(0) });
     n.n("fits", |vm, a| {

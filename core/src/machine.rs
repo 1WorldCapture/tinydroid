@@ -40,10 +40,10 @@ impl Config {
         if !l.is_empty() { self.locale = l.join(","); }
         if !tz.is_empty() { self.tz = tz; }
         self.hours = hours;
-        self.props.push(("tinydroid.bahasa".into(), self.locale.clone()));
-        self.props.push(("tinydroid.zona".into(), self.tz.clone()));
-        if let Some(v) = own("bahasa=") { self.locale = v; }
-        if let Some(v) = own("zona=") { self.tz = v; }
+        self.props.push(("tinydroid.languages".into(), self.locale.clone()));
+        self.props.push(("tinydroid.zone".into(), self.tz.clone()));
+        if let Some(v) = own("languages=") { self.locale = v; }
+        if let Some(v) = own("zone=") { self.tz = v; }
     }
 }
 pub struct Machine { pub vm: Box<Vm>, down: i64, /* when the finger moved last, or 0 */ went: i64, /* a finger that began on the status bar */ pull: bool, keep: Keeper, _only: Only }
@@ -170,7 +170,7 @@ impl Keeper {
             vm.cool(now, round, rest && !reads, most);
             let took = vm.host.now() - now;
             self.cold += took;
-            vm.ext.fw.held.kept(took, "mengunci");
+            vm.ext.fw.held.kept(took, "locking");
             self.credit -= took as i64;
         } else if burst && round != 0 && self.credit > 0 && crate::hands::near() {
             // players that wait do not need their pictures even then
@@ -184,7 +184,7 @@ impl Keeper {
             let began = vm.host.now();
             more = vm.ext.files.fs.squeeze(if quiet > 0 { 6 * MS } else { most.min(5 * MS) });
             let took = vm.host.now().saturating_sub(began);
-            if quiet == 0 { self.squeezed = now + took * 33; vm.ext.fw.held.kept(took, "memadatkan lagi"); }
+            if quiet == 0 { self.squeezed = now + took * 33; vm.ext.fw.held.kept(took, "packing again"); }
         }
         let there = vm.ext.fw.screen.seq != 0;
         // Nobody pushes what moves by itself before the first touch: that does not keep the pages, or an app that shows a sign until its server answers has 20 MB of them
@@ -200,7 +200,7 @@ impl Keeper {
         let again = self.told == 0 || now > self.told + 60_000 * MS || now > self.told + 20_000 * MS && own > self.least + (32 << 10);
         if b == 0 || own < b { self.short = now; } else if calm && again && now > self.short + 3000 * MS {
             (self.told, self.least) = (now, own);
-            vm.log(4, "tinydroid", &format!("memori sempit, {} MB: aplikasi diminta melepas simpanannya", own >> 10));
+            vm.log(4, "tinydroid", &format!("memory is short, {} MB: the app is asked to let go of what it keeps", own >> 10));
             tell(vm, "Ltinydroid/Am;", "shortage(Ljava/lang/String;)V", "15");
         }
         // Not more than a small part of the time goes into this. What comes between two looks needs some room: on the average
@@ -217,7 +217,7 @@ impl Keeper {
             let all = vm.ext.files.fs.reclaim(deep, most.saturating_sub(began.saturating_sub(now)).clamp(MS, 6 * MS)).2;
             let took = vm.host.now().saturating_sub(began);
             self.ns += took;
-            vm.ext.fw.held.kept(took, if all && deep { "melepas halaman kosong" } else { "melepas halaman berkas" });
+            vm.ext.fw.held.kept(took, if all && deep { "giving back empty pages" } else { "giving back pages of files" });
             self.going = Some((deep, files, before + took));
             if all {
                 self.going = None;
@@ -238,7 +238,7 @@ pub fn photos() -> String {
     use crate::gfx::paint::{AGAIN, GONE, KEPT};
     let n = |a: &std::sync::atomic::AtomicUsize| a.load(std::sync::atomic::Ordering::Relaxed);
     if n(&AGAIN[0]) == 0 { return String::new(); }
-    format!(" (+{} dilepas, berkasnya {:.1}; dilepas {}x, dibuka lagi {}x dalam {} ms, {}x sebelum dilihat)", n(&GONE) >> 20, n(&KEPT) as f64 / 1048576., n(&AGAIN[0]), n(&AGAIN[1]), n(&AGAIN[2]) / 1000, n(&AGAIN[3]))
+    format!(" (+{} let go, their files {:.1}; let go {}x, opened again {}x in {} ms, {}x before anybody saw them)", n(&GONE) >> 20, n(&KEPT) as f64 / 1048576., n(&AGAIN[0]), n(&AGAIN[1]), n(&AGAIN[2]) / 1000, n(&AGAIN[3]))
 }
 /// What the memory is made of, for the log: what is there by place, and what the biggest ones have in them, whether that is packed or not
 pub fn made_of(vm: &mut Vm, rss: u64, files: u64, budget: u64) -> String {
@@ -248,9 +248,9 @@ pub fn made_of(vm: &mut Vm, rss: u64, files: u64, budget: u64) -> String {
     #[cfg(not(target_arch = "x86_64"))]
     let code = 0;
     let web = crate::fw::web::memory(vm);
-    format!("memori {} MB, sasaran {}, berkas {} di antaranya: {}, kode terjemahan {}. Isinya: Java {} (paling sedikit {}), foto {}{}, gambar video {}, blok native aplikasi {}{}",
+    format!("memory {} MB, goal {}, files {} of it: {}, translated code {}. What it has: Java {} (at least {}), photos {}{}, video frames {}, native blocks of the app {}{}",
         mb(rss << 10), mb(budget << 10), mb(files << 10), vm.host.parts(), mb(code as u64), mb(vm.heap.used_bytes() as u64), mb(vm.heap.live_after_full as u64),
-        mb(crate::gfx::paint::PIXELS.load(std::sync::atomic::Ordering::Relaxed) as u64), photos(), mb(crate::h264::alive().1 as u64), mb(crate::a64::hle::taken()), if web != 0 { format!(", browser {} di luar itu", mb(web << 10)) } else { String::new() })
+        mb(crate::gfx::paint::PIXELS.load(std::sync::atomic::Ordering::Relaxed) as u64), photos(), mb(crate::h264::alive().1 as u64), mb(crate::a64::hle::taken()), if web != 0 { format!(", and a browser with {}", mb(web << 10)) } else { String::new() })
 }
 fn tell(vm: &mut Vm, class: &'static str, method: &'static str, s: &str) {
     let l = vm.ext.fw.main_looper;
@@ -320,7 +320,8 @@ impl Machine {
         vm.ext.fw.cache_dir = c.cache.clone();
         vm.ext.app_uid = 10085;
         let locales = crate::natives::world::spoken(crate::natives::bundle::data(&mut vm), &c.locale);
-        if locales != c.locale { vm.log(5, "tinydroid", &format!("image ini hanya tahu bahasa Inggris dan Indonesia: {} menjadi {locales} (docs/building.md)", c.locale)); }
+        if locales != c.locale { vm.log(5, "tinydroid", &format!("this image only knows English and Indonesian: {} becomes {locales} (docs/building.md)", c.locale)); }
+        crate::lang::speak(&locales);
         let locale = locales.split(',').next().unwrap_or("");
         let region = crate::natives::world::Tag::parse(locale).region;
         let zone = crate::zone::name(&mut vm, &c.tz, &region);
@@ -337,7 +338,7 @@ impl Machine {
             let n = format!("{mcc}99");
             for (k, v) in [("gsm.sim.state", "READY"), ("gsm.sim.operator.iso-country", &c.sim), ("gsm.operator.iso-country", &c.sim), ("gsm.sim.operator.numeric", &n), ("gsm.operator.numeric", &n), ("gsm.sim.operator.alpha", "Tinydroid"), ("gsm.operator.alpha", "Tinydroid")] { crate::fw::os::set_prop(&mut vm, k, v); }
         }
-        for (k, v) in &c.props { if k == "tinydroid.zona" { let z = crate::zone::name(&mut vm, v, &region); crate::fw::os::set_prop(&mut vm, k, &z); } else { crate::fw::os::set_prop(&mut vm, k, v); } }
+        for (k, v) in &c.props { if k == "tinydroid.zone" { let z = crate::zone::name(&mut vm, v, &region); crate::fw::os::set_prop(&mut vm, k, &z); } else { crate::fw::os::set_prop(&mut vm, k, v); } }
         vm.start()?;
         vm.start_daemons()?;
         Ok(Machine { vm, down: 0, went: 0, pull: false, keep: Keeper { budget: c.budget_mb as u64 * 1024, ..Default::default() }, _only: only })
@@ -465,7 +466,7 @@ impl Machine {
     pub fn gl(&mut self, how: &str) { self.tell("Ltinydroid/Setelan;", "gl(Ljava/lang/String;)V", how) }
     /// May native code use several processors, from the next app on: "auto", or "1" for one only
     pub fn cores(&mut self, how: &str) { self.tell("Ltinydroid/Setelan;", "many(Ljava/lang/String;)V", how) }
-    /// When web pages may start the browser of this computer: "auto", "selalu" or "mati"
+    /// When web pages may start the browser of this computer: "auto", "always" or "off"
     pub fn web(&mut self, how: &str) { self.tell("Ltinydroid/Setelan;", "web(Ljava/lang/String;)V", how) }
     /// Mode for games: "on", "off", or "auto" as the app is
     pub fn game(&mut self, how: &str) { self.tell("Ltinydroid/Setelan;", "game(Ljava/lang/String;)V", how) }
@@ -494,7 +495,7 @@ mod tests {
         assert_eq!(l(&["sr-Latn-RS"], "de-DE_phoneb"), "sr-Latn-DE,de-DE");
         assert_eq!((l(&["C"], "C"), l(&["qps-ploc", "tr-TR"], "")), (String::new(), "tr-TR".into()));
         let mut c = Config::default();
-        c.here("de-AT,de-AT".into(), "+60".into(), None, "fps=30\nzona=Asia/Tokyo\n");
+        c.here("de-AT,de-AT".into(), "+60".into(), None, "fps=30\nzone=Asia/Tokyo\n");
         assert_eq!((c.locale.as_str(), c.tz.as_str()), ("de-AT", "Asia/Tokyo"));
     }
 }

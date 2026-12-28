@@ -13,7 +13,7 @@ import java.util.List;
 public final class Calls extends Table {
     static final String AUTH = "call_log", BLOCKED = "com.android.blockednumber";
     private final boolean blocked;
-    public Calls(boolean blocked) { super(blocked ? "terblokir" : "panggilan"); this.blocked = blocked; }
+    public Calls(boolean blocked) { super(blocked ? "blocked" : "calls"); this.blocked = blocked; }
     @Override void make(SQLiteDatabase d) {
         d.execSQL(blocked ? "CREATE TABLE blocked(_id INTEGER PRIMARY KEY AUTOINCREMENT, original_number TEXT NOT NULL UNIQUE ON CONFLICT REPLACE, e164_number TEXT)" : "CREATE TABLE calls(_id INTEGER PRIMARY KEY AUTOINCREMENT, number TEXT, presentation INTEGER NOT NULL DEFAULT 1, post_dial_digits TEXT NOT NULL DEFAULT '', via_number TEXT NOT NULL DEFAULT '', date INTEGER, duration INTEGER, data_usage INTEGER, type INTEGER, features INTEGER NOT NULL DEFAULT 0, subscription_component_name TEXT, subscription_id TEXT, phone_account_address TEXT, phone_account_hidden INTEGER NOT NULL DEFAULT 0, sub_id INTEGER DEFAULT -1, new INTEGER, name TEXT, numbertype INTEGER, numberlabel TEXT, countryiso TEXT, voicemail_uri TEXT, is_read INTEGER, source_package TEXT, transcription TEXT, transcription_state INTEGER NOT NULL DEFAULT 0, geocoded_location TEXT, lookup_uri TEXT, matched_number TEXT, normalized_number TEXT, photo_id INTEGER NOT NULL DEFAULT 0, photo_uri TEXT, formatted_number TEXT, add_for_all_users INTEGER NOT NULL DEFAULT 1, last_modified INTEGER DEFAULT 0, call_screening_component_name TEXT, call_screening_app_name TEXT, block_reason INTEGER NOT NULL DEFAULT 0)");
     }

@@ -69,7 +69,7 @@ class Buku {
         // our pages run in the process of the app, but its rules for the network stay (res/xml/jaringan.xml): the page of another package ended it, or left it without them
         s.test("network rules beside a page of the system", () -> {
             Minta.got.clear(); s.runOnUiThread(() -> s.startActivity(new Intent(s, Minta.class).putExtra("i", new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"))));
-            until(s, () -> Touch.windows().stream().anyMatch(w -> w.hasWindowFocus() && Touch.see(w).contains("Pilih berkas"))); new Instrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
+            until(s, () -> Touch.windows().stream().anyMatch(w -> w.hasWindowFocus() && Touch.see(w).contains("Choose a file"))); new Instrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
             eq(Minta.got.poll(10, TimeUnit.SECONDS), "9 0");
             Object c = Class.forName("android.security.net.config.ApplicationConfig").getMethod("getDefaultInstance").invoke(null);
             eq(c.getClass().getMethod("isCleartextTrafficPermitted", String.class).invoke(c, "aman.contoh.test"), false); eq(c.getClass().getMethod("isCleartextTrafficPermitted", String.class).invoke(c, "contoh.test"), true);
@@ -95,7 +95,7 @@ class Buku {
             Uri from = r.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, of("_display_name", "potong.png", "mime_type", "image/png")), to = r.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, of("_display_name", "hasil.png", "mime_type", "image/png"));
             try (OutputStream o = r.openOutputStream(from)) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
             Intent i = new Intent("com.android.camera.action.CROP").setDataAndType(from, "image/*").putExtra("aspectX", 1).putExtra("aspectY", 1).putExtra("outputX", 50).putExtra("outputY", 50).putExtra("outputFormat", "PNG").putExtra(MediaStore.EXTRA_OUTPUT, to);
-            eq(i.resolveActivity(s.getPackageManager()) != null, true); eq(ask(s, new Intent(s, Minta.class).putExtra("i", i), "Batal"), "9 0"); eq(ask(s, new Intent(s, Minta.class).putExtra("i", i), "Selesai"), "9 -1");
+            eq(i.resolveActivity(s.getPackageManager()) != null, true); eq(ask(s, new Intent(s, Minta.class).putExtra("i", i), "Cancel"), "9 0"); eq(ask(s, new Intent(s, Minta.class).putExtra("i", i), "Done"), "9 -1");
             try (InputStream n = r.openInputStream(to)) { Bitmap c = BitmapFactory.decodeStream(n); eq(c.getWidth() + "x" + c.getHeight(), "50x50"); for (int k : new int[] { 3, 25, 46 }) { int x = c.getPixel(k, 25); if (Color.green(x) < 240 || Color.red(x) > 15 || Color.blue(x) > 15) throw new AssertionError(k + ": " + Integer.toHexString(x)); } }
             r.delete(from, null, null); r.delete(to, null, null);
         });
@@ -110,22 +110,22 @@ class Buku {
         s.test("which account", () -> eq(ask(s, new Intent(s, Minta.class).putExtra("i", android.accounts.AccountManager.newChooseAccountIntent(null, null, new String[] { "id.tinydroid.nobody" }, null, null, null, null)), "OK"), "9 0"));
         s.test("which sound", () -> {
             Intent i = new Intent(s, Minta.class).putExtra("i", new Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER).putExtra("android.intent.extra.ringtone.TYPE", android.media.RingtoneManager.TYPE_NOTIFICATION));
-            eq(ask(s, i, "Batal"), "9 0"); eq(ask(s, i, "*Suara bawaan", "OK"), "9 -1"); eq(Minta.back.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI), android.provider.Settings.System.DEFAULT_NOTIFICATION_URI);
+            eq(ask(s, i, "Cancel"), "9 0"); eq(ask(s, i, "*Default sound", "OK"), "9 -1"); eq(Minta.back.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI), android.provider.Settings.System.DEFAULT_NOTIFICATION_URI);
             // none is an answer, too
-            eq(ask(s, i, "*Tanpa suara", "OK"), "9 -1"); eq(Minta.back.hasExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI), true); eq(Minta.back.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI) == null, true);
+            eq(ask(s, i, "*Silent", "OK"), "9 -1"); eq(Minta.back.hasExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI), true); eq(Minta.back.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI) == null, true);
         });
         s.test("permissions are asked for", () -> {
             try { r.query(Contacts.CONTENT_URI, null, null, null, null); eq(1, 2); } catch (SecurityException e) { eq(e.getMessage().contains("android.permission.READ_CONTACTS"), true); }
             // there is no camera, so nobody is asked about it
             eq(ask(s, want(s, permission.CAMERA)), "7[-1]");
             eq(s.shouldShowRequestPermissionRationale(permission.READ_CONTACTS), false);
-            eq(ask(s, want(s, permission.READ_CONTACTS), "Tolak"), "7[-1]"); eq(s.shouldShowRequestPermissionRationale(permission.READ_CONTACTS), true);
-            eq(ask(s, want(s, permission.READ_CONTACTS, permission.READ_CALENDAR), "Izinkan", "Izinkan"), "7[0, 0]");
+            eq(ask(s, want(s, permission.READ_CONTACTS), "Don't allow"), "7[-1]"); eq(s.shouldShowRequestPermissionRationale(permission.READ_CONTACTS), true);
+            eq(ask(s, want(s, permission.READ_CONTACTS, permission.READ_CALENDAR), "Allow", "Allow"), "7[0, 0]");
             eq(s.checkSelfPermission(permission.READ_CONTACTS), PackageManager.PERMISSION_GRANTED); eq(s.shouldShowRequestPermissionRationale(permission.READ_CONTACTS), false);
             // the other one of the same group, without a question
             eq(ask(s, want(s, permission.WRITE_CONTACTS, permission.WRITE_CALENDAR)), "7[0, 0]");
             // after the second time nobody asks any more
-            eq(ask(s, want(s, permission.READ_CALL_LOG), "Tolak"), "7[-1]"); eq(ask(s, want(s, permission.READ_CALL_LOG), "Tolak"), "7[-1]"); eq(ask(s, want(s, permission.READ_CALL_LOG)), "7[-1]"); eq(s.shouldShowRequestPermissionRationale(permission.READ_CALL_LOG), false);
+            eq(ask(s, want(s, permission.READ_CALL_LOG), "Don't allow"), "7[-1]"); eq(ask(s, want(s, permission.READ_CALL_LOG), "Don't allow"), "7[-1]"); eq(ask(s, want(s, permission.READ_CALL_LOG)), "7[-1]"); eq(s.shouldShowRequestPermissionRationale(permission.READ_CALL_LOG), false);
         });
         s.test("contacts", () -> {
             eq(all(s, Contacts.CONTENT_URI, "_id", null, null), "");
@@ -206,8 +206,8 @@ class Buku {
         s.test("messages, calls and words", () -> {
             RoleManager m = s.getSystemService(RoleManager.class);
             eq(m.isRoleAvailable(RoleManager.ROLE_SMS), true); eq(m.isRoleHeld(RoleManager.ROLE_SMS), false); eq(Telephony.Sms.getDefaultSmsPackage(s), null);
-            eq(ask(s, new Intent(s, Minta.class).putExtra("r", RoleManager.ROLE_SMS), "Batal"), "8 0"); eq(m.isRoleHeld(RoleManager.ROLE_SMS), false);
-            eq(ask(s, new Intent(s, Minta.class).putExtra("r", RoleManager.ROLE_SMS), "Ya"), "8 -1"); eq(m.isRoleHeld(RoleManager.ROLE_SMS), true); eq(Telephony.Sms.getDefaultSmsPackage(s), s.getPackageName()); eq(s.checkSelfPermission(permission.READ_SMS), 0);
+            eq(ask(s, new Intent(s, Minta.class).putExtra("r", RoleManager.ROLE_SMS), "Cancel"), "8 0"); eq(m.isRoleHeld(RoleManager.ROLE_SMS), false);
+            eq(ask(s, new Intent(s, Minta.class).putExtra("r", RoleManager.ROLE_SMS), "Set as default"), "8 -1"); eq(m.isRoleHeld(RoleManager.ROLE_SMS), true); eq(Telephony.Sms.getDefaultSmsPackage(s), s.getPackageName()); eq(s.checkSelfPermission(permission.READ_SMS), 0);
             long a = Telephony.Threads.getOrCreateThreadId(s, "+6281200001111"); eq(Telephony.Threads.getOrCreateThreadId(s, "081200001111"), a);
             Uri u = r.insert(Telephony.Sms.Inbox.CONTENT_URI, of("address", "+6281200001111", "body", "halo", "date", 1000L)); r.insert(Telephony.Sms.Sent.CONTENT_URI, of("address", "+6281200001111", "body", "ya", "date", 2000L));
             eq(all(s, Telephony.Sms.CONTENT_URI, "thread_id body type read", null, null), a + ",ya,2,1|" + a + ",halo,1,0"); Uri t = Telephony.Threads.CONTENT_URI.buildUpon().appendQueryParameter("simple", "true").build();

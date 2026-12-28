@@ -10,6 +10,8 @@ import android.widget.*;
 import java.io.*;
 import java.util.*;
 
+import static tinydroid.Sys.tr;
+
 /** Lets the user choose files, a folder or a place for a new file. Runs inside of the app that asks. */
 public class Pick extends Browse {
     boolean make, tree, many, media;
@@ -30,7 +32,7 @@ public class Pick extends Browse {
         most = i.getIntExtra("android.provider.extra.PICK_IMAGES_MAX", Integer.MAX_VALUE);
         many = !make && !tree && (i.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false) || most < Integer.MAX_VALUE && most > 1);
         String w = want != null && want.length > 0 ? want[0] : "";
-        return make ? "Simpan ke" : tree ? "Pilih folder" : w.startsWith("image/") ? "Pilih gambar" : w.startsWith("video/") ? "Pilih video" : w.startsWith("audio/") ? "Pilih audio" : "Pilih berkas";
+        return make ? tr("Save to") : tree ? tr("Choose a folder") : w.startsWith("image/") ? tr("Choose a picture") : w.startsWith("video/") ? tr("Choose a video") : w.startsWith("audio/") ? tr("Choose audio") : tr("Choose a file");
     }
     @Override protected boolean shows(Item i) { return !tree && (make || Store.fits(i.mime, want)); }
 
@@ -41,11 +43,11 @@ public class Pick extends Browse {
         if (make) {
             String n = getIntent().getStringExtra(Intent.EXTRA_TITLE);
             as = new EditText(this);
-            as.setSingleLine(); as.setTextSize(16); as.setTextColor(INK); as.setHint("Nama berkas"); as.setText(b != null ? b.getString("as") : n == null ? "" : n);
+            as.setSingleLine(); as.setTextSize(16); as.setTextColor(INK); as.setHint(tr("File name")); as.setText(b != null ? b.getString("as") : n == null ? "" : n);
             foot.addView(as, new LinearLayout.LayoutParams(0, -2, 1));
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(40)); p.setMarginStart(dp(12));
-            foot.addView(button("Simpan", BLUE, -1, this::save), p);
-        } else if (tree) foot.addView(button("Pakai folder ini", BLUE, -1, () -> give(dir)), new LinearLayout.LayoutParams(-1, dp(44)));
+            foot.addView(button(tr("Save"), BLUE, -1, this::save), p);
+        } else if (tree) foot.addView(button(tr("Use this folder"), BLUE, -1, () -> give(dir)), new LinearLayout.LayoutParams(-1, dp(44)));
         bar();
     }
     @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); if (as != null) b.putString("as", as.getText().toString()); }
@@ -62,14 +64,14 @@ public class Pick extends Browse {
     private void bar() {
         if (many) {
             foot.removeAllViews();
-            foot.addView(button("Batal", 0, BLUE, () -> { marked.clear(); bar(); refresh(); }), new LinearLayout.LayoutParams(-2, dp(40)));
+            foot.addView(button(tr("Cancel"), 0, BLUE, () -> { marked.clear(); bar(); refresh(); }), new LinearLayout.LayoutParams(-2, dp(40)));
             foot.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-            foot.addView(button("Pilih " + marked.size(), BLUE, -1, () -> give(marked.toArray(new File[0]))), new LinearLayout.LayoutParams(-2, dp(40)));
+            foot.addView(button(tr("Choose {0}", marked.size()), BLUE, -1, () -> give(marked.toArray(new File[0]))), new LinearLayout.LayoutParams(-2, dp(40)));
         }
         foot.setVisibility(make || tree || !marked.isEmpty() ? View.VISIBLE : View.GONE);
     }
     private void mark(Item i) {
-        if (!marked.remove(i.file)) { if (marked.size() >= most) { Store.toast("Paling banyak " + most); return; } marked.add(i.file); }
+        if (!marked.remove(i.file)) { if (marked.size() >= most) { Store.toast(tr("No more than {0}", most)); return; } marked.add(i.file); }
         bar(); refresh();
     }
     @Override protected void choose(Item i) {
@@ -80,26 +82,26 @@ public class Pick extends Browse {
     @Override protected void hold(Item i) { if (many && !i.dir) mark(i); }
     @Override protected void more(View v) {
         PopupMenu m = new PopupMenu(this, v);
-        String[] n = { "Urut nama", "Terbaru dulu", "Terbesar dulu" };
+        String[] n = { tr("Sort by name"), tr("Newest first"), tr("Largest first") };
         for (int k = 0; k < 3; k++) { int q = k; m.getMenu().add((sort == k ? "✓ " : "") + n[k]).setOnMenuItemClickListener(x -> { sort = q; fill(); return true; }); }
-        if (make || tree) m.getMenu().add("Folder baru").setOnMenuItemClickListener(x -> { folder(); return true; });
-        if (many) m.getMenu().add("Pilih semua").setOnMenuItemClickListener(x -> { for (Item i : items) if (!i.dir && marked.size() < most) marked.add(i.file); bar(); refresh(); return true; });
+        if (make || tree) m.getMenu().add(tr("New folder")).setOnMenuItemClickListener(x -> { folder(); return true; });
+        if (many) m.getMenu().add(tr("Select all")).setOnMenuItemClickListener(x -> { for (Item i : items) if (!i.dir && marked.size() < most) marked.add(i.file); bar(); refresh(); return true; });
         m.show();
     }
     private void folder() {
         EditText e = new EditText(this);
-        e.setSingleLine(); e.setHint("Nama folder");
-        show(new AlertDialog.Builder(this).setTitle("Folder baru").setView(e).setNegativeButton("Batal", null).setPositiveButton("Buat", (d, w) -> { File f = new File(dir, Store.clean(e.getText().toString())); if (f.mkdir()) go(f); else Store.toast("Folder tidak bisa dibuat"); }));
+        e.setSingleLine(); e.setHint(tr("Folder name"));
+        show(new AlertDialog.Builder(this).setTitle(tr("New folder")).setView(e).setNegativeButton(tr("Cancel"), null).setPositiveButton(tr("Create"), (d, w) -> { File f = new File(dir, Store.clean(e.getText().toString())); if (f.mkdir()) go(f); else Store.toast(tr("The folder can't be created")); }));
     }
     private void save() {
         String n = as.getText().toString().trim();
-        if (n.isEmpty()) { Store.toast("Beri nama dulu"); return; }
+        if (n.isEmpty()) { Store.toast(tr("Enter a name first")); return; }
         File f = new File(dir, Store.clean(n));
         String t = want != null && want.length > 0 && !want[0].contains("*") ? want[0] : null;
         if (!f.exists()) { create(Store.fresh(dir, t, n)); return; }
-        show(new AlertDialog.Builder(this).setTitle("Ganti berkas?").setMessage(f.getName() + " sudah ada di folder ini.").setNegativeButton("Simpan terpisah", (d, w) -> create(Store.fresh(dir, t, n))).setPositiveButton("Ganti", (d, w) -> create(f)));
+        show(new AlertDialog.Builder(this).setTitle(tr("Replace the file?")).setMessage(tr("{0} is already in this folder.", f.getName())).setNegativeButton(tr("Keep both"), (d, w) -> create(Store.fresh(dir, t, n))).setPositiveButton(tr("Replace"), (d, w) -> create(f)));
     }
-    private void create(File f) { try { new FileOutputStream(f).close(); give(f); } catch (IOException e) { Store.toast("Tidak bisa menulis di folder ini"); } }
+    private void create(File f) { try { new FileOutputStream(f).close(); give(f); } catch (IOException e) { Store.toast(tr("Can't write to this folder")); } }
 
     private Uri uri(File f) {
         // whoever picks from the media store wants a row of it

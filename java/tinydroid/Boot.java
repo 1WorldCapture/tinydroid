@@ -8,6 +8,8 @@ import android.telephony.TelephonyFrameworkInitializer;
 import android.util.DisplayMetrics;
 import java.util.Locale;
 
+import static tinydroid.Sys.tr;
+
 /** Takes the place of init, zygote and system_server. */
 public final class Boot {
     static ActivityThread thread;
@@ -100,9 +102,9 @@ public final class Boot {
     private static String open() throws Exception {
         String name = file.substring(file.lastIndexOf('/') + 1), why;
         if (file.startsWith("/system/")) { Pm.get().install(file); return null; }
-        if (!new java.io.File(Bundles.base(file)).exists()) why = name + " tidak ada lagi di folder storage. Pasang lagi aplikasinya.";
-        else try { Pm.get().install(file); return null; } catch (Exception e) { android.util.Log.e("tinydroid", "cannot be opened: " + file, e); why = name + " tidak bisa dibuka: berkasnya rusak. Pasang lagi aplikasinya."; }
-        android.util.Log.e("tinydroid", why + " In /data/app: " + java.util.Arrays.toString(new java.io.File("/data/app").list()));
+        if (!new java.io.File(Bundles.base(file)).exists()) { android.util.Log.e("tinydroid", "is not there any more: " + file); why = tr("{0} is no longer in the storage folder. Install the app again.", name); }
+        else try { Pm.get().install(file); return null; } catch (Exception e) { android.util.Log.e("tinydroid", "cannot be opened: " + file, e); why = tr("{0} can't be opened because the file is damaged. Install the app again.", name); }
+        android.util.Log.e("tinydroid", "in /data/app: " + java.util.Arrays.toString(new java.io.File("/data/app").list()));
         Apps.lost(file);
         file = "/system/app/home.apk";
         Pm.get().install(file);
@@ -123,6 +125,7 @@ public final class Boot {
         android.os.SystemProperties.set("persist.sys.locale", l.get(0).toLanguageTag());
         android.os.SystemProperties.set("tinydroid.locales", l.toLanguageTags());
         Settings.get().put("system", "system_locales", l.toLanguageTags());
+        Sys.host("language " + l.toLanguageTags());
         Atm.get().follow(true);
         clock();
         Am.get().news(new android.content.Intent(android.content.Intent.ACTION_LOCALE_CHANGED));

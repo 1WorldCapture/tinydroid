@@ -57,5 +57,5 @@ fn look(drop: bool) {
 pub fn said() -> String {
     let mb = |k: usize| (SEEN[k].load(Relaxed) + 128) >> 8;
     if SEEN[0].load(Relaxed) == 0 { return String::new(); }
-    format!(", dari berkas: program {}, pustaka Windows {}", mb(0), mb(1))
+    format!(", from files: program {}, libraries of Windows {}", mb(0), mb(1))
 }

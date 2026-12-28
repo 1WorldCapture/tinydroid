@@ -8,10 +8,12 @@ import android.system.*;
 import java.io.*;
 import java.util.*;
 
+import static tinydroid.Sys.tr;
+
 /** Shared storage: types of files, names for documents, and the providers that hand them to apps. */
 public final class Store {
     public static final String DOCS = "com.android.externalstorage.documents", MEDIA = "media", LOADS = "downloads";
-    public static final File ROOT = new File("/storage/emulated/0"), PC = new File(ROOT, "Komputer"), DOWN = new File(ROOT, "Download");
+    public static final File ROOT = new File("/storage/emulated/0"), PC = new File(ROOT, "Computer"), DOWN = new File(ROOT, "Download");
     /** Files on their way to another app. */
     static final File HAND = new File("/data/system/share");
 
@@ -111,7 +113,7 @@ public final class Store {
         String r = s.toString().trim();
         while (r.startsWith("..")) r = r.substring(1);
         if (r.length() > 120) { int i = r.lastIndexOf('.'); String e = i > 0 && r.length() - i < 12 ? r.substring(i) : ""; r = r.substring(0, 120 - e.length()) + e; }
-        return r.isEmpty() || r.equals(".") ? "berkas" : r;
+        return r.isEmpty() || r.equals(".") ? "file" : r;
     }
     /** A file in this folder that does not exist yet, with an ending that suits the type. */
     public static File fresh(File dir, String mime, String name) {
@@ -182,10 +184,11 @@ public final class Store {
         ApplicationInfo p = a.applicationInfo = new ApplicationInfo();
         // without a source of its own it gets the resources of the framework and nothing else
         p.packageName = a.packageName = "android"; p.processName = a.processName = Pm.get().app.applicationInfo.processName; p.uid = Pm.UID; p.targetSdkVersion = 30; p.minSdkVersion = 30; p.dataDir = p.credentialProtectedDataDir = p.deviceProtectedDataDir = "/data/system"; p.enabled = true; p.flags = ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_INSTALLED | ApplicationInfo.FLAG_HAS_CODE | ApplicationInfo.FLAG_SUPPORTS_RTL;
-        a.name = cls; a.enabled = a.exported = true; a.nonLocalizedLabel = p.nonLocalizedLabel = "Berkas";
+        a.name = cls; a.enabled = a.exported = true; a.nonLocalizedLabel = p.nonLocalizedLabel = tr("Files");
         a.theme = !cls.equals("tinydroid.Pick") && !cls.equals("tinydroid.Downloads") && !cls.equals("tinydroid.Crop") && !cls.equals(Tempat.PAGE) ? android.R.style.Theme_Translucent_NoTitleBar : android.R.style.Theme_Material_Light_NoActionBar;
         a.softInputMode = android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN;
-        a.configChanges = -1;
+        // where the language is chosen everything is written anew in it
+        a.configChanges = cls.equals(Tempat.PAGE) ? ~(ActivityInfo.CONFIG_LOCALE | ActivityInfo.CONFIG_LAYOUT_DIRECTION) : -1;
         return a;
     }
     /** The screen of the system that answers an intent, or null. */
@@ -223,20 +226,18 @@ public final class Store {
     public static boolean move(File a, File b) { if (a.renameTo(b)) return true; try { copy(a, b); return remove(a); } catch (IOException e) { remove(b); return false; } }
     /** Everything in one question to the system: null if there is no such file. */
     static StructStat stat(File f) { try { return Os.stat(f.getPath()); } catch (ErrnoException e) { return null; } }
-    /** For people: 1,4 MB */
+    /** For people: 1.4 MB, or 1,4 MB where one writes it so */
     public static String size(long n) {
         if (n < 1000) return n + " B";
-        String u = "kMGT"; double d = n / 1000.0; int i = 0;
+        double d = n / 1000.0; int i = 0;
         while (d >= 999.5 && i < 3) { d /= 1000; i++; }
-        return (d < 9.95 ? String.valueOf(Math.round(d * 10) / 10.0).replace('.', ',') : String.valueOf(Math.round(d))) + " " + (i == 0 ? "kB" : u.charAt(i) + "B");
+        return String.format(Boot.locale(), d < 9.95 ? "%.1f %cB" : "%.0f %cB", d, "kMGT".charAt(i));
     }
-    static final String[] MONTHS = { "Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des" };
+    /** The day, or the time if that is today, as the device writes them */
     public static String date(long ms) {
-        Calendar c = Calendar.getInstance(), n = Calendar.getInstance();
-        c.setTimeInMillis(ms);
-        int h = c.get(Calendar.HOUR_OF_DAY), m = c.get(Calendar.MINUTE);
-        if (c.get(Calendar.YEAR) == n.get(Calendar.YEAR) && c.get(Calendar.DAY_OF_YEAR) == n.get(Calendar.DAY_OF_YEAR)) return "hari ini " + (h < 10 ? "0" : "") + h + "." + (m < 10 ? "0" : "") + m;
-        return c.get(Calendar.DAY_OF_MONTH) + " " + MONTHS[c.get(Calendar.MONTH)] + " " + c.get(Calendar.YEAR);
+        Context c = Boot.thread.getSystemContext();
+        Date d = new Date(ms);
+        return android.text.format.DateUtils.isToday(ms) ? tr("today {0}", android.text.format.DateFormat.getTimeFormat(c).format(d)) : android.text.format.DateFormat.getMediumDateFormat(c).format(d);
     }
     static void toast(String t) { Sys.host("toast 3500 " + t); }
 }

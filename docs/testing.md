@@ -20,10 +20,10 @@ This prints a line for each test, and then what went wrong; in that case it ends
 
 A program in `target/quick` and an image in `image/`, as [building.md](building.md#from-nothing-to-the-home-screen) describes, and:
 
-    sudo apt install ffmpeg openssl python3-pil
+    sudo apt install ffmpeg openssl python3-pil fonts-noto-cjk fonts-noto-color-emoji
     tools/dev/fdroid.sh         # seven apps from F-Droid that the tests open, 42 MB
 
-Tests with web pages also need Chromium or Chrome.
+Tests with web pages also need Chromium or Chrome. The fonts are for the tests of Korean letters and of emoji: letters that the image lacks come from the computer, and other fonts put them together differently.
 
 A computer has one device ([usage.md](usage.md#one-device-per-computer)), and that holds for tests too. They run one after the other. In a development build, a device that a script starts waits until no other one runs, so two scripts at the same time take turns instead of failing. In a container they need the `/dev/full` of the computer (`docker run -v /dev/full:/dev/full`).
 
@@ -50,6 +50,7 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `tests/services.sh` | system services that several threads use at the same time, with short turns and slow files |
 | `tests/acak.sh [first] [count]` | random Java programs: translated, interpreted, and on the JVM of the computer |
 | `tests/avc.sh`, `tests/hevc.sh` | H.264 and H.265 streams with many settings, bit for bit against ffmpeg |
+| `python3 tests/lang.py` | the texts that people see: each has its translation, none is left over, and both have the same places for names and numbers; `-v` lists what is missing |
 | `cargo test --profile quick -p tinydroid-core jit` | the ARM64 translator against the interpreter |
 | `cargo test --profile quick -p tinydroid-core -p tinydroid` | unit tests; with `TINYDROID_SYS=$PWD/image` also those that need fonts and ICU data from the image |
 

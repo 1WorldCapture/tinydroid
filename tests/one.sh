@@ -65,12 +65,12 @@ spaces() {
     # one in there is the device like any other; and it ends when it cannot see any more whether it is the only one
     timeout 40 unshare -Urnm sh -c '"$@" & p=$!; sleep 4; mount --bind /dev/zero /dev/full; wait $p' - "$B" "${a[@]}" --data $T/n1 > $O/n1.log 2>&1 & local p=$!
     ok "a device in a namespace" "up n1" $O/n1.log; n=n2; try timeout 20 "$B" "${a[@]}" --data $T/n2; ok "it keeps away one outside" "[ $r = 3 ]" $O/n2.log
-    wait $p; r=$?; ok "and ends when it cannot be sure any more" "[ $r = 3 ] && grep -q satu-satunya $O/n1.log" $O/n1.log
-    n=n3; try timeout 20 unshare -Urm sh -c 'mount --bind /dev/zero /dev/full; exec "$@"' - "$B" "${a[@]}" --data $T/n3; ok "none starts with something else in that place" "[ $r = 3 ] && grep -q satu-satunya $O/n3.log" $O/n3.log
-    n=n4; try timeout 20 unshare -Urm sh -c 'mount -t tmpfs none /dev; : > /dev/full; exec "$@"' - "$B" "${a[@]}" --data $T/n4; ok "nor with a file there" "[ $r = 3 ] && grep -q satu-satunya $O/n4.log" $O/n4.log
+    wait $p; r=$?; ok "and ends when it cannot be sure any more" "[ $r = 3 ] && grep -q 'the only one on this computer' $O/n1.log" $O/n1.log
+    n=n3; try timeout 20 unshare -Urm sh -c 'mount --bind /dev/zero /dev/full; exec "$@"' - "$B" "${a[@]}" --data $T/n3; ok "none starts with something else in that place" "[ $r = 3 ] && grep -q 'the only one on this computer' $O/n3.log" $O/n3.log
+    n=n4; try timeout 20 unshare -Urm sh -c 'mount -t tmpfs none /dev; : > /dev/full; exec "$@"' - "$B" "${a[@]}" --data $T/n4; ok "nor with a file there" "[ $r = 3 ] && grep -q 'the only one on this computer' $O/n4.log" $O/n4.log
     # the list of mounts of another process in place of its own, and a node that says this process has been the device before
     n=n8; try timeout 20 unshare -Urm sh -c 'mount --bind /proc/$PPID/mountinfo /proc/$$/mountinfo; exec python3 -c "import fcntl, os, sys; s = os.open(\"/dev/full\", os.O_RDWR); fcntl.fcntl(s, fcntl.F_SETOWN, os.getpid()); os.set_inheritable(s, True); os.execv(sys.argv[1], sys.argv[1:])" "$@"' - "$B" "${a[@]}" --data $T/n8
-    ok "nor for somebody who pretends to be the next app" "[ $r = 3 ] && grep -q satu-satunya $O/n8.log" $O/n8.log
+    ok "nor for somebody who pretends to be the next app" "[ $r = 3 ] && grep -q 'the only one on this computer' $O/n8.log" $O/n8.log
     dev n5; p=$!; up n5; n=n6; try timeout 20 unshare -Urn "$B" "${a[@]}" --data $T/n6; ok "one outside keeps away one with a network of its own" "[ $r = 3 ]" $O/n6.log
     n=n7; try timeout 20 unshare -Urnmpf --mount-proc "$B" "${a[@]}" --data $T/n7; ok "and one that shares nothing" "[ $r = 3 ]" $O/n7.log; kill -9 $p; wait $p 2> /dev/null
   else echo "no namespaces for users here: not tried"; fi

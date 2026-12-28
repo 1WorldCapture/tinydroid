@@ -7,7 +7,7 @@ impl Talk {
     pub fn new(m: &mut Machine, from: isize) -> Option<Talk> {
         let k = Keys::open(from)?;
         if m.vm.ext.adb.is_none() { crate::adb::on(m); }
-        if from == 0 && std::env::args().all(|a| a != "--open") { k.say("Konsol Tinydroid. Ketik bantuan untuk daftar perintah, exit untuk menutup konsol.\r\n".as_bytes()); }
+        if from == 0 && std::env::args().all(|a| a != "--open") { k.say(format!("Tinydroid's console. Type {} for a list of commands, exit to close the console.\r\n", tinydroid_core::adb::HELP).as_bytes()); }
         Some(Talk { c: Default::default(), k, over: false })
     }
     /// Keys in, text out. Returns how long the loop may sleep, in ns.

@@ -6,6 +6,8 @@ import android.net.Uri;
 import android.os.Bundle;
 import java.util.*;
 
+import static tinydroid.Sys.tr;
+
 /** Asks the user whether an app may change, throw away or delete media files that it has not made, the way MediaStore.create...Request wants it. A favourite needs no question. */
 public final class Allow extends Activity {
     private static final String VALUES = "values";
@@ -32,13 +34,18 @@ public final class Allow extends Activity {
         ArrayList<Uri> u = new ArrayList<>();
         if (l != null) for (int i = 0; i < l.getItemCount(); i++) { Uri x = l.getItemAt(i).getUri(); if (x != null && Store.MEDIA.equals(x.getAuthority())) u.add(x); }
         if (u.isEmpty()) { finish(); return; }
-        String n = u.size() == 1 ? "berkas ini" : u.size() + " berkas";
+        // the questions of a phone, word for word
+        int n = u.size();
+        String app = app();
         boolean back = Integer.valueOf(0).equals(v.getAsInteger("is_trashed"));
         switch (a) {
             case "create_favorite_request": done(() -> change(u, v)); break;
-            case "create_write_request": ask("Izinkan " + app() + " mengubah " + n + "?", null, "Izinkan", () -> Media.grant(u, true)); break;
-            case "create_trash_request": ask(back ? "Kembalikan " + n + " dari sampah?" : "Pindahkan " + n + " ke sampah?", back ? null : "Sesudah 30 hari dihapus untuk seterusnya.", back ? "Kembalikan" : "Pindahkan", () -> change(u, v)); break;
-            case "create_delete_request": ask("Hapus " + n + "?", "Yang sudah dihapus tidak bisa dikembalikan.", "Hapus", () -> { for (Uri x : u) getContentResolver().delete(x, null, null); }); break;
+            case "create_write_request": ask(n == 1 ? tr("Allow {0} to modify this item?", app) : tr("Allow {0} to modify {1} {1|item|items}?", app, n), null, () -> Media.grant(u, true)); break;
+            case "create_trash_request":
+                if (back) ask(n == 1 ? tr("Allow {0} to move this item out of trash?", app) : tr("Allow {0} to move {1} {1|item|items} out of trash?", app, n), null, () -> change(u, v));
+                else ask(n == 1 ? tr("Allow {0} to move this item to trash?", app) : tr("Allow {0} to move {1} {1|item|items} to trash?", app, n), tr("Items in the trash are deleted after 30 days."), () -> change(u, v));
+                break;
+            case "create_delete_request": ask(n == 1 ? tr("Allow {0} to delete this item?", app) : tr("Allow {0} to delete {1} {1|item|items}?", app, n), tr("This can't be undone."), () -> { for (Uri x : u) getContentResolver().delete(x, null, null); }); break;
             default: finish();
         }
     }
@@ -48,7 +55,7 @@ public final class Allow extends Activity {
         try { r.run(); setResult(RESULT_OK); } catch (RuntimeException e) { android.util.Log.w("tinydroid", "media request", e); }
         finish();
     }
-    private void ask(String title, String text, String yes, Runnable r) {
-        Browse.show(new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert).setTitle(title).setMessage(text).setNegativeButton("Batal", (x, w) -> finish()).setOnCancelListener(x -> finish()).setPositiveButton(yes, (x, w) -> done(r)));
+    private void ask(String title, String text, Runnable r) {
+        Browse.show(new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert).setTitle(title).setMessage(text).setNegativeButton(tr("Don't allow"), (x, w) -> finish()).setOnCancelListener(x -> finish()).setPositiveButton(tr("Allow"), (x, w) -> done(r)));
     }
 }

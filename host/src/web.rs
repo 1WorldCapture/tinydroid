@@ -193,16 +193,16 @@ pub fn trial(dir: &str) -> Result<(String, String, u128, usize), String> {
     let (mut sum, mut pic, mut why) = (false, 0, "");
     while pic == 0 {
         match w.next() {
-            Some((0, _)) => { why = "berhenti sendiri"; break; }
+            Some((0, _)) => { why = "it ended by itself"; break; }
             Some((_, m)) => { sum |= m.starts_with("{\"id\":1,") && m.contains("\"value\":42"); if m.starts_with("{\"id\":2,") { pic = m.len(); } }
-            None => { if t.elapsed().as_secs() >= 40 { why = if w.version.is_empty() { "tidak menjawab" } else if !sum { "halamannya tidak jalan" } else { "tidak menggambar" }; break; } std::thread::sleep(std::time::Duration::from_millis(5)); }
+            None => { if t.elapsed().as_secs() >= 40 { why = if w.version.is_empty() { "it does not answer" } else if !sum { "its page does not run" } else { "it draws nothing" }; break; } std::thread::sleep(std::time::Duration::from_millis(5)); }
         }
     }
     let ms = t.elapsed().as_millis();
     let v = std::mem::take(&mut w.version);
     w.own(0, 1, "Browser.close", "{}");
     if let Some(mut p) = w.proc.take() { p.hang_up(); p.finish(5000); }
-    if why.is_empty() && !sum { why = "halamannya salah menghitung"; }
+    if why.is_empty() && !sum { why = "its page calculates wrongly"; }
     if why.is_empty() { Ok((exe, v, ms, pic)) } else { Err(format!("{exe} {v}: {why} ({ms} ms)")) }
 }
 /// This process ends or becomes another one: the browser goes first, and saves what pages have stored.

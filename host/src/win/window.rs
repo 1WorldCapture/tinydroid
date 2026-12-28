@@ -4,6 +4,7 @@ use super::api::*;
 use super::{carry, one};
 use tinydroid_core::gfx::geom::IRect;
 use tinydroid_core::machine::Machine;
+use tinydroid_core::tr;
 use tinydroid_core::vm::Sheets;
 use std::time::{Duration, Instant};
 
@@ -251,7 +252,7 @@ pub fn way(n: u32) -> String {
     let (c, ms, work, most, early) = carry::cost();
     if n == 0 || c == 0 { return String::new(); }
     let a = s().at;
-    format!(" di jendela {}x{}, disalin {c}x selama {ms:.1} ms (prosesor {work:.1}, paling lama {most:.0}), menunggu waktunya {early:.1} ms{}", a.r - a.l, a.b - a.t, monitor().map_or(String::new(), |m| format!(", monitor {:.0} Hz", 1e9 / m.1 as f64)))
+    format!(" in a window of {}x{}, copied {c}x in {ms:.1} ms (processor {work:.1}, {most:.0} at most), waited {early:.1} ms for its time{}", a.r - a.l, a.b - a.t, monitor().map_or(String::new(), |m| format!(", monitor {:.0} Hz", 1e9 / m.1 as f64)))
 }
 /// Where the picture is, for whoever draws it alone. A game that turns the device goes on like that, and its picture is the first one of the new shape: nothing comes through
 /// `kept` or `show` then
@@ -326,8 +327,8 @@ unsafe fn draw_bar(dc: H) {
     let (dark, lit) = (CreateSolidBrush(DARK), CreateSolidBrush(LIT));
     let old = SelectObject(dc, t.font);
     SetBkMode(dc, 1);
-    let rate = if t.fps == 0 { "FPS dinamis".to_string() } else { format!("{} FPS", t.fps) };
-    for (i, n) in ["Kembali", "Beranda", "Buka APK", if t.net { "Jaringan nyala" } else { "Jaringan mati" }, &rate, if t.big { "Jendela" } else { "Layar penuh" }].iter().enumerate() {
+    let rate = if t.fps == 0 { tr!("Dynamic FPS").to_string() } else { format!("{} FPS", t.fps) };
+    for (i, n) in [tr!("Back"), tr!("Home"), tr!("Open APK"), if t.net { tr!("Network on") } else { tr!("Network off") }, &rate, if t.big { tr!("Window") } else { tr!("Full screen") }].iter().enumerate() {
         let mut r = Rect { l: t.client.0 * PARTS[i] / 100, t: bar_top(), r: t.client.0 * PARTS[i + 1] / 100, b: t.client.1 };
         FillRect(dc, &r, if t.hover == i as i32 { lit } else { dark });
         SetTextColor(dc, if i == 3 && !t.net { DIM } else { LIGHT });
@@ -342,14 +343,12 @@ unsafe fn choose() {
     let t = s();
     let m = CreatePopupMenu();
     if m == 0 { return; }
-    for (i, r) in RATES.iter().enumerate() { AppendMenuW(m, if *r == t.fps { 8 } else { 0 }, i + 1, wide(&if *r == 0 { "Dinamis (mengikuti monitor, seperlunya)".to_string() } else { format!("{r} FPS") }).as_ptr()); }
+    for (i, r) in RATES.iter().enumerate() { AppendMenuW(m, if *r == t.fps { 8 } else { 0 }, i + 1, wide(&if *r == 0 { tr!("Dynamic (follows the monitor, as needed)").to_string() } else { format!("{r} FPS") }).as_ptr()); }
     let more = |f: u32, id: usize, x: &str| { AppendMenuW(m, f, id, wide(x).as_ptr()); };
     more(0x800, 0, "");
-    for (i, x) in ["Mode game otomatis", "Mode game nyala", "Mode game mati"].iter().enumerate() { more(if t.how == i as u8 { 8 } else { 0 }, 20 + i, x); }
+    for (i, x) in [tr!("Game mode: automatic"), tr!("Game mode: on"), tr!("Game mode: off")].iter().enumerate() { more(if t.how == i as u8 { 8 } else { 0 }, 20 + i, x); }
     more(0x800, 0, "");
-    more(0, 10, "Putar layar\tCtrl+R");
-    more(0, 11, "Tampilkan FPS\tF10");
-    more(0, 12, if t.big { "Kembali ke jendela\tF11" } else { "Layar penuh\tF11" });
+    for (id, x, key) in [(10, tr!("Rotate screen"), "Ctrl+R"), (11, tr!("Show FPS"), "F10"), (12, if t.big { tr!("Exit full screen") } else { tr!("Full screen") }, "F11")] { more(0, id, &format!("{x}\t{key}")); }
     let mut p = Point { x: t.client.0 * PARTS[5] / 100, y: bar_top() - 8 };
     ClientToScreen(t.wnd, &mut p);
     // it answers when something was chosen; meanwhile the device goes on with a timer
@@ -394,7 +393,8 @@ pub fn beat(now: u64, hz: u32, game: bool) -> Option<(u64, u64, u64)> {
 }
 /// The next picture has to wait so long (ns) until somebody may see it.
 pub fn hold(ns: u64) { s().when = if ns == 0 { 0 } else { carry::after(ns) }; }
-fn bar_changed() { let t = s(); let r = Rect { l: 0, t: bar_top(), r: t.client.0, b: t.client.1 }; unsafe { InvalidateRect(t.wnd, &r, 0); } }
+/// The buttons at the bottom say something else now.
+pub fn bar_changed() { let t = s(); let r = Rect { l: 0, t: bar_top(), r: t.client.0, b: t.client.1 }; unsafe { InvalidateRect(t.wnd, &r, 0); } }
 fn point(x: i32, y: i32) -> (f32, f32) { let t = s(); let a = t.at; ((x - a.l) as f32 * t.dev.0 as f32 / (a.r - a.l).max(1) as f32, (y - a.t) as f32 * t.dev.1 as f32 / (a.b - a.t).max(1) as f32) }
 /// Shift, Ctrl and the left Alt as Android counts them
 fn meta() -> i32 { let d = |k| unsafe { GetKeyState(k) < 0 }; (if d(0x10) { 0x41 } else { 0 }) | (if d(0x11) { 0x3000 } else { 0 }) | if unsafe { GetKeyState(0x14) } & 1 != 0 { 0x10_0000 } else { 0 } }
@@ -646,7 +646,7 @@ pub fn pump(m: &mut Machine) {
     // once, when the app has begun with whatever it does
     if t.about && unsafe { GetTickCount64().wrapping_sub(SINCE) > 3000 } {
         t.about = false;
-        eprintln!("komputer: {}; layar {}x{} dpi {}, di jendela {}x{}, FPS {}{}", super::computer(), t.dev.0, t.dev.1, t.dots, t.at.r - t.at.l, t.at.b - t.at.t, t.fps, if t.game { ", mode game" } else { "" });
+        eprintln!("computer: {}; screen {}x{} dpi {}, in a window of {}x{}, FPS {}{}", super::computer(), t.dev.0, t.dev.1, t.dots, t.at.r - t.at.l, t.at.b - t.at.t, t.fps, if t.game { ", game mode" } else { "" });
     }
 }
 /// The clock that all processes have
@@ -714,18 +714,18 @@ pub fn asks() -> Vec<Ask> {
 pub fn drawn() { s().drawn = true; }
 pub fn title(x: &str) { unsafe { SetWindowTextW(s().wnd, wide(x).as_ptr()); } }
 pub fn yes(q: &str) -> bool { super::resting(|| unsafe { MessageBoxW(s().wnd, wide(q).as_ptr(), wide("Tinydroid").as_ptr(), 0x24) == 6 }) }
-/// Without the heap, because it may be the heap that is broken
-pub unsafe fn ask(q: &str, how: u32) -> i32 {
+/// `q`: paragraphs. Without the heap, because it may be the heap that is broken
+pub unsafe fn ask(q: &[&str], how: u32) -> i32 {
     static mut B: [u16; 1024] = [0; 1024];
     let mut n = 0;
-    for c in q.encode_utf16().take(1023) { B[n] = c; n += 1; }
+    for p in q.iter().filter(|p| !p.is_empty()) { for c in (if n > 0 { "\n\n" } else { "" }).encode_utf16().chain(p.encode_utf16()) { if n < 1023 { B[n] = c; n += 1; } } }
     B[n] = 0;
     #[allow(static_mut_refs)]
     super::resting(|| MessageBoxW(if s().shown && how & 0x4_0000 == 0 { s().wnd } else { 0 }, B.as_ptr(), [84u16, 105, 110, 121, 100, 114, 111, 105, 100, 0].as_ptr(), how | 0x1_0000))
 }
-pub fn say(q: &str) { unsafe { ask(q, 0x30); } }
+pub fn say(q: &[&str]) { unsafe { ask(q, 0x30); } }
 /// The last message. Its window belongs to nobody, because the one of the device does not answer any more.
-pub fn farewell() { unsafe { ask("Tinydroid berhenti karena kesalahan.\n\nCatatannya ada di folder storage, berkas tinydroid.log", 0x5_0030); } }
+pub fn farewell() { unsafe { ask(&[tr!("Tinydroid stopped because of an error."), crate::details()], 0x5_0030); } }
 /// The end. Libraries are not asked: some of them wait for threads that are gone already.
 pub fn quit() -> ! { super::sound::stop(); end(0) }
 /// The same for a run without a window. At the end of a process Windows stops its threads first, and whoever waits for one of them afterwards fails.
@@ -736,7 +736,12 @@ pub fn leaving() -> bool { s().leaving }
 /// Is there no process before this one that would go on if this one ends?
 pub fn alone_here() -> bool { !s().leaving && (s().shown || s().old == 0) }
 /// The device does not get on. Should it end? (Asked by another thread, and in front of everything: a question that belongs to a window waits until that one answers.)
-pub fn stuck() -> bool { unsafe { ask(if s().shown { "Aplikasi ini tidak merespons.\n\nYa: buka lagi aplikasinya\nTidak: tunggu dulu" } else if alone_here() { "Tinydroid macet saat mulai.\n\nCatatannya ada di folder storage, berkas tinydroid.log.\n\nTutup Tinydroid?" } else { "Aplikasi ini macet saat dibuka.\n\nCatatannya ada di folder storage, berkas tinydroid.log.\n\nKembali ke beranda?" }, 0x4_0034) == 6 } }
+pub fn stuck() -> bool {
+    let q = if s().shown { [tr!("This app isn't responding."), "", tr!("Open it again? If not, Tinydroid keeps waiting.")] }
+        else if alone_here() { [tr!("Tinydroid got stuck while starting."), crate::details(), tr!("Close Tinydroid?")] }
+        else { [tr!("This app got stuck while opening."), crate::details(), tr!("Go back to the home screen?")] };
+    unsafe { ask(&q, 0x4_0034) == 6 }
+}
 
 // ---- a process that breaks is followed by a new one ----
 /// A command line that is ready before anything goes wrong, and where the numbers belong in it: whoever is in trouble needs neither memory nor locks for it.
@@ -833,13 +838,13 @@ pub fn next(args: &[String]) -> ! {
         unsafe { if l.len() < BACK.len() { BACK[..l.len()].copy_from_slice(&l); BACK[l.len()] = 0; WHY = l.len() - 8; } }
     }
     let c = exe.and_then(|p| std::process::Command::new(p).args(args).args(["--from", &from.to_string()]).spawn());
-    let c = match c { Ok(c) => c, Err(e) => { say(&format!("Tinydroid tidak bisa menjalankan dirinya lagi: {e}")); std::process::exit(1) } };
+    let c = match c { Ok(c) => c, Err(e) => { say(&[&tr!("Tinydroid can't start itself again: {0}", e)]); std::process::exit(1) } };
     use std::os::windows::io::IntoRawHandle;
     t.next = c.into_raw_handle() as H;
     one::give(t.next);
     one::let_go();
     super::handed_over();
-    if t.shown { title("Tinydroid, membuka..."); }
+    if t.shown { title(tr!("Tinydroid, opening...")); }
     unsafe {
         AllowSetForegroundWindow(GetProcessId(t.next));
         if !t.shown { TerminateProcess(GetCurrentProcess(), 0); }
@@ -858,7 +863,7 @@ pub fn next(args: &[String]) -> ! {
                 if c == 0 { left = 599; continue; }
                 super::last_line(format_args!("the next app ended with {c:x} before it showed anything\n"));
                 let h = back(c);
-                if h == 0 { say("Tinydroid berhenti karena kesalahan.\n\nCatatannya ada di folder storage, berkas tinydroid.log"); TerminateProcess(GetCurrentProcess(), 1); }
+                if h == 0 { say(&[tr!("Tinydroid stopped because of an error."), crate::details()]); TerminateProcess(GetCurrentProcess(), 1); }
                 CloseHandle(std::mem::replace(&mut t.next, h));
             }
             if left < 600 && r == 258 { left -= 1; if left == 0 { TerminateProcess(GetCurrentProcess(), 1); } }
@@ -888,7 +893,7 @@ fn take(f: &[String]) {
     match std::env::current_exe().and_then(|p| std::process::Command::new(p).args(["--pick", &data(), "--from", &t.wnd.to_string()]).args(f.iter().flat_map(|x| ["--app", x.as_str()])).spawn()) {
         Ok(c) => { let h = c.into_raw_handle() as H; unsafe { AllowSetForegroundWindow(GetProcessId(h)); } t.helper = h; }
         // a command line has room for 32767 characters
-        Err(_) => t.asks.push(Ask::Say(if f.len() > 1 { "Terlalu banyak berkas sekaligus. Tarik sedikit demi sedikit, atau tarik foldernya." } else { "Berkas tidak bisa dibuka." }.into())),
+        Err(_) => t.asks.push(Ask::Say(if f.len() > 1 { tr!("Too many files at once. Drag in a few at a time, or the folder they are in.") } else { tr!("The file can't be opened.") }.into())),
     }
 }
 #[repr(C)] struct Dialog { size: u32, owner: H, inst: H, filter: *const u16, custom: usize, ncustom: u32, index: u32, file: *mut u16, nfile: u32, title: usize, ntitle: u32, dir: usize, head: *const u16, flags: u32, off: u16, ext: u16, def: usize, data: usize, hook: usize, tmpl: usize, r1: usize, r2: u32, ex: u32 }
@@ -922,7 +927,7 @@ pub fn helper(d: &str, owner: H, files: &[String]) -> i32 {
         let c = far("ole32.dll", c"CoInitializeEx");
         if c != 0 { let c: unsafe extern "system" fn(usize, u32) -> i32 = unsafe { std::mem::transmute(c) }; unsafe { c(0, 2 | 4); } }
         let mut b = vec![0u16; 32768];
-        let (filter, head) = (wide("Aplikasi Android (*.apk, *.xapk, *.apks, *.apkm, *.zip)\0*.apk;*.xapk;*.apks;*.apkm;*.zip\0Semua berkas\0*.*\0"), wide("Buka APK"));
+        let (filter, head) = (wide(&format!("{} (*.apk, *.xapk, *.apks, *.apkm, *.zip)\0*.apk;*.xapk;*.apks;*.apkm;*.zip\0{}\0*.*\0", tr!("Android apps"), tr!("All files"))), wide(tr!("Open APK")));
         let mut o: Dialog = unsafe { std::mem::zeroed() };
         o.size = std::mem::size_of::<Dialog>() as u32;
         o.owner = owner;
@@ -941,7 +946,7 @@ pub fn helper(d: &str, owner: H, files: &[String]) -> i32 {
         let ext = p.extension().map_or(String::new(), |x| x.to_string_lossy().to_lowercase());
         let pack = crate::parts::archive(p);
         let ext = if pack { ext } else if ext == "apk" { ext } else { String::new() };
-        if ext.is_empty() || p.is_dir() { match keep(d, p) { Ok(n) => kept.push(n), Err(e) => tell(&format!("{f} tidak bisa disalin: {e}")) } continue; }
+        if ext.is_empty() || p.is_dir() { match keep(d, p) { Ok(n) => kept.push(n), Err(e) => tell(&tr!("{0} can't be copied: {1}", f, e)) } continue; }
         let n: String = p.file_stem().map_or("app".into(), |x| x.to_string_lossy().chars().map(|c| if c.is_alphanumeric() || " ._-()".contains(c) { c } else { '_' }).collect::<String>());
         // an app that is there already is replaced once the new file has shown who signed it (Apps.arrive)
         let (mut n, mut k) = (n.trim().to_string(), 2);
@@ -950,10 +955,10 @@ pub fn helper(d: &str, owner: H, files: &[String]) -> i32 {
         if !same { let b = n.clone(); while std::path::Path::new(&place(&n)).exists() { n = format!("{b}-{k}"); k += 1; } }
         let to = place(&n);
         // archives are only read once: another name for the same file does, where the disk has that
-        if !same && !(pack && std::fs::hard_link(f, &to).is_ok()) && !super::fs::copy(f, &to) { tell(&format!("Berkas tidak bisa disalin ke {d}\\data\\app")); continue; }
+        if !same && !(pack && std::fs::hard_link(f, &to).is_ok()) && !super::fs::copy(f, &to) { tell(&tr!("The file can't be copied to {0}", format!("{d}\\data\\app"))); continue; }
         app = Some(format!("/data/app/{n}.{ext}"));
     }
-    let r = match (app, kept.len()) { (Some(a), _) => a, (None, 0) => return 4, (None, 1) => format!("say Disalin ke Download: {}", kept[0]), (None, n) => format!("say {n} berkas disalin ke Download") };
+    let r = match (app, kept.len()) { (Some(a), _) => a, (None, 0) => return 4, (None, 1) => format!("say {}", tr!("Copied to Downloads: {0}", kept[0])), (None, n) => format!("say {}", tr!("{0} {0|file|files} copied to Downloads", n)) };
     let _ = std::fs::write(picked(d), r);
     0
 }

@@ -52,7 +52,7 @@ pub fn desktop() -> bool { env().1 }
 /// 0: no, 1: if it is a real one, 2: whatever there is
 fn wanted() -> u8 { match [WAY.load(Relaxed), env().0, SET.load(Relaxed)].into_iter().find(|w| *w > 0) { Some(1) => 0, Some(_) => 2, None => PREFER.load(Relaxed) as u8 } }
 
-/// May finished pictures go into the window without us? Somebody may have said no (`langsung=0`), or the host may have seen that nothing
+/// May finished pictures go into the window without us? Somebody may have said no (`straight=0`), or the host may have seen that nothing
 /// comes of it. For a card that is none there is nothing to gain.
 static ALONE: AtomicBool = AtomicBool::new(true);
 pub fn alone(on: bool) { ALONE.store(on, Relaxed); }

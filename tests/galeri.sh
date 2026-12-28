@@ -26,6 +26,6 @@ P
 for k in "the first time" "the next process"; do
   echo "== $k"
   timeout 60 $BIN $A --sys $SYS --data $D --no-adb --log 4 --size 480x854 --script "wait 2500; mem; io; wait 2500; mem; wait 13000; mem; io" > $O/log 2>&1 < /dev/null
-  grep -aE " galeri: | mem|MB.*(tulis|disk)|written|ditulis|FATAL|panicked" $O/log | sed 's/^/   /' | cut -c1-230
+  grep -aE " galeri: | mem|written to the disk|FATAL|panicked" $O/log | sed 's/^/   /' | cut -c1-230
 done
 ls -la $D/data/system/media.db* | sed 's/^/   /'

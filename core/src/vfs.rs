@@ -1184,7 +1184,10 @@ mod tests {
     /// A library in an archive is read from there, and looks like a file of its own; whoever wants to write gets one.
     #[test]
     fn libraries_in_archives() {
-        let mut f = super::Files::new(Box::new(super::Named::new(Box::new(super::MemFs::new()))));
+        let mut m = super::MemFs::new();
+        // (nobody can make a folder at the very top)
+        m.mkdirs("/l");
+        let mut f = super::Files::new(Box::new(super::Named::new(Box::new(m))));
         let all: Vec<u8> = (0..20_000u32).map(|i| (i % 251) as u8).collect();
         let h = f.open("/a.apk", O_CREAT | 1, 0o600).unwrap();
         assert_eq!(f.write(h, &all, None), Ok(all.len()));
