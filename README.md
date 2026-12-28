@@ -10,7 +10,7 @@
 
 **The same app on the same Android™ 11: 2,962 MB of RAM in Android Studio's emulator, 6 MB in Tinydroid.**
 
-Tinydroid runs Android apps without running a phone. There is no virtual machine, no kernel to boot and nothing to switch on in the BIOS. Start it, drag an APK into the window, and use the app.
+Tinydroid runs Android apps without running a phone. There is no emulated computer, no kernel to boot and nothing to switch on in the BIOS. Start it, drag an APK into the window, and use the app.
 
 | [Markor](https://f-droid.org/packages/net.gsantner.markor/) open on Android 11 | Android Studio's emulator | Tinydroid |
 |---|---|---|
@@ -18,9 +18,9 @@ Tinydroid runs Android apps without running a phone. There is no virtual machine
 | System on disk | 3.2 GB | 90 MB |
 | Virtualization | needed to be fast | not needed |
 
-An app that somebody is using takes more than one that waits: 25 MB on average over 84 open-source apps, Android included. A browser tab with one Wikipedia article takes 105 MB. [How this was measured](docs/usage.md#measurements)
+An app that somebody is using takes more than one that waits: 25 MB on average over 84 open-source apps, Android included. [How this was measured](docs/usage.md#measurements)
 
-It is experimental. Most apps work, some do not: see [what works](#what-works).
+It is experimental. Most of the open-source apps we tried work, some do not: see [what works](#what-works).
 
 ## Get it
 
@@ -58,7 +58,7 @@ The details are in [an architecture document](docs/architecture.md).
 Tinydroid is made for trying and developing apps, so it cannot be used to run a farm of phones. This is part of the source code, not a setting:
 
 - A computer runs one Tinydroid. Starting it again shows the window that is already open.
-- Programs can tap, type and read the screen only in apps that you are developing (debuggable ones).
+- `adb` and scripts can tap, type and read the views only in apps that you are developing (debuggable ones).
 - It has no replacement for Google's services, no root, and says honestly that it is Tinydroid. Apps that insist on a certified phone will not run.
 
 ## What works
@@ -73,7 +73,7 @@ An app that does not work is the most useful report there is: its name, where to
 
 ## Support
 
-Tinydroid is free and stays free. If you want to support its development, you can do that through [GitHub Sponsors](https://github.com/sponsors/zhinea).
+Tinydroid is free. If you want to support its development, you can do that through [GitHub Sponsors](https://github.com/sponsors/zhinea).
 
 A report about an app that fails, or a repair, helps just as much.
 

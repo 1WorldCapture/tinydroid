@@ -80,6 +80,8 @@ Android Studio, Gradle, Flutter and React Native find the device as soon as `adb
 | Ports | `forward` and `reverse`. As in the official emulator, an app reaches the computer as `10.0.2.2` |
 | Looking | `logcat`, `dumpsys`, `screencap`, `settings`, `wm`, `top`, and about a hundred Unix commands |
 
+`screencap` leaves windows black that forbid pictures, as on a phone.
+
 There is no debugger (JDWP) yet: "Run" in Android Studio works, "Debug" does not.
 
 The port is open to this computer only, and it does not ask for a key. The shell is that of a phone from the shop: it has no root and sees no data of apps that are not debuggable.
@@ -107,10 +109,14 @@ The port is open to this computer only, and it does not ask for a key. The shell
 | `--no-pack` | do not pack memory |
 | `--no-jit` | interpret native code instead of translating it |
 | `--safe-writes` | write caches to the disk as well, and wait for the disk when an app asks for it |
+| `--proxy URL` | reach the network through an HTTP proxy |
+| `--sim CC` | a SIM card from this country, such as `id`, to try an app with it; otherwise there is none |
+| `--data FOLDER`, `--sys FOLDER` | another place for apps and data, or for the system image |
+| `--script "..."` | without a window: wait, take pictures, measure, and use an app under development; `--help` lists the commands |
 | `--log 2..7` | the least important message in the log: 2 is everything, 7 almost nothing |
 | `--check [FILE]` | only on Windows: try all parts, see [below](#when-something-goes-wrong) |
 
-A development build has more, for tests. `tinydroid --help` lists what yours knows.
+`tinydroid --help` lists them all. A development build has a few more, for tests.
 
 ## Frame rate
 
@@ -172,7 +178,7 @@ A computer runs one Tinydroid at a time, whichever user starts it, from whicheve
 - In a browser a second tab waits until the first one is closed.
 - In a container Tinydroid starts only if it can tell that it is the only one on the computer. With Docker, `-v /dev/full:/dev/full` makes that possible: a file that all containers share says whether another one runs.
 
-This is part of the source code. There is no option, variable or file for it, because Tinydroid is meant for trying and developing apps, not for running many phones at once. Every virtual machine counts as a computer of its own, and each of them costs the memory of a whole system.
+This is part of the source code. There is no option, variable or file for it, because Tinydroid is meant for trying and developing apps, not for running many phones at once.
 
 To run the tests of an app on many devices at the same time, use the official emulator or a test lab.
 
@@ -182,7 +188,7 @@ These limits are part of the source code as well. [CONTRIBUTING.md](../CONTRIBUT
 
 **No Google services.** Google Play Services and the Play Store belong to Google and are not included. Nothing pretends to be them either: an app that asks hears that the package is not there, as on every phone without Google. Many apps get along with that. Those that need Google to sign in, to receive push messages, for maps or for purchases do not, or only partly. A link to the Play Store shows a page that says so and offers F-Droid or your browser.
 
-**No automation of released apps.** A person at the window can do anything. A program can tap, type, and read the views of an app only while the app is debuggable, which is what Android Studio builds while you work on it, and what released apps are not. This holds for `adb` and for scripts. Automating the apps of others is what bots do, and Tinydroid shall not be a tool for that. If you test your own app, use its debug build.
+**No automation of released apps.** A person at the window can do anything. A program can tap, type, and read the views of an app only while the app is debuggable, which is what Android Studio builds while you work on it, and what released apps are not. Our own home screen and settings are open to it as well. This holds for `adb`, for scripts, and for other apps. Pictures of the screen are not covered: `screencap` takes one of any app, as the button of your keyboard does. And what comes in through the window, or through the page of `--serve`, counts as a person; a program that moves the mouse cannot be told from one. Automating the apps of others is what bots do, and Tinydroid shall not be a tool for that. If you test your own app, use its debug build.
 
 **No root.** The shell has the rights that the shell of a phone has. `run-as` opens the data of debuggable apps.
 
@@ -202,7 +208,7 @@ The numbers are megabytes of RAM for the whole process: Android, the runtime and
 
 | | |
 |---|---|
-| Home screen | 6 to 8 MB |
+| Home screen | 5 to 6 MB |
 | 84 open-source apps from F-Droid in use, without a network, third start | 25 MB on average |
 | The same apps, the highest moment of each | 42 MB on average; 16 of them go above 50 MB for a moment, mostly games and Flutter apps |
 

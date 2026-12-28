@@ -186,7 +186,7 @@ const HELP: &str = "  --serve PORT     show the screen at http://localhost:PORT
   --net            let apps use the network of this computer
   --proxy URL      reach it through an HTTP proxy
   --share DIR      a folder of this computer that apps see as /sdcard/Komputer
-  --sim CC         country of the SIM card, e.g. id or my; none for no card (default id)
+  --sim CC         a SIM card from this country, e.g. id or my, to try apps with (default: no card)
   --adb [PORT]     let adb of this computer connect to port 5555 or another one; --no-adb: do not
   --budget MB      give file pages back and pack unused memory above this (default 50)
   --no-pack        never pack memory
@@ -261,7 +261,8 @@ fn main() {
             "--sys" => o.sys = v,
             "--data" => o.data = v,
             "--share" => o.share = v,
-            "--dex" => o.dex = v,
+            // these are for tests, and a package does not know them
+            "--dex" if cfg!(feature = "trace") => o.dex = v,
             "--log" => o.quiet = v.parse().unwrap(),
             "--locale" => o.cfg.locale = v,
             "--sim" => o.cfg.sim = if v == "none" { String::new() } else { v.to_lowercase() },
@@ -272,15 +273,16 @@ fn main() {
             "--link" => { o.link = Some(a[i - 1..].join(" ")); break; }
             "--age" => o.age = v.parse().unwrap(),
             "--net" => { o.cfg.net = true; i -= 1; }
-            "--prop" => { let (k, x) = v.split_once('=').unwrap_or((&v, "")); o.cfg.props.push((k.into(), x.into())); }
+            // (what an app under development or a test asks for; what the device says about itself is not to be chosen)
+            "--prop" => { let (k, x) = v.split_once('=').unwrap_or((&v, "")); if !k.starts_with("debug.") && !k.starts_with("log.") { eprintln!("--prop sets debug.* and log.*, and nothing else"); std::process::exit(2); } o.cfg.props.push((k.into(), x.into())); }
             "--serve" => o.serve = Some(v.parse().unwrap()),
             "--fds" => o.fds = Some(v),
             "--proxy" => o.proxy = Some(v),
             "--565" => { o.cfg.rgb565 = true; i -= 1; }
             "--gl" => if !tinydroid_core::gl::host::way(&v) { eprintln!("--gl gpu|cpu|auto"); std::process::exit(2); }
-            "--stats" => { o.stats = true; i -= 1; }
-            "--trace" => o.trace = traces(&v),
-            "--raw" => { raw = a[i - 1..].to_vec(); break; }
+            "--stats" if cfg!(feature = "trace") => { o.stats = true; i -= 1; }
+            "--trace" if cfg!(feature = "trace") => o.trace = traces(&v),
+            "--raw" if cfg!(feature = "trace") => { raw = a[i - 1..].to_vec(); break; }
             "--help" | "-h" => { println!("tinydroid [options] [app.apk]\n{FIRST}{HELP}"); return; }
             s if s.starts_with("--") => { eprintln!("unknown option {s}\n{FIRST}{HELP}"); std::process::exit(2); }
             s => { o.apk = s.into(); i -= 1; }

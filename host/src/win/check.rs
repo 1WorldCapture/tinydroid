@@ -269,7 +269,7 @@ fn suite(r: &mut Report, a: &All, port: u16, name: &str, more: &[&str]) -> Optio
     let sig = read(&format!("{}\\system\\etc\\check\\suite.sig", a.sys));
     let (p, s) = (format!("debug.port={port}"), format!("debug.sig={}", sig.trim()));
     let t = Instant::now();
-    let mut args = vec!["--sys", &a.sys, "--data", &data, "--net", "--log", "4", "--prop", &p, "--prop", &s];
+    let mut args = vec!["--sys", &a.sys, "--data", &data, "--net", "--sim", "id", "--log", "4", "--prop", &p, "--prop", &s];
     args.extend(more);
     // (it ends as soon as the last test does; a slow computer needs three minutes for it, and an app that hangs is the only one that takes all of this)
     args.extend([apk.as_str(), "--script", "suite 400000; cold; jit; mem"]);

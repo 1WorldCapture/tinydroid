@@ -17,7 +17,7 @@ A hole that lets an app out of its place, or lets somebody else in, is not for a
 ## What matters
 
 1. Apps work as on a phone with Android 11. When you repair an app, look for the cause in the runtime and make it behave as Android does. A special case for one app is hardly ever right.
-2. Memory. An ordinary app takes 50 MB at most, everything included, and the home screen 6 to 8 MB. What is not used costs nothing: a table, a thread or a library comes when somebody needs it, and goes again. Games may take more.
+2. Memory. An ordinary app takes 50 MB at most, everything included, and the home screen 5 to 6 MB. What is not used costs nothing: a table, a thread or a library comes when somebody needs it, and goes again. Games may take more.
 3. Even frames, and few writes to the disk.
 
 If two of these are in each other's way, the first one wins.
@@ -66,9 +66,9 @@ Tinydroid is for trying and developing apps. These limits are part of what it is
 
 1. Google's packages, a client for the Play Store, or anything that pretends to be Google Play Services, the Play Store or a Google account.
 2. A second device on the same computer, whether by an option, a variable, a file, a build profile or a cargo feature.
-3. A way for a program to tap, type or read the screen in an app that is not debuggable.
+3. A way for `adb`, a script or another app to tap, type or read the views in an app that is not debuggable.
 4. Root, or a shell that sees more than the shell of a phone.
-5. Switches for tests in what people download. They belong behind the cargo feature `trace`.
+5. Switches that only tests need, in what people download. They belong behind the cargo feature `trace`.
 6. Anything that makes the device claim to be another one, that says an app came from a store when it did not, or that a check has passed when nobody has made it. The same goes for getting around licences, purchases, integrity checks and the protections of apps.
 
 And two things about content: no APKs, code or analyses of commercial apps, not even in an issue; and no names of commercial apps in code, tests and documents. Open-source apps, for example from F-Droid, are fine.

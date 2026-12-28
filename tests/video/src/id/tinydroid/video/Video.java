@@ -7,7 +7,7 @@ import android.util.Log;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
-/** Feeds with videos, as the apps have them that cannot be tried without an account. What is seen best plays with its sound, the one after it is made ready,
+/** Feeds with videos, as apps for short videos have them. What is seen best plays with its sound, the one after it is made ready,
  *  all others are closed. The clips are made by tests/video.sh. Extras: "adegan" 0: a list of cards, 1: pages as high as the screen; "cara" exo, surface
  *  (the same into a SurfaceView), simple (MediaPlayer); "klip": only those whose names begin with one of its letters; "beban": a photo between two cards, and so many
  *  MB of Java objects as big apps have them, half of them never needed again (Beban) */

@@ -63,8 +63,8 @@ pub struct Held {
     late: Late,
     at: u64, again: u64, told: u32,
 }
-/// What the main thread did for pictures that took it longer than there was time. Only somebody's own feed has the pages that are slow, and nobody else gets to
-/// see it: so the log says in which methods the time went.
+/// What the main thread did for pictures that took it longer than there was time. Which pages of an app are slow often depends on what is in them, so the log says in which methods the
+/// time went.
 #[derive(Default)]
 struct Late {
     /// Since the last picture: ns in which the main thread worked, could have worked but somebody else had the turn, waited for somebody; of all of that the collector

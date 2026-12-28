@@ -35,6 +35,8 @@ public class Uji extends Activity {
     /** Wait until the page says something that begins like this. */
     String until(String k) throws Exception { long e = System.nanoTime() + 12_000_000_000L; ArrayList<String> l = new ArrayList<>(); while (true) { String s = said.poll(Math.max(1, e - System.nanoTime()), TimeUnit.NANOSECONDS); if (s == null) throw new AssertionError(k + " never came, but " + l); if (s.startsWith(k)) return s; l.add(s); } }
     String js(String j) throws Exception { return on(w, j); }
+    /** What the page answers before long: keys take a way of their own through the engine, and a script may overtake them. */
+    void soon(String j, String r) throws Exception { String s = js(j); for (int i = 0; i < 100 && !s.equals(r); i++) { Thread.sleep(50); s = js(j); } eq(s, r); }
     String on(WebView w, String j) throws Exception { ArrayBlockingQueue<String> q = new ArrayBlockingQueue<>(1); ui(() -> w.evaluateJavascript(j, r -> q.add(r == null ? "NULL" : r))); String r = q.poll(12, TimeUnit.SECONDS); if (r == null) throw new AssertionError("no answer to " + j); return r; }
     <V> V get(Callable<V> c) throws Exception { FutureTask<V> f = new FutureTask<>(c); ui(f); return f.get(12, TimeUnit.SECONDS); }
     void say(String s) { said.add(s); if (!prop("debug.say").isEmpty()) Log.i("Uji", "  " + s); }
@@ -119,7 +121,7 @@ public class Uji extends Activity {
         test("server", () -> { ui(() -> w.loadUrl(base + "/")); eq(until("finished"), "finished " + base + "/ sesi=abc123"); is(js("document.cookie").equals("\"\""), "HttpOnly"); });
         test("form", () -> {
             // as a person does it: tap the field, type, tap the button
-            tap("nama"); type("budi"); tap("sandi"); Thread.sleep(400); type("rahasia"); eq(js("nama.value+'|'+sandi.value"), "\"budi|rahasia\""); tap("kirim"); until("started"); until("finished"); eq(js("document.getElementById('h').textContent"), "\"Halo budi, sandi 7 huruf\"");
+            tap("nama"); type("budi"); tap("sandi"); Thread.sleep(400); type("rahasia"); soon("nama.value+'|'+sandi.value", "\"budi|rahasia\""); tap("kirim"); until("started"); until("finished"); eq(js("document.getElementById('h').textContent"), "\"Halo budi, sandi 7 huruf\"");
             is(CookieManager.getInstance().getCookie(base).contains("masuk=ya"), "cookie"); eq(js("document.getElementById('c').textContent"), "\"sesi=abc123\"");
         });
         test("back", () -> { eq(get(() -> w.canGoBack()), true); ui(() -> w.goBack()); eq(until("finished").startsWith("finished " + base + "/ "), true); eq(js("document.title"), "\"Masuk\""); eq(get(() -> w.canGoForward()), true); eq(get(() -> w.copyBackForwardList().getSize()) >= 3, true); });
