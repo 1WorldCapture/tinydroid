@@ -50,6 +50,8 @@ pub struct Proc {
     pub libs: Vec<(String, u64)>, // opened libraries and their handles
     pub near: Vec<u64>, // those that came with them
     pub fns: HashMap<String, u64>, // guest addresses looked up by name
+    /// variables of the process, if somebody has changed them before there was native code
+    vars: Option<Vec<String>>,
     pub weak: Vec<u32>,
     pub natives: HashMap<u32, u64>,
     pub mids: HashMap<u32, u64>,
@@ -180,7 +182,27 @@ fn apart(vm: &mut Vm, fd: i32, at: u64, off: u64, len: u64) {
         for k in 0..g(p + 32) / 16 { let d = at + g(p + 8) - off + k * 16; match r64(d) { 0 => break, 30 => w64(d + 8, r64(d + 8) | 2), _ => {} } }
     }
 }
-const ENV: [&str; 8] = ["PATH=/system/bin", "ANDROID_ROOT=/system", "ANDROID_DATA=/data", "ANDROID_STORAGE=/storage", "EXTERNAL_STORAGE=/sdcard", "ANDROID_ART_ROOT=/apex/com.android.art", "ANDROID_I18N_ROOT=/apex/com.android.i18n", "ANDROID_TZDATA_ROOT=/apex/com.android.tzdata"];
+/// What an app finds among its variables
+const ENV: [&str; 9] = ["PATH=/system/bin:/system/xbin", "BOOTCLASSPATH=/system/framework/framework.jar", "ANDROID_ROOT=/system", "ANDROID_DATA=/data", "ANDROID_STORAGE=/storage", "EXTERNAL_STORAGE=/sdcard", "ANDROID_ART_ROOT=/apex/com.android.art", "ANDROID_I18N_ROOT=/apex/com.android.i18n", "ANDROID_TZDATA_ROOT=/apex/com.android.tzdata"];
+/// The variables of the process, as "name=value". Native code has them in its own memory and may change them there, so once there is some they are read from there
+pub fn environ(vm: &mut Vm) -> Vec<String> {
+    let p = vm.proc();
+    match p.fns.get("environ") { Some(at) => super::child::texts(r64(*at)), None => p.vars.clone().unwrap_or_else(|| ENV.map(String::from).to_vec()) }
+}
+/// setenv, and without a value unsetenv
+pub fn set_environ(vm: &mut Vm, name: &str, value: Option<&str>) {
+    let mine = |s: &str| s.strip_prefix(name).is_some_and(|r| r.starts_with('='));
+    let new = value.map(|v| format!("{name}={v}"));
+    let p = vm.proc();
+    let Some(&at) = p.fns.get("environ") else { let mut l = environ(vm); l.retain(|s| !mine(s)); l.extend(new); p.vars = Some(l); return };
+    // a new list, as somebody may be reading the old one. What was there before stays, as with the function of the C library
+    let put = |b: &[u8]| { let a = hle::g_alloc(b.len() as u64, 16); sl(a, b.len() as u64).copy_from_slice(b); a };
+    let (mut l, mut e) = (vec![], r64(at));
+    while e != 0 && r64(e) != 0 { if !mine(&unsafe { cstr(r64(e)) }) { l.push(r64(e)); } e += 8; }
+    l.extend(new.map(|s| put(&[s.as_bytes(), &[0]].concat())));
+    l.push(0);
+    w64(at, put(&l.iter().flat_map(|x: &u64| x.to_le_bytes()).collect::<Vec<u8>>()));
+}
 /// Map a program and the linker, with arguments, environment and auxiliary vector on a fresh stack: the registers with which it starts, and where the program
 /// itself begins, 0 if it does so at once. `at`: where the linker goes instead when it is done
 fn image(vm: &mut Vm, path: &str, args: &[String], envs: &[String], at: Option<u64>) -> Result<(Cpu, u64), String> {
@@ -258,7 +280,7 @@ pub fn start(vm: &mut Vm) -> Result<(), String> {
     let own = format!("/data/app/{}-1/", vm.ext.fw.pkg);
     for d in vm.ext.fw.inside.iter().filter(|d| d.starts_with(&own)) { ld += ":"; ld += d; }
     ld += ":/apex/com.android.conscrypt/lib64";
-    let envs: Vec<String> = std::iter::once(ld.as_str()).chain(ENV).map(|s| s.to_string()).collect();
+    let envs: Vec<String> = std::iter::once(ld).chain(environ(vm)).collect();
     let (cpu, _) = image(vm, "/system/bin/tinydroid", &["/system/bin/tinydroid".into()], &envs, None)?;
     vm.ext.files.synth.insert("/proc/self/exe".into(), std::rc::Rc::new(vec![]));
     let tid = vm.main_tid;
@@ -276,6 +298,8 @@ pub fn start(vm: &mut Vm) -> Result<(), String> {
     if let Some(c) = vm.proc().ctx.get_mut(&tid) { c.tied = false; }
     if r.is_ok() {
         hle::patch_libc(vm);
+        // the linker has read it. Programs that native code starts would find these libraries before their own
+        set_environ(vm, "LD_LIBRARY_PATH", None);
         super::jni::setup(vm);
         let k = vm.new_thread("maker");
         vm.thread(k).held = true;
@@ -670,6 +694,8 @@ pub fn bind(vm: &mut Vm, fd: i32, ip: &[u8], port: u16) -> Result<(), i32> {
 pub fn listen(vm: &mut Vm, fd: i32) -> Result<(), i32> { if let Some(h) = vm.ext.files.tcp_listen(fd)? { vm.host.net_close(h); } Ok(()) }
 /// Connect it to somebody within the device, if that is who listens there.
 pub fn inside(vm: &mut Vm, fd: i32, ip: &[u8], port: u16) -> bool {
+    // (datagrams have ports of their own, with the same numbers)
+    if vm.ext.files.get(fd).is_ok_and(|f| match f.borrow().kind { FKind::Net(h) => vm.host.net_udp(h), _ => false }) { return false; }
     match vm.ext.files.tcp_connect(fd, ip, port) { Some(h) => { vm.host.net_close(h); crate::natives::io::wake_io(vm); true } None => false }
 }
 /// The address of a socket, or that of the other side
@@ -847,6 +873,25 @@ pub fn stat_path(vm: &mut Vm, path: &str, follow: bool) -> Result<Stat, i32> {
         return proc_file(vm, &p).map(|_| Stat { mode: S_REG | 0o444, size: 0, mtime: 0, ino, nlink: 1 }).ok_or(2);
     }
     vm.ext.files.stat(path, follow)
+}
+/// `access`: may an app read (4) or write (2) there? It owns its files. Everything can be run (1): nobody here looks at that right.
+pub fn may(vm: &mut Vm, p: &str, how: i32) -> Result<(), i32> {
+    let s = stat_path(vm, p, true)?;
+    if how & 2 != 0 && (p.starts_with("/system") || p.starts_with("/apex")) { return Err(30); }
+    if how & 4 != 0 && s.mode & 0o400 == 0 || how & 2 != 0 && s.mode & 0o200 == 0 { Err(EACCES) } else { Ok(()) }
+}
+pub fn chmod(vm: &mut Vm, p: &str, mode: u32) -> Result<(), i32> {
+    stat_path(vm, p, true)?;
+    let q = vm.ext.files.behind(p);
+    // (what is made on demand or lies in an archive is no file of the storage)
+    match vm.ext.files.fs.set_mode(q.as_deref().unwrap_or(p), mode) { Err(ENOENT) => Ok(()), r => r }
+}
+/// The same for a file that is open, unless its name is gone or belongs to another one by now.
+pub fn fchmod(vm: &mut Vm, fd: i32, mode: u32) -> Result<(), i32> {
+    let f = vm.ext.files.get(fd)?;
+    let p = match &*f.borrow() { f if matches!(f.kind, FKind::File(_) | FKind::Dir) => f.path.clone(), _ => return Ok(()) };
+    let ino = vm.ext.files.fstat(fd)?.ino;
+    if stat_path(vm, &p, true).is_ok_and(|s| s.ino == ino) { chmod(vm, &p, mode) } else { Ok(()) }
 }
 const MOUNTS: [(&str, &str, &str, &str); 6] = [("/dev/block/dm-0", "/", "ext4", "ro,seclabel,relatime"), ("tmpfs", "/dev", "tmpfs", "rw,seclabel,nosuid,relatime,mode=755"), ("proc", "/proc", "proc", "rw,relatime,gid=3009,hidepid=2"),
     ("sysfs", "/sys", "sysfs", "rw,seclabel,relatime"), ("/dev/block/dm-1", "/data", "f2fs", "rw,seclabel,nosuid,nodev,noatime"), ("/dev/fuse", "/storage/emulated", "fuse", "rw,nosuid,nodev,noexec,noatime,user_id=0,group_id=0,allow_other")];
@@ -1064,10 +1109,14 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         // (AT_EMPTY_PATH: what is open itself, which may have no name any more)
         79 if a[3] & 0x1000 != 0 && a[1] != 0 && unsafe { *(a[1] as usize as *const u8) } == 0 && fd >= 0 => return syscall(vm, c, 80, [a[0], a[2], 0, 0, 0, 0]),
         79 => { let p = path_at(vm, fd, a[1]); match stat_path(vm, &p, a[3] & 0x100 == 0) { Ok(s) => { stat_out(a[2], &s, uid); 0 } Err(x) => -(x as i64) } }
-        48 => { let p = path_at(vm, fd, a[1]); e(stat_path(vm, &p, true).map(|_| 0)) }
+        48 => { let p = path_at(vm, fd, a[1]); e(may(vm, &p, a[2] as i32).map(|_| 0)) }
         // only files and pipes: devices are for root
         33 => { let p = path_at(vm, fd, a[1]); match a[2] as u32 & 0o170000 { 0o010000 => e(soon!(vm.ext.files.mkfifo(&p, a[2] as u32 & 0o777)).map(|_| 0)), 0 | S_REG => match soon!(open_path(vm, &p, 0o301, a[2] as u32 & 0o777)) { Ok(f) => { let _ = close(vm, f); 0 } Err(x) => -(x as i64) }, _ => -1 } }
         34 => { let p = path_at(vm, fd, a[1]); e(soon!(vm.ext.files.fs.mkdir(&p)).map(|_| 0)) }
+        52 => e(fchmod(vm, fd, a[1] as u32).map(|_| 0)),
+        53 => { let p = path_at(vm, fd, a[1]); e(chmod(vm, &p, a[2] as u32).map(|_| 0)) }
+        // (umask: see `most` in host/src/unix/fs.rs)
+        166 => 0o77,
         36 => { let (to, p) = (unsafe { cstr(a[0]) }, path_at(vm, a[1] as i32, a[2])); e(vm.ext.files.fs.symlink(&to, &p).map(|_| 0)) }
         35 => { let p = path_at(vm, fd, a[1]); e(soon!(vm.ext.files.fs.remove(&p, Some(a[2] & 0x200 != 0))).map(|_| 0)) }
         // (RENAME_NOREPLACE; what else there is, no file system has to know)
@@ -1177,7 +1226,7 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         233 => { if a[2] == 4 { super::jit::invalidate(a[0], a[1]); } vm.ext.files.fs.madvise(a[0], a[1] as usize, a[2] as i32); 0 }
         227 => { vm.ext.files.fs.msync(a[0], a[1] as usize); 0 }
         82 | 83 => match crate::fw::proxy::sync(vm, fd, c.pend == Pend::None) { Ok(Some(_)) => 0, Ok(None) => return block_fd(vm, c, u64::MAX, &[fd]), Err(x) => -(x as i64) },
-        228 | 229 | 230 | 231 | 223 | 81 | 52 | 53 | 54 | 55 | 99 | 118 | 119 | 122 | 154 | 164 | 166 | 283 | 91 | 144 | 146 | 147 | 149 | 159 => 0,
+        228 | 229 | 230 | 231 | 223 | 81 | 54 | 55 | 99 | 118 | 119 | 122 | 154 | 164 | 283 | 91 | 144 | 146 | 147 | 149 | 159 => 0,
         88 => {
             // (no name: the file is open)
             let p = if a[1] == 0 { match vm.ext.files.get(fd) { Ok(f) => f.borrow().path.clone(), Err(x) => ok!(-x) } } else { path_at(vm, fd, a[1]) };

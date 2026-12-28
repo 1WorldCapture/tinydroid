@@ -101,6 +101,7 @@ impl Host for H {
     fn written(&self) -> (u64, u64) { (os::written(), disk::ram()) }
     fn launch(&mut self, p: &tinydroid_core::vm::Program) -> Result<Box<dyn tinydroid_core::vm::Prog>, i32> { prog::start(p) }
     fn resolve(&mut self, h: &str) -> Result<Vec<Vec<u8>>, i32> { self.net.resolve(h) }
+    fn servers(&mut self) -> String { self.net.servers() }
     fn net_socket(&mut self, _f: i32, ty: i32) -> Result<i32, i32> { self.net.socket(ty) }
     fn net_connect(&mut self, h: i32, ip: &[u8], port: u16) -> Result<(), i32> { self.net.connect(h, ip, port) }
     fn net_send(&mut self, h: i32, b: &[u8], to: Option<(&[u8], u16)>) -> Result<usize, i32> { self.net.send(h, b, to) }
@@ -398,7 +399,6 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
         if o.age == 0. { let _ = std::fs::write(&set, l.iter().map(|l| format!("{l}\0")).collect::<String>()); }
         for (k, v) in l.iter().filter_map(|l| l.split_once('=')) { o.cfg.props.push((k.into(), v.into())); }
     }
-    if o.cfg.net && o.proxy.is_none() { o.cfg.props.push(("tinydroid.dns".into(), os::sock::resolvers())); }
     web::home(&o.data, o.cfg.locale.split(',').next().unwrap_or(""), if o.cfg.net { o.proxy.as_deref() } else { Some("") });
     let t0 = std::time::Instant::now() - std::time::Duration::from_secs_f64(o.age);
     let sound = std::rc::Rc::new(std::cell::RefCell::new(Sound::default()));

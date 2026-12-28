@@ -98,15 +98,6 @@ pub fn functions(r: &mut dyn Table) {
     // ---- the device ----
     r.f("AThermal_acquireManager", |_, _| Ok(NONE));
     for n in ["AThermal_releaseManager", "AThermal_getCurrentThermalStatus", "AThermal_registerThermalStatusListener", "AThermal_unregisterThermalStatusListener", "ANativeWindow_setFrameRate", "ANativeWindow_tryAllocateBuffers", "android_setprocnetwork", "android_setsocknetwork"] { r.f(n, |_, _| Ok(0)); }
-    // there is one network: (network, name, service, hints, answer)
-    r.f("android_getaddrinfofornetwork", |vm, c| {
-        let to = sym(vm, "getaddrinfo")?;
-        let first = x!(c, 1);
-        for i in 1..4 { x!(c, i) = x!(c, i + 1); }
-        c.tail = x!(c, 30);
-        x!(c, 30) = to;
-        Ok(first)
-    });
     r.f("AMediaExtractor_setDataSourceCustom", |_, _| Ok(UNSUPPORTED));
 
     // ---- cameras ----

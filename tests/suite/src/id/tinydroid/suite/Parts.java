@@ -98,7 +98,7 @@ class Parts {
         if (Parts.class.getClassLoader().getResource("lib/arm64-v8a/libchild.so") != null) {
             System.loadLibrary("child"); System.loadLibrary("parts");
             s.test("fonts, configurations, cameras and the log for native code", () -> { for (int k = 0; k < 2; k++) eq(platform(), 0); });
-            s.test("programs that native code starts", () -> { for (int k = 0; k < 2; k++) { eq(children(), 17); eq(childrenElsewhere(), 17); } eq(program(), 4); });
+            s.test("programs that native code starts", () -> { for (int k = 0; k < 2; k++) { eq(children(), 20); eq(childrenElsewhere(), 20); } eq(program(), 4); });
             s.test("films that native code writes", () -> { File f = new File(s.getCacheDir(), "f.m4a"); try (ParcelFileDescriptor p = ParcelFileDescriptor.open(f, 0x3c000000)) { eq(muxer(p.getFd()), 7); } MediaExtractor e = new MediaExtractor(); e.setDataSource(f.getPath()); String[] l = film(e).split("\n"); eq(l[0].startsWith("audio/mp4a-latm 44100 2 "), true); eq(l[1].split(" ")[0] + " " + l[2].split(" ")[0] + " " + l.length, "0 23 3"); e.release(); f.delete(); });
             s.test("times and locks of files", () -> { File f = new File(s.getCacheDir(), "kunci"); Suite.write(f, "x"); try (FileInputStream a = new FileInputStream(f); FileInputStream b = new FileInputStream(f); ParcelFileDescriptor p = ParcelFileDescriptor.dup(a.getFD()); ParcelFileDescriptor q = ParcelFileDescriptor.dup(b.getFD())) { eq(files(p.getFd(), q.getFd()), 9); } eq(f.lastModified(), 1500000000250L); f.delete(); });
             s.test("a terminal", () -> { for (int k = 0; k < 2; k++) eq(terminal(), 17); });

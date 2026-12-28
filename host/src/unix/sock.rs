@@ -79,10 +79,10 @@ pub fn alone(s: Sock) { unsafe { libc::fcntl(s, libc::F_SETFD, libc::FD_CLOEXEC)
 pub fn lookup(h: &str, done: impl FnOnce(Vec<Vec<u8>>) + Send + 'static) { let (h, a) = (h.to_string(), crate::cold::blind()); std::thread::spawn(move || { let r = resolve(&h); drop(a); done(r); ring(); }); }
 /// Hand out answers that have come in; here the other thread does that.
 pub fn answers() {}
-/// The servers that this computer asks for names, with commas between them
-pub fn resolvers() -> String {
+/// The servers that this computer asks for names
+pub fn resolvers() -> Vec<[u8; 4]> {
     let s = std::fs::read_to_string("/etc/resolv.conf").unwrap_or_default();
-    s.lines().filter_map(|l| l.trim().strip_prefix("nameserver")).map(|a| a.trim()).filter(|a| a.parse::<std::net::Ipv4Addr>().is_ok()).take(3).collect::<Vec<_>>().join(",")
+    s.lines().filter_map(|l| l.trim().strip_prefix("nameserver")).filter_map(|a| a.trim().parse::<std::net::Ipv4Addr>().ok()).map(|a| a.octets()).take(3).collect()
 }
 pub fn resolve(h: &str) -> Vec<Vec<u8>> { use std::net::ToSocketAddrs; (h, 0).to_socket_addrs().map_or(vec![], |i| i.filter_map(|a| if let std::net::IpAddr::V4(i) = a.ip() { Some(i.octets().to_vec()) } else { None }).collect()) }
 /// The bell of the other hands (tinydroid_core::hands), if there are any: it has nothing to do with sockets

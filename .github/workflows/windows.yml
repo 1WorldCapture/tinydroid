@@ -22,5 +22,6 @@ jobs:
           gh release download $env:TAG -p "tinydroid-$env:TAG.zip"; tar -xf "tinydroid-$env:TAG.zip"
           $p = Start-Process -PassThru -FilePath "tinydroid-windows\tinydroid-$env:TAG.exe" -ArgumentList '--check'; $null = $p.Handle
           if (!$p.WaitForExit(600000)) { $p.Kill(); $p.WaitForExit(); 'It has not come to its end.' }
-          Get-Content tinydroid-windows\storage\check.txt -Encoding UTF8
+          # (0.11.0 still calls its report pemeriksaan.txt)
+          Get-Content tinydroid-windows\storage\check.txt, tinydroid-windows\storage\pemeriksaan.txt -Encoding UTF8 -ErrorAction SilentlyContinue
           exit $p.ExitCode

@@ -1,7 +1,7 @@
 //! java.nio.file and the selectable channels.
 use super::io::*;
 use super::lang::err;
-use crate::a64::proc::{open_path, stat_path};
+use crate::a64::proc::{chmod, fchmod, may, open_path, stat_path};
 use crate::heap::*;
 use crate::vfs::*;
 use crate::vm::*;
@@ -82,7 +82,9 @@ pub fn register(n: &mut Nats) {
     n.n("stat0", |vm, a| stat(vm, a, true));
     n.n("lstat0", |vm, a| stat(vm, a, false));
     n.n("fstat", |vm, a| { let r = vm.ext.files.fstat(a.i(0)); let s = ux!(vm, r); attrs(vm, a.r(1), s); Ok(0) });
-    n.n("access0", |vm, a| { let p = cstr(a.j(0)); let r = stat_path(vm, &p, true); ux!(vm, r); if a.i(2) & 2 != 0 && (p.starts_with("/system") || p.starts_with("/apex")) { return fail(vm, 30); } Ok(0) });
+    n.n("access0", |vm, a| { let r = may(vm, &cstr(a.j(0)), a.i(2)); ux!(vm, r); Ok(0) });
+    n.n("chmod0", |vm, a| { let r = chmod(vm, &cstr(a.j(0)), a.u(2)); ux!(vm, r); Ok(0) });
+    n.n("fchmod", |vm, a| { let r = fchmod(vm, a.i(0), a.u(1)); ux!(vm, r); Ok(0) });
     n.n("mkdir0", |vm, a| { let t = vm.t().id; vm.ext.files.fs.patience(t); let r = vm.ext.files.fs.mkdir(&cstr(a.j(0))); ux!(vm, r); Ok(0) });
     n.n("rmdir0", |vm, a| { let t = vm.t().id; vm.ext.files.fs.patience(t); let r = vm.ext.files.fs.remove(&cstr(a.j(0)), Some(true)); ux!(vm, r); Ok(0) });
     n.n("unlink0", |vm, a| { let t = vm.t().id; vm.ext.files.fs.patience(t); let r = vm.ext.files.fs.remove(&cstr(a.j(0)), Some(false)); ux!(vm, r); Ok(0) });
@@ -92,7 +94,7 @@ pub fn register(n: &mut Nats) {
     n.n("utimes0", |vm, a| { let r = vm.ext.files.fs.set_mtime(&cstr(a.j(0)), a.j(4) / 1000); ux!(vm, r); Ok(0) });
     n.n("symlink0", |vm, a| { let r = vm.ext.files.fs.symlink(&cstr(a.j(0)), &cstr(a.j(2))); ux!(vm, r); Ok(0) });
     for k in ["link0", "mknod0"] { n.n(k, |vm, _| fail(vm, 1)); }
-    for k in ["chmod0", "chown0", "lchown0", "fchmod", "fchown", "futimes", "fclose"] { n.n(k, |_, _| Ok(0)); }
+    for k in ["chown0", "lchown0", "fchown", "futimes", "fclose"] { n.n(k, |_, _| Ok(0)); }
     n.n("opendir0", |vm, a| { let r = vm.ext.files.list(&cstr(a.j(0))); let mut v = ux!(vm, r); v.reverse(); Ok(crate::handle(v)) });
     n.n("readdir", |vm, a| { let v = unsafe { &mut *(a.j(0) as usize as *mut Vec<String>) }; Ok(match v.pop() { Some(s) => vm.arr_bytes(s.as_bytes()) as u64, None => 0 }) });
     n.n("closedir", |_, a| { unsafe { drop(Box::from_raw(a.j(0) as usize as *mut Vec<String>)); } Ok(0) });

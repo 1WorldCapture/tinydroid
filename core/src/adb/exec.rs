@@ -186,9 +186,12 @@ fn start(vm: &mut Vm, a: A) -> NRes {
     let code: Rc<Cell<Option<i32>>> = Default::default();
     let (c, k) = (cx.clone(), code.clone());
     let who = if cx.0.shell.get() { "shell" } else { "u0_a85" };
+    // what the app has set for itself its programs have, too
+    let mut own: Vec<String> = [("USER", who), ("LOGNAME", who), ("PATH", "/system/bin:/system/xbin")].map(|(n, v)| format!("{n}={v}")).into();
+    if !cx.0.shell.get() { own.extend(crate::a64::proc::environ(vm)); }
     let job: Job = Box::pin(async move {
         let mut sh = Sh::new(c);
-        match env { Some(v) => sh.environment(v), None => for (n, v) in [("USER", who), ("LOGNAME", who), ("PATH", "/system/bin:/system/xbin")] { sh.set(n, v); } }
+        match env { Some(v) => sh.environment(v), None => sh.inherit(own) }
         sh.cwd = if dir.is_empty() { "/".into() } else { crate::vfs::norm(&dir) };
         let r = cmds::run(&mut sh, argv, fd).await;
         k.set(Some(sh.over.unwrap_or(r) & 255));

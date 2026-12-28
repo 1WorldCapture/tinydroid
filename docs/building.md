@@ -26,7 +26,7 @@ A stable Rust from the last months is fine; 1.97 and 1.99 are known to work. A c
 | `~/tinydroid-alat/android-11` | `android.jar` of platform 30 |
 | `~/tinydroid-alat/platform-tools` | `adb` |
 | `~/tinydroid-alat/fwstubs.jar` | the classes of the framework with the hidden ones, made out of the image by `tools/dev/dexstub.py`; our Java code is compiled against it |
-| `image/` | the system image, 70 MB |
+| `image/` | the system image, 100 MB |
 
 ## After a change
 
