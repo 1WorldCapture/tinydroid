@@ -167,13 +167,15 @@ public class Letters {
             android.content.IntentFilter f = new android.content.IntentFilter("android.intent.action.LOCALE_CHANGED"); f.addAction("android.intent.action.TIMEZONE_CHANGED"); f.addAction("android.intent.action.TIME_SET");
             s.getApplication().registerComponentCallbacks(k); s.registerReceiver(r, f); heard.clear();
             Locale was = Locale.getDefault(); TimeZone zone = TimeZone.getDefault();
+            // some computers say how they count the hours (Windows does), and then no language changes it
+            String hours = android.provider.Settings.System.getString(s.getContentResolver(), "time_12_24"); boolean said = hours != null && !hours.isEmpty(), day = "24".equals(hours);
             try {
                 set.accept("languages", "ar-EG,de-DE");
                 wait(told, "app ar-EG,de-DE 1"); wait(told, "LOCALE_CHANGED"); wait(heard, "android.intent.action.LOCALE_CHANGED");
                 eq(Locale.getDefault(), new Locale("ar", "EG")); eq(android.os.LocaleList.getDefault().size(), 2);
                 eq(s.getResources().getConfiguration().getLayoutDirection(), 1); for (int i = 0; i < 100 && s.getWindow().getDecorView().getLayoutDirection() != 1; i++) Thread.sleep(20); eq(s.getWindow().getDecorView().getLayoutDirection(), 1);
-                eq(android.text.format.DateFormat.is24HourFormat(s), false); eq(android.provider.Settings.System.getString(s.getContentResolver(), "system_locales"), "ar-EG,de-DE");
-                set.accept("languages", "de-AT"); wait(told, "app de-AT 0"); eq(android.text.format.DateFormat.is24HourFormat(s), true); eq(Calendar.getInstance().getFirstDayOfWeek(), Calendar.MONDAY);
+                eq(android.text.format.DateFormat.is24HourFormat(s), day); eq(android.provider.Settings.System.getString(s.getContentResolver(), "system_locales"), "ar-EG,de-DE");
+                set.accept("languages", "de-AT"); wait(told, "app de-AT 0"); eq(android.text.format.DateFormat.is24HourFormat(s), !said || day); eq(Calendar.getInstance().getFirstDayOfWeek(), Calendar.MONDAY);
                 set.accept("zone", "Asia/Kathmandu"); wait(told, "TIMEZONE_CHANGED"); wait(heard, "android.intent.action.TIMEZONE_CHANGED"); eq(TimeZone.getDefault().getID(), "Asia/Kathmandu"); eq(TimeZone.getDefault().getRawOffset(), 20700000);
                 // the clock of a database is on the same wall
                 try (android.database.sqlite.SQLiteDatabase d = android.database.sqlite.SQLiteDatabase.create(null); android.database.Cursor q = d.rawQuery("select datetime(1600000000, 'unixepoch', 'localtime')", null)) { q.moveToFirst(); eq(q.getString(0), "2020-09-13 18:11:40"); }

@@ -58,6 +58,8 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 
 ## The suite with other settings
 
+`plain` runs the suite with a program as in a package, which knows no options for tests.
+
 These variables make rare paths common. `semua.sh` uses some of them for `suite2` and `suite3`.
 
 | Variable | Effect |
