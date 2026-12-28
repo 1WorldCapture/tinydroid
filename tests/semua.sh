@@ -1,6 +1,7 @@
 #!/bin/bash
 # semua.sh [which ...]: the tests, one after the other, because a computer has one device: a line for each, and what went wrong. Without names all of them.
 #   one suite adb bagian tautan pergi             look at the clock, so they run first and nothing else runs with them
+#   plain                                         suite with a program as in a package, which has no options for tests
 #   suite2 suite3 mati rusak simpan simpan-rusak tambal (translated Java from files) services acak gc              suite2: with several hands, which come and go as often as they can; suite3: many collections, and a look at every reference, and classes in other places (near.rs); both: pages of the Java heap are packed with a dictionary from the start (pack/heap.rs); acak: random programs; gc: a few, with a collection after every object
 #   lang (the texts and their translations), jit, and making the programs of acak and gc   need no device, so they run beside those
 # It ends with 1 if one of them went wrong. P=<profile> (quick), FIRST=<first random program>, N=<how many>, O=<folder for the logs> (target/tes)
@@ -13,6 +14,7 @@ for a in suite web; do [ -f target/$a.apk ] && [ -z "$(find tests/$a tests/apk.s
 want lang && run lang python3 tests/lang.py
 want one && run one env O=$O/one bash tests/one.sh
 want suite && run suite bash tests/suite.sh
+want plain && run plain bash -c "cargo build -q --profile $P -p tinydroid --no-default-features --target-dir target/plain && WEB=0 P=plain/$P bash tests/suite.sh"
 want adb && run adb env -u P bash tests/adb.sh $B $SYS
 want bagian && run bagian bash tests/bagian.sh
 want tautan && run tautan bash tests/tautan.sh $B $SYS

@@ -278,15 +278,16 @@ fn suite(r: &mut Report, a: &All, port: u16, name: &str, more: &[&str]) -> Optio
     let code = wait(&mut c, 420, |c| { if let Some(k) = private(c.as_raw_handle() as H) { most = most.max(k); at = k; } false });
     let l = read(&log);
     let (mut good, mut bad, mut skipped) = (0, vec![], vec![]);
+    let chrome = super::browser::find().is_some();
     for x in l.lines().filter_map(|x| x.split_once("Suite: ").map(|x| x.1)) {
         if x.contains(": ok (") { good += 1; continue; }
         let Some((n, why)) = x.split_once(": FAILED ") else { continue };
-        // these two need something that only the workshop has
-        if n == "tls" || n == "signature" && sig.is_empty() { skipped.push(n); } else { bad.push(format!("{n}: {why}")); }
+        // these two need something that only the workshop has, and the others Chrome
+        if n == "tls" || n == "signature" && sig.is_empty() || !chrome && (n == "what draws web pages has a version" || n == "widgets of an app, and which WebView there is") { skipped.push(n); } else { bad.push(format!("{n}: {why}")); }
     }
     let done = l.contains("Suite: done");
     r.is(done && code == Some(0) && bad.is_empty(), &format!("{name}: {good} parts passed, {} failed, {} skipped ({:.0} seconds){}", bad.len(), skipped.len(), t.elapsed().as_secs_f32(), if !done { ", did not come to its end" } else if code != Some(0) { ", did not end well" } else { "" }));
-    for b in bad.iter().take(8) { r.note(b); }
+    for b in bad.iter().take(16) { r.note(b); }
     if !done || code != Some(0) { r.note(&format!("exit code {}", code.map_or("none, it was stopped".into(), |c| format!("{:x}", c)))); for x in l.lines().filter(|x| trouble(x)).take(3) { r.note(x); } }
     if let Some(x) = l.lines().find(|x| x.contains("pages open ")) { let v: Vec<u64> = x.split(|c: char| !c.is_ascii_digit()).filter_map(|x| x.parse().ok()).collect(); let i = if v.len() > 6 { v.len().min(2) } else { 0 }; if v.len() > i + 4 { r.note(&format!("memory that is hardly used: {} packed into {}, {} full of zeros", mb(v[i + 2]), mb(v[i + 3]), mb(v[i + 5]))); } }
     if most > 0 { r.note(&format!("private RAM: {} at most, {} at the end", mb(most), mb(at))); }

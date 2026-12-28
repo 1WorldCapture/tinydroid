@@ -307,7 +307,7 @@ fn main() {
     if o.window && o.sys.is_empty() && !home.join("image/system").exists() { let me = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or("tinydroid.exe".into()); os::window::say(&[&tr!("The folder \"image\" is missing. It belongs next to {0}.", me), &tr!("Extract the whole ZIP file to a folder first, then start {0} from there.", me)]); std::process::exit(1); }
     if o.sys.is_empty() { o.sys = at("image"); }
     one::claim(&mut o, !raw.is_empty() || a.iter().any(|x| x == "--script"));
-    let mended = if o.dex.is_empty() { own::mend(&o.sys) } else { None };
+    let mended = if o.dex.is_empty() && !o.program { own::mend(&o.sys) } else { None };
     if let Some((_, Err(e))) = &mended {
         // in English where it goes to a terminal or a log
         let t = |tr: fn(&'static str) -> &'static str| [tr("The folder \"image\" is from another version of Tinydroid and can't be adapted:").to_string(), e.clone(), tr("Extract the ZIP of this version into a new, empty folder, and move only the folder \"storage\" there.").to_string()];
@@ -370,7 +370,9 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     if chosen(&o.data, "safe=1") { disk::SAFE.store(true, std::sync::atomic::Ordering::Relaxed); }
     // (a program may start others)
     let _ = prog::WITH.set({
-        let mut v: Vec<String> = [("--sys", &o.sys), ("--data", &o.data), ("--dex", &o.dex), ("--share", &o.share), ("--locale", o.speaks.as_ref().unwrap_or(&String::new()))].into_iter().filter(|x| !x.1.is_empty()).flat_map(|x| [x.0.to_string(), x.1.clone()]).collect();
+        let mut v: Vec<String> = [("--sys", &o.sys), ("--data", &o.data), ("--share", &o.share), ("--locale", o.speaks.as_ref().unwrap_or(&String::new()))].into_iter().filter(|x| !x.1.is_empty()).flat_map(|x| [x.0.to_string(), x.1.clone()]).collect();
+        // (only a program for tests knows this option; one of a package ends when it reads it, and finds the file by itself)
+        if cfg!(feature = "trace") { v.extend(["--dex".into(), o.dex.clone()]); }
         if let Some(p) = &o.proxy { v.extend(["--proxy".into(), p.clone()]); }
         if o.cfg.net { v.push("--net".into()); }
         v
