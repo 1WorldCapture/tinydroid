@@ -421,7 +421,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         android.net.Uri g = r == null || r.activityInfo.name.equals("tinydroid.Install") ? Install.play(i) : null;
         if (g != null) return start(new Intent(i).setComponent(new ComponentName("android", "tinydroid.Install")).putExtra(Install.PAGE, g), null, to, req, who, wish);
         if (r == null && system(i)) { if (req >= 0) { Act a = of(to); if (a != null) result(a, req, 0, null, who); } return 0; }
-        if (r == null) { Log.i("tinydroid", "nobody handles " + i); if (req >= 0) { Act a = of(to); if (a != null) result(a, req, 0, null, who); } return -91; /* START_INTENT_NOT_RESOLVED */ }
+        if (r == null) { String what = i.toString(); Log.i("tinydroid", "nobody handles " + (what.length() > 300 ? what.substring(0, 300) + "..." : what)); if (req >= 0) { Act a = of(to); if (a != null) result(a, req, 0, null, who); } return -91; /* START_INTENT_NOT_RESOLVED */ }
         return push(i, r.activityInfo, to, req, who, scene(wish));
     }
     private synchronized int push(Intent i, ActivityInfo info, IBinder to, int req, String who, Bundle options) {

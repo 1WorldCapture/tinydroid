@@ -458,6 +458,16 @@ public class Suite extends Activity {
             }
         });
         test("datagram", () -> { DatagramSocket s = new DatagramSocket(); s.setSoTimeout(1000); byte[] b = "ping".getBytes(); s.send(new DatagramPacket(b, 4, InetAddress.getByName("10.0.2.2"), Integer.parseInt(port))); DatagramPacket p = new DatagramPacket(new byte[100], 100); s.receive(p); eq(new String(p.getData(), 0, p.getLength()), "pong ping"); eq(p.getPort(), Integer.parseInt(port)); s.close(); });
+        test("datagrams on the main thread", () -> {
+            // nothing is sent and nobody waits when one is connected, so Android lets that pass there: its own questions to a name server sort the addresses in the answer that way. A connection is something else
+            java.util.concurrent.FutureTask<Boolean> f = new java.util.concurrent.FutureTask<>(() -> {
+                InetAddress here = InetAddress.getByAddress(new byte[] { 127, 0, 0, 1 }); FileDescriptor u = android.system.Os.socket(android.system.OsConstants.AF_INET, android.system.OsConstants.SOCK_DGRAM, 0);
+                try { android.system.Os.connect(u, here, 9); eq(((InetSocketAddress) android.system.Os.getsockname(u)).getAddress(), here); } finally { android.system.Os.close(u); }
+                FileDescriptor c = android.system.Os.socket(android.system.OsConstants.AF_INET, android.system.OsConstants.SOCK_STREAM, 0);
+                try { android.system.Os.connect(c, here, 9); return false; } catch (android.os.NetworkOnMainThreadException e) { return true; } finally { android.system.Os.close(c); }
+            });
+            runOnUiThread(f); eq(f.get(), true);
+        });
         test("questions to the name server", () -> {
             // a small one of our own: first it says something to somebody else, then what is not the whole answer, and that comes over a connection
             byte[] q = { 7, 9, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 9, 'l', 'o', 'c', 'a', 'l', 'h', 'o', 's', 't', 0, 0, 1, 0, 1 }, whole = Arrays.copyOf(q, 3000); whole[2] = (byte) 0x80; whole[2999] = 5;

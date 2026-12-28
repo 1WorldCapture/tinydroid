@@ -1342,7 +1342,7 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         209 => {
             let v = match (a[1], a[2]) {
                 (1, 4) => net_of(vm, fd).map_or(0, |h| vm.host.net_error(h) as u32),
-                (1, 3) => 1 + net_of(vm, fd).map_or(false, |h| vm.host.net_udp(h)) as u32,
+                (1, k) if about(vm, fd, k as i32).is_some() => about(vm, fd, k as i32).unwrap(),
                 (1, 7 | 8) => 212992,
                 _ => 0,
             };
@@ -1409,6 +1409,11 @@ fn put_addr(p: u64, len: u64, a: &(Vec<u8>, u16)) {
 }
 /// Options of sockets that promise something which never comes here: large datagrams that the kernel cuts up or puts together
 /// (level 17), word about when a packet has left or its memory is free again. An older kernel does not know them either.
+/// What kind of socket this is (SO_TYPE, SO_PROTOCOL). Android asks for that, too: only with datagrams may an app connect on its main thread, because nobody waits for them.
+pub fn about(vm: &mut Vm, fd: i32, name: i32) -> Option<u32> {
+    let udp = net_of(vm, fd).map(|h| vm.host.net_udp(h));
+    match name { 3 => Some(if udp == Some(true) { 2 } else { 1 }), 38 => Some(udp.map_or(0, |u| if u { 17 } else { 6 })), _ => None }
+}
 fn opt(level: u64, name: u64) -> bool { level != 17 && !(level == 1 && matches!(name, 37 | 60 | 61)) }
 /// struct msghdr { name, namelen, iov, iovlen, control, controllen, flags }. A datagram is one piece, in however many parts it comes.
 fn send_msg(vm: &mut Vm, c: &mut Ctx, fd: i32, m: u64) -> NRes {

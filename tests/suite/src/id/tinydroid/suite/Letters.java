@@ -77,9 +77,9 @@ public class Letters {
             // also in a very long line
             float[] few = new float[14], all = new float[69999]; p.getTextWidths(t + " " + t + " " + t, few); p.getTextWidths(String.join(" ", Collections.nCopies(14000, t)), all);
             for (int i = 5; i < 9; i++) if (Math.abs(all[all.length - 14 + i] - few[i]) > 0.5f) throw new AssertionError("letter " + i + ": " + all[all.length - 14 + i] + " " + few[i]);
-            // lam and alef are one glyph, and the caret goes through its middle
-            float[] w = new float[2]; p.getTextWidths("\u0644\u0627", w); eq(w[1], 0f);
-            float half = p.getRunAdvance("\u0644\u0627", 0, 2, 0, 2, true, 1); if (half < w[0] * 0.4f || half > w[0] * 0.6f) throw new AssertionError("in the middle of " + w[0] + ": " + half);
+            // lam and alef are one glyph, and the caret goes through its middle. (The font of Windows has two that fit into each other)
+            float[] w = new float[2]; p.getTextWidths("\u0644\u0627", w); if (!SEGOE) eq(w[1], 0f);
+            float half = p.getRunAdvance("\u0644\u0627", 0, 2, 0, 2, true, 1); if (w[1] == 0f && (half < w[0] * 0.4f || half > w[0] * 0.6f)) throw new AssertionError("in the middle of " + w[0] + ": " + half);
             // a sign over a letter takes no room
             eq(p.measureText("\u0628\u064e"), p.measureText("\u0628"));
         });
@@ -121,11 +121,15 @@ public class Letters {
             // Turkish keeps the dot of its i beside an f
             if (same(p, "fi", p, "f\u200ci")) throw new AssertionError("fi is two glyphs"); eq(same(paint("tr"), "fi", p, "f\u200ci"), true);
             if (!p.hasGlyph("\ud83d\udc4d")) return;
+            StringBuilder no = new StringBuilder();
             for (String e : new String[] {"\ud83d\udc4d\ud83c\udffd", "\ud83c\uddee\ud83c\udde9", "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67", "1\ufe0f\u20e3"}) {
+                if (!p.hasGlyph(e)) { no.append(' ').append(Integer.toHexString(e.codePointAt(0))); continue; }
+                int at = p.getTextRunCursor(e + "a", 0, e.length() + 1, false, 0, 0); if (at != e.length()) throw new AssertionError(Integer.toHexString(e.codePointAt(0)) + " ends at " + at);
                 // also between letters from right to left
-                eq(p.getTextRunCursor(e + "a", 0, e.length() + 1, false, 0, 0), e.length()); eq(p.hasGlyph(e), true);
                 float w = p.measureText("\ud83d\udc4d"); eq(p.measureText("\u05d0" + e) - p.measureText("\u05d0"), p.measureText(e));
             }
+            // (the font of Windows has no flags, and puts a family together from several pictures)
+            if (no.length() > 0) android.util.Log.i("Suite", "no picture of its own:" + no); if (no.length() > 0 && !(SEGOE && no.toString().equals(" 1f1ee 1f468"))) throw new AssertionError("no picture of its own:" + no);
         });
         s.test("letters: typing with an input method", () -> {
             Class<?> c = Class.forName("tinydroid.Wm"); java.lang.reflect.Method half = c.getDeclaredMethod("compose", String.class), type = c.getDeclaredMethod("type", String.class); half.setAccessible(true); type.setAccessible(true);
@@ -188,6 +192,8 @@ public class Letters {
             eq(Locale.getDefault(), was); eq(TimeZone.getDefault().getID(), zone.getID());
         });
     }
+    /** The self-check on Windows says that the fonts may be those of Windows. */
+    private static final boolean SEGOE = Suite.prop("debug.fonts").equals("windows");
     interface Say { void now(Suite.T r) throws Exception; }
     static final List<String> heard = Collections.synchronizedList(new ArrayList<>());
     /** From the manifest: the app would hear of it if it did not run, too. */
