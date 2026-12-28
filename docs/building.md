@@ -144,5 +144,9 @@ What every start needs should lie on the same pages, because pages are what memo
        cd host/win && python3 -m ziglang rc /:auto-includes none /:output-format coff /:target x64 tinydroid.rc tinydroid.o
 
 2. Run all tests ([testing.md](testing.md)). If a library has another version now, or the image has changed, correct `NOTICE`. Describe the release in `docs/releases/v<version>.md`.
-3. Push the tag: `git tag v0.12.0 && git push origin v0.12.0`. GitHub builds both packages from nothing (`.github/workflows/release.yml`), runs the check of the Windows package on a real Windows, and publishes everything together: the packages, the single program for an update, `LICENSE` and `NOTICE`, `openjdk-classes-src.tar.gz` and the checksums. If the check fails, the release stays a draft.
+3. Push the tag: `git tag v0.12.0 && git push origin v0.12.0`. GitHub builds both packages from nothing, runs the check of the Windows package on a real Windows, and publishes everything together (`.github/workflows/release.yml`): the packages, the single program for an update, `LICENSE` and `NOTICE`, `openjdk-classes-src.tar.gz` and the checksums. If the check fails, the release stays a draft.
+
+   `tools/release.sh OUT` makes the same files on a computer of your own. Try them, and publish them with GitHub's tool:
+
+       gh release create v0.12.0 --title "Tinydroid 0.12.0" --notes-file docs/releases/v0.12.0.md OUT/*
 4. On Windows, copy only the new program into the folder of the version before, and look whether apps and data are still there.

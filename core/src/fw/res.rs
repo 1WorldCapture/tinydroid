@@ -212,31 +212,41 @@ struct TypeChunk { off: u32, cfg: Config }
 pub struct Type { spec: u32, chunks: Vec<TypeChunk> }
 pub struct Package { pub id: u8, pub name: String, pub types: Pool, pub keys: Pool, pub typ: Vec<Type>, pub libs: Vec<(u8, String)> }
 /// One APK: its zip directory and its resource table.
-pub struct Apk { pub zip: Zip, pub d: &'static [u8], pub pool: Pool, pub pkgs: Vec<Package>, pub path: String, pub flags: u32 }
+pub struct Apk { pub zip: Rc<Zip>, pub d: &'static [u8], pub pool: Pool, pub pkgs: Vec<Package>, pub path: String, pub flags: u32 }
 
 /// The flag for those of a ResourcesLoader
 const LOADER: u32 = 4;
+const FRAMEWORK: &str = "/framework-res.apk";
+/// The framework's own table has its words in English and Indonesian.
+fn own(lang: &[u8]) -> bool { matches!(lang, b"\0\0" | b"en" | b"in" | b"id") }
 impl Apk {
-    pub fn load(vm: &mut Vm, path: &str, flags: u32) -> Option<Apk> {
-        let zip = Zip::open(vm, path)?;
+    pub fn load(vm: &mut Vm, path: &str, flags: u32) -> Option<Rc<Apk>> {
+        let zip = Rc::new(Zip::open(vm, path)?);
+        if path.ends_with(FRAMEWORK) && vm.props.iter().any(|p| p.0 == "tinydroid.locales" && !p.1.split(',').all(|l| own(l.split('-').next().unwrap_or("").as_bytes()))) { if let Some(x) = Apk::every(vm, &zip, path, flags) { return Some(x); } }
         let d: &'static [u8] = match zip.entry("resources.arsc") {
             Some(e) if e.method == 0 => zip.raw(&e),
             Some(_) => crate::fw::inflate_cached(vm, &zip, "resources.arsc")?,
             None => &[],
         };
-        // the framework has its words in English and Indonesian; for others there is a table with all languages (tools/words.py)
-        let known = |l: &str| matches!(l.split('-').next(), Some("en" | "in" | "id"));
-        let other = path.ends_with("/framework-res.apk") && vm.props.iter().any(|p| p.0 == "tinydroid.locales" && !p.1.split(',').all(known));
-        let d = if other { vm.ext.files.map_file("/system/framework/words.arsc").unwrap_or(d) } else { d };
-        Some(Apk::parse(zip, d, path, flags))
+        Some(Rc::new(Apk::parse(zip, d, path, flags)))
+    }
+    /// The framework with its words in all languages, from a second table that has the same numbers for everything (tools/words.py)
+    fn every(vm: &mut Vm, zip: &Rc<Zip>, path: &str, flags: u32) -> Option<Rc<Apk>> {
+        if vm.ext.fw.words.is_none() { let d = vm.ext.files.map_file("/system/framework/words.arsc")?; vm.ext.fw.words = Some(Rc::new(Apk::parse(zip.clone(), d, path, flags))); }
+        vm.ext.fw.words.clone()
+    }
+    /// An app may choose another language for itself than the device speaks, and gets Android's words in it, too.
+    pub fn speak(vm: &mut Vm, apks: &mut [Rc<Apk>], c: &Config) {
+        if own(&c.lang) { return; }
+        for x in apks { if x.path.ends_with(FRAMEWORK) { if let Some(y) = Apk::every(vm, &x.zip, &x.path, x.flags) { *x = y; } } }
     }
     /// What a ResourcesLoader brings: an archive, or only a table, which may be empty
     pub fn made(d: &'static [u8], table: bool, path: &str, flags: u32) -> Option<Apk> {
-        if !table { let zip = Zip::parse(d, path)?; let t = match zip.entry("resources.arsc") { Some(e) if e.method == 0 => zip.raw(&e), Some(_) => return None, None => &[] }; return Some(Apk::parse(zip, t, path, flags)); }
+        if !table { let zip = Zip::parse(d, path)?; let t = match zip.entry("resources.arsc") { Some(e) if e.method == 0 => zip.raw(&e), Some(_) => return None, None => &[] }; return Some(Apk::parse(Rc::new(zip), t, path, flags)); }
         if !d.is_empty() && (d.len() < 12 || rd16(d, 0) != 2 || rd32(d, 4) as usize > d.len()) { return None; }
-        Some(Apk::parse(Zip::none(path), d, path, flags))
+        Some(Apk::parse(Rc::new(Zip::none(path)), d, path, flags))
     }
-    fn parse(zip: Zip, d: &'static [u8], path: &str, flags: u32) -> Apk {
+    fn parse(zip: Rc<Zip>, d: &'static [u8], path: &str, flags: u32) -> Apk {
         let mut a = Apk { zip, d, pool: Pool::new(&[]), pkgs: vec![], path: path.into(), flags };
         if d.len() < 12 { return a; }
         let mut o = rd16(d, 2) as usize;
@@ -621,7 +631,7 @@ mod tests {
         let Ok(p) = std::env::var("TINYDROID_SYS") else { return };
         let d: &'static [u8] = Box::leak(std::fs::read(p + "/system/framework/words.arsc").unwrap().into_boxed_slice());
         let mut a = super::Assets::default();
-        a.apks = vec![std::rc::Rc::new(super::Apk::parse(super::Zip::default(), d, "", 1))];
+        a.apks = vec![std::rc::Rc::new(super::Apk::parse(Default::default(), d, "", 1))];
         let any = b"\0\0\0\0"; let no = b"\0\0";
         for (want, copy, cancel) in [
             (c(b"en", b"US", any), "Copy", "Cancel"), (c(b"in", b"ID", any), "Salin", "Batal"), (c(b"de", b"AT", any), "Kopieren", "Abbrechen"), (c(b"zh", b"MO", any), "複製", "取消"), (c(b"zh", b"CN", any), "复制", "取消"),

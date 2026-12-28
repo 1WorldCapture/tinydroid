@@ -190,7 +190,7 @@ pub fn register(n: &mut Nats) {
         let mt = vm.ext.files.stat(&p, true).map_or(0, |s| s.mtime);
         if let Some(x) = vm.ext.fw.apks.iter().find_map(|(q, t, w)| if *q == p && *t == mt { w.upgrade() } else { None }) { return Ok(crate::handle(x)); }
         match Apk::load(vm, &p, a.u(2)) {
-            Some(x) => { let x = Rc::new(x); vm.ext.fw.apks.retain(|w| w.2.strong_count() > 0); vm.ext.fw.apks.push((p, mt, Rc::downgrade(&x))); Ok(crate::handle(x)) }
+            Some(x) => { vm.ext.fw.apks.retain(|w| w.2.strong_count() > 0); vm.ext.fw.apks.push((p, mt, Rc::downgrade(&x))); Ok(crate::handle(x)) }
             None => err("Ljava/io/IOException;", format!("Failed to load asset path {p}")),
         }
     });
@@ -208,7 +208,8 @@ pub fn register(n: &mut Nats) {
     n.class("Landroid/content/res/StringBlock;");
     fn pool(p: i64) -> Pool { unsafe { *(p as usize as *const Pool) } }
     n.n("nativeGetSize", |_, a| Ok(pool(a.j(0)).n as u64));
-    n.n("nativeGetString", |vm, a| Ok(pool(a.j(0)).java(vm, a.u(2)) as u64));
+    // Java keeps the texts of the framework's own table. The words of the other languages stand behind them (Apk::speak).
+    n.n("nativeGetString", |vm, a| { let (p, i) = (pool(a.j(0)), a.u(2)); let p = if i < p.n { p } else { vm.ext.fw.words.as_ref().map_or(p, |w| w.pool) }; Ok(p.java(vm, i) as u64) });
     n.n("nativeGetStyle", |vm, a| { let v = pool(a.j(0)).style(a.u(2)); if v.is_empty() { Ok(0) } else { Ok(vm.arr_ints(&v) as u64) } });
     n.n("nativeDestroy", |_, a| { free::<Pool>(a.j(0)); Ok(0) });
 
@@ -254,8 +255,8 @@ pub fn register(n: &mut Nats) {
     n.n("nativeCreate", |_, _| Ok(crate::handle(Assets::default())));
     n.n("nativeDestroy", |_, a| { if a.j(0) != 0 { unsafe { drop(Box::from_raw(am(a.j(0)))) } } Ok(0) });
     n.n("nativeSetApkAssets", |vm, a| {
-        let v = (0..vm.heap.len(a.r(2))).map(|i| { let x = vm.heap.aget(a.r(2), i); apk(vm.get_field(x, "mNativePtr") as i64).clone() }).collect();
-        am(a.j(0)).set_apks(v);
+        let mut v: Vec<_> = (0..vm.heap.len(a.r(2))).map(|i| { let x = vm.heap.aget(a.r(2), i); apk(vm.get_field(x, "mNativePtr") as i64).clone() }).collect();
+        let m = am(a.j(0)); Apk::speak(vm, &mut v, &m.cfg); m.set_apks(v);
         Ok(0)
     });
     n.n("nativeSetConfiguration", |vm, a| {
@@ -271,7 +272,7 @@ pub fn register(n: &mut Nats) {
             match &c.lang { b"id" => c.lang = *b"in", b"he" => c.lang = *b"iw", b"yi" => c.lang = *b"ji", _ => {} }
         }
         let m = am(a.j(0));
-        if m.cfg != c { m.cfg = c; m.invalidate(); }
+        if m.cfg != c { m.cfg = c; Apk::speak(vm, &mut m.apks, &c); m.invalidate(); }
         Ok(0)
     });
     n.n("nativeGetAssignedPackageIdentifiers", |vm, a| {

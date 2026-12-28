@@ -54,6 +54,13 @@ class World {
             TimeZone z = TimeZone.getTimeZone("Asia/Tokyo"); eq(z.getDisplayName(false, TimeZone.LONG, ja), "日本標準時"); eq(z.getDisplayName(false, TimeZone.LONG, Locale.FRANCE), "heure normale du Japon"); eq(TimeZone.getTimeZone("Europe/Paris").getDisplayName(true, TimeZone.SHORT, Locale.GERMANY), "MESZ"); eq(TimeZone.getTimeZone("PRC").getDisplayName(false, TimeZone.LONG, Locale.US), "China Standard Time");
             Set<String> all = new HashSet<>(); for (Locale l : Locale.getAvailableLocales()) all.add(l.toLanguageTag()); eq(all.size() > 700 && all.contains("sw-KE") && all.contains("he-IL") && all.contains("zh-Hant-TW"), true);
         });
+        s.test("languages: Android's words for an app that chooses its own", () -> {
+            // others than those of the device first, then the ones that every device has
+            for (String[] x : new String[][] { { "de", "Abbrechen", "Kopieren" }, { "fr", "Annuler", "Copier" }, { "zh-TW", "取消", "複製" }, { "id", "Batal", "Salin" }, { "en", "Cancel", "Copy" } }) {
+                android.content.res.Configuration c = new android.content.res.Configuration(); c.setLocale(Locale.forLanguageTag(x[0])); android.content.Context d = s.createConfigurationContext(c);
+                eq(d.getString(android.R.string.cancel) + " " + d.getString(android.R.string.copy), x[1] + " " + x[2]);
+            }
+        });
         s.test("languages: words without spaces", () -> {
             eq(cut(BreakIterator.getWordInstance(new Locale("th")), "สวัสดีชาวโลก"), "สวัสดี|ชาว|โลก"); eq(cut(BreakIterator.getWordInstance(Locale.JAPAN), "東京へ行きます"), "東京|へ|行き|ます"); eq(cut(BreakIterator.getWordInstance(new Locale("km")), "សួស្តីពិភពលោក"), "សួស្តី|ពិភពលោក");
             eq(cut(BreakIterator.getLineInstance(new Locale("th")), "ยินดีต้อนรับ โลก"), "ยินดี|ต้อนรับ |โลก"); eq(cut(BreakIterator.getCharacterInstance(new Locale("hi")), "नमस्ते"), "न|म|स्ते");

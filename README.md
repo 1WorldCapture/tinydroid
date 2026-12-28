@@ -15,7 +15,7 @@ Tinydroid runs Android apps without running a phone. There is no emulated comput
 | [Markor](https://f-droid.org/packages/net.gsantner.markor/) open on Android 11 | Android Studio's emulator | Tinydroid |
 |---|---|---|
 | Memory | 2,962 MB | 6 MB |
-| System on disk | 3.2 GB | 90 MB |
+| On the disk | 3.2 GB | 120 MB |
 | Virtualization | needed to be fast | not needed |
 
 An app that somebody is using takes more than one that waits: 25 MB on average over 84 open-source apps, Android included. [How this was measured](docs/usage.md#measurements)
