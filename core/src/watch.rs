@@ -405,7 +405,7 @@ mod tests {
     fn what_a_shell_sees() {
         let w = Watch::default();
         // the app that runs is not asked
-        assert!(!w.barred("/data/system/setelan", false, true));
+        assert!(!w.barred("/data/system/prefs", false, true));
         w.shell.set(true);
         let look = |p: &str| !w.barred(p, false, false);
         for p in ["/system/etc/fonts.xml", "/sdcard/a", "/data", "/data/data", "/data/local/tmp", "/data/local/tmp/a", "/data/app/x.apk", "/database"] { assert!(look(p), "{p}"); }

@@ -10,7 +10,7 @@ const LONG: u64 = 15 * 60;
 /// Until when there are names of ours in the system, in s since 1970; 0: there are none
 static UNTIL: AtomicU64 = AtomicU64::new(0);
 fn now() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
-fn file(data: &str) -> String { format!("{data}/data/system/tautan") }
+fn file(data: &str) -> String { format!("{data}/data/system/schemes") }
 /// One line for each: until when, name, APK of the app
 fn list(data: &str) -> Vec<(u64, String, String)> { crate::disk::text(file(data)).unwrap_or_default().lines().filter_map(|l| { let mut w = l.splitn(3, ' '); Some((w.next()?.parse().ok()?, w.next()?.to_string(), w.next()?.to_string())) }).collect() }
 
@@ -81,7 +81,7 @@ pub fn turn(m: &mut Machine, data: &str) {
     if m.vm.ext.fw.cmds.iter().any(|c| c.starts_with("kembali ")) {
         let (a, b): (Vec<String>, Vec<String>) = std::mem::take(&mut m.vm.ext.fw.cmds).into_iter().partition(|c| c.starts_with("kembali "));
         m.vm.ext.fw.cmds = b;
-        for c in a { expect(data, &c[8..]); }
+        for c in a { expect(data, &c["kembali ".len()..]); }
     }
     let t = UNTIL.load(Ordering::Relaxed);
     if t == 0 { return; }

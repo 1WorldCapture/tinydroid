@@ -14,6 +14,7 @@ import java.io.*;
 import java.util.*;
 import org.json.*;
 import static tinydroid.WebEngine.l;
+import static tinydroid.Sys.tr;
 import static tinydroid.WebEngine.o;
 
 /** One WebView. Until its page is to be seen it only remembers what it should load. */
@@ -47,7 +48,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     private boolean alone() { return !dead && v.getParent() == null && !v.isAttachedToWindow() && (printing || want != null && c != null && (want.data != null || want.url.startsWith("file:"))); }
     private void look(boolean leaving) {
         boolean w = window(leaving);
-        boolean x = w && v.isShown() && big() || !dead && Setelan.web().equals("selalu") && (want != null || n != 0);
+        boolean x = w && v.isShown() && big() || !dead && Setelan.web().equals("always") && (want != null || n != 0);
         WebEngine.main.removeCallbacks(hidden);
         if (!x && alone()) { if (!seen && want != null) WebEngine.main.postDelayed(hidden, 300); return; }
         // one that is there but tiny only counts visits
@@ -385,7 +386,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         if (!loading) { stopped(); return; }
         loading = false; ours = false;
         String u = url;
-        fresh(() -> { progress(100); if (c != null) c.onPageFinished(v, u); if (!v.isShown() && !Setelan.web().equals("selalu")) WebEngine.main.postDelayed(gone, 10000); });
+        fresh(() -> { progress(100); if (c != null) c.onPageFinished(v, u); if (!v.isShown() && !Setelan.web().equals("always")) WebEngine.main.postDelayed(gone, 10000); });
     }
     /** It was loaded where nobody sees it, and nobody has shown it since. */
     private final Runnable gone = () -> { if (seen && !printing && !v.isShown() && want == null && progress == 100) see(false); };
@@ -642,11 +643,11 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         });
     }
     private String copy(Uri u, int k) {
-        File d = new File(WebEngine.folder(), "kirim/" + k);
+        File d = new File(WebEngine.folder(), "send/" + k);
         d.mkdirs();
         String n = u.getLastPathSegment();
         try (android.database.Cursor q = "content".equals(u.getScheme()) ? v.getContext().getContentResolver().query(u, new String[] { "_display_name" }, null, null, null) : null) { if (q != null && q.moveToFirst() && q.getString(0) != null) n = q.getString(0); } catch (RuntimeException e) { }
-        File f = new File(d, n == null ? "berkas" : n.replace('/', '_'));
+        File f = new File(d, n == null ? "file" : n.replace('/', '_'));
         try (InputStream i = v.getContext().getContentResolver().openInputStream(u); OutputStream o = new FileOutputStream(f)) { byte[] b = new byte[16384]; for (int x; (x = i.read(b)) > 0; ) o.write(b, 0, x); } catch (IOException | RuntimeException e) { Log.w("tinydroid", "web: " + u, e); return null; }
         // the engine lives on the computer: it knows files by another name
         return "tinydroid:" + f.getPath();
@@ -752,16 +753,16 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     private void sorry(Canvas g, int w, int h) {
         Paint q = new Paint(1);
         float d = density(), x = w / 2f, y = h / 2f;
-        boolean off = Setelan.web().equals("mati"), out = url != null && url.startsWith("http");
+        boolean off = Setelan.web().equals("off"), out = url != null && url.startsWith("http");
         q.setTextSize(14 * d); q.setColor(0xff5b6b8a); q.setTextAlign(Paint.Align.CENTER);
-        g.drawText(off ? "Halaman web dimatikan di Pengaturan" : "Halaman web tidak bisa ditampilkan di sini", x, y - 34 * d, q);
+        g.drawText(off ? tr("Web pages are turned off in the settings") : tr("Web pages can't be shown here"), x, y - 34 * d, q);
         q.setTextSize(12 * d);
-        String t = !off && !out ? "Komputer ini tidak punya Chrome atau Chromium" : url;
+        String t = !off && !out ? tr("This computer has no Chrome or Chromium") : url;
         if (t != null) { int k = q.breakText(t, true, w - 32 * d, null); g.drawText(k < t.length() ? t.substring(0, Math.max(0, k - 1)) + "…" : t, x, y - 12 * d, q); }
         button.setEmpty();
         if (!out) return;
         q.setTextSize(14 * d);
-        String b = "Buka di browser komputer";
+        String b = tr("Open in the computer's browser");
         float r = q.measureText(b) / 2 + 20 * d;
         button.set(x - r, y + 8 * d, x + r, y + 48 * d);
         q.setColor(0xff1f6feb);

@@ -2,7 +2,7 @@
 //!
 //! A class that is loaded needs for each of its methods the hash of its name and descriptor, which are up to a dozen strings in as many places of the file, how many
 //! words its arguments take, what it returns, and later whether its code is something that needs no frame. All of that follows from the file alone. So after an app was
-//! opened for the first time it is worked out in pauses, a millisecond at a time, and written down next to the index of its classes (`fakta-<key>.idx`), once for
+//! opened for the first time it is worked out in pauses, a millisecond at a time, and written down next to the index of its classes (`facts-<key>.idx`), once for
 //! each version of an app. From then on it is mapped: seven bytes for a method and a field, a twentieth of the DEX files, clean pages of a file that nobody has to
 //! read before they are needed. Without the file everything is worked out from the DEX file when it is needed.
 use crate::dex::*;
@@ -20,7 +20,7 @@ const PLAIN: u16 = 1;
 const EMPTY: u16 = 2;
 const TWICE: u16 = 3;
 /// Behind all of it. Another one if anything here or in `Sig` changes
-const END: [u8; 8] = *b"fakta  1";
+const END: [u8; 8] = *b"facts  1";
 /// After the first picture, and at a time
 const START: u64 = 3_000_000_000;
 const TURN: u64 = 1_500_000;
@@ -83,8 +83,8 @@ pub fn prove(d: &Dex, m: u32, at: u32, fixed: bool) {
     if !check() { return; }
     let Some(f) = &d.facts else { return };
     let (_, p, n) = d.method_id(m);
-    assert!(f.sig(m) == d.sig_hash(n, p) && f.shape(m) == shape(d.shorty(p)), "fakta: method {m} of {}", d.name);
-    if at != 0 { assert!(f.code(m) == code(d, at, fixed), "fakta: code of method {m} of {}", d.name); }
+    assert!(f.sig(m) == d.sig_hash(n, p) && f.shape(m) == shape(d.shorty(p)), "facts: method {m} of {}", d.name);
+    if at != 0 { assert!(f.code(m) == code(d, at, fixed), "facts: code of method {m} of {}", d.name); }
 }
 fn attach(vm: &mut Vm, files: &[u32], path: &str) -> bool {
     let Some(b) = vm.ext.files.map_file(path) else { return false };
@@ -213,7 +213,7 @@ mod tests {
     use super::*;
     /// Files that were written before stay, so the hash has to stay, too. If it changes on purpose, `END` has to.
     #[test]
-    fn hashes_stay() { assert_eq!((END, Vm::sig_of("toString", "()Ljava/lang/String;"), Vm::sig_of("<init>", "()V")), (*b"fakta  1", 2268960743, 2148480576)); }
+    fn hashes_stay() { assert_eq!((END, Vm::sig_of("toString", "()Ljava/lang/String;"), Vm::sig_of("<init>", "()V")), (*b"facts  1", 2268960743, 2148480576)); }
     #[test]
     fn shapes() {
         assert_eq!(shape(b"V"), (0, b'V'));

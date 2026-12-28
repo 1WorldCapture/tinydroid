@@ -25,6 +25,7 @@ This document explains the ideas and says in which files they are. [Building](bu
 | `core/src/machine.rs` | the device as a whole; what a host calls |
 | `java/tinydroid/` | system services: `Boot` start, `Pm` packages, `Atm` activities, `Am` processes, `Wm` windows, `Media`, `Installer`, `Settings` and others |
 | `apps/home/` | home screen, file manager, settings page |
+| `lang/` | what Tinydroid says, in other languages than English |
 | `host/src/` | the program for Linux (`unix/`) and Windows (`win/`); `main.rs` has the options and the script commands |
 | `web/` | the browser version |
 | `tests/`, `tools/` | tests, and what builds the system image and the packages |
@@ -53,7 +54,7 @@ A large app loads tens of thousands of classes and goes on with a few thousand o
 
 - A method has a record only once somebody asks for it (`class.rs`). A class says which numbers its methods have in the DEX file; `Vm::made` has one word for each method, and `Vm::make` reads the rest from the DEX when the method is first found. The number of a method therefore says nothing about its class or its order; use `in_order`, `virt` or `known_methods`. Fields have no record at all. Where they lie follows from the DEX (`Vm::laid`).
 - What the numbers in DEX code stand for is known only as long as somebody asks (`answers.rs`). One hashed table for all files, 16 to 512 KB, forgets what was not used lately. In front of it is a small one with the latest answers, where the interpreter looks first. An answer that is needed again is found by the hash of its name in about a microsecond.
-- What is used often lies together (`near.rs`). While an app runs, it is noted which classes and methods keep being asked for (`data/system/tempat-<hash>`, `tempat` for the platform). At the next start they get numbers from a range of their own. No class is loaded for this. `TINYDROID_NEAR=3` treats an arbitrary third as used often, for tests; the script command `tabel` shows the contents.
+- What is used often lies together (`near.rs`). While an app runs, it is noted which classes and methods keep being asked for (`data/system/places-<hash>`, `places` for the platform). At the next start they get numbers from a range of their own. No class is loaded for this. `TINYDROID_NEAR=3` treats an arbitrary third as used often, for tests; the script command `tabel` shows the contents.
 - What can be known about the methods of a DEX file once and for all is computed after an app has first opened, and mapped at later starts (`facts.rs`): the hash of name and descriptor, how many words the arguments take, whether the code is empty. A file that is missing, cut off or of another version is ignored and made again. Whoever changes its contents has to change `END`.
 
 Which registers of a frame hold references is worked out when the garbage collector sees that frame, for that place only (`regmap.rs`). An object lives until its register is overwritten or its method ends, even if nobody reads it any more. Code such as `new Canvas(bitmap).drawOval(...)` relies on that.
@@ -74,8 +75,8 @@ All Java code starts in the interpreter (`interp.rs`). On x86-64, methods that d
 
 Two things are kept for the next start:
 
-- Which methods were worth translating (`dj/warm.rs`, in `data/system/panas-<hash>` and `panas`), four bytes for each. At the next start they are translated in the pauses, at most 1.5 ms at a time. Without such a list the `baseline.prof` that many APKs contain is used.
-- For apps with a lot of Java, the machine code itself (`dj/kept.rs`, in `data/system/kode-<hash>.<n>`; that of the platform in `kode-android.0`, which all apps share). It is made while nobody touches the app, and mapped at the next start. It contains no address of this process. The key is the program, the processor and all DEX files. `TINYDROID_KEPT=0` turns it off.
+- Which methods were worth translating (`dj/warm.rs`, in `data/system/warm-<hash>` and `warm`), four bytes for each. At the next start they are translated in the pauses, at most 1.5 ms at a time. Without such a list the `baseline.prof` that many APKs contain is used.
+- For apps with a lot of Java, the machine code itself (`dj/kept.rs`, in `data/system/code-<hash>.<n>`; that of the platform in `code-android.0`, which all apps share). It is made while nobody touches the app, and mapped at the next start. It contains no address of this process. The key is the program, the processor and all DEX files. `TINYDROID_KEPT=0` turns it off.
 
 Apps do not see any of these files.
 
@@ -253,6 +254,8 @@ The rules and words of English and Indonesian are always at hand. Those of all o
 
 Language, region, time zone and the way of counting hours are those of the computer (`Config::here` in `machine.rs`) until somebody chooses others (`Tempat.java`). `zone.rs` reads the rules of time zones from the image, for the status bar, the shell and the databases.
 
+What Tinydroid itself says to people stands in the code in English, as `tr("Install {0}?", name)` in Java, `tr!` in Rust and `[[Back]]` in the page of `--serve`. That text is also what its translation is found by, in one file for each language (`lang/id.txt`), which `build.rs` puts into the program. `core/src/lang.rs` looks a text up when it is shown. It keeps no table: English costs nothing, and of another language only the pages of its file are in memory while somebody reads. The language is that of the device, so a change in the settings counts for the next text that is shown. The log, the console, `--help`, answers to `adb` and the self-check are for developers, and always in English.
+
 ### On its way into the window
 
 On Windows the device draws straight into a sheet, a DIB section with the colours in the order of Windows (`win/carry.rs`). One thread copies the parts that have changed, one `BitBlt` for each rectangle, and waits if it is not time yet; the app meanwhile draws into a second sheet, which exists only while it is needed. If the window has another size than the device, `Fit` computes the pixels (`gfx/fit.rs`). That thread never reads the heap of the program, because its pages may be packed.
@@ -282,7 +285,7 @@ Games may use the graphics card of the PC: `--gl gpu`, or the settings. Without 
 
 - `gl/host.rs` hands calls to the driver as they are. What changes is "framebuffer 0", video textures, ETC1 and ASTC where the card does not know them (`astc.rs`), and formats that desktop OpenGL does not have. OpenGL ES 1 stays with our own renderer.
 - `host/src/win/gl.rs` loads opengl32.dll, `host/src/unix/gl.rs` loads libEGL, both only when they are used.
-- In game mode a finished frame goes straight from the card to the window, and what lies above it (status bar, dialogs) becomes one texture (`Above`, `front`, `present` in `gl/host.rs`). On Windows `Eye` compares 25 points of the desktop with the frame. If the window turns out to be empty, the frame is fetched into memory as without this. "Langsung ke jendela" (straight to the window) in the settings turns it off.
+- In game mode a finished frame goes straight from the card to the window, and what lies above it (status bar, dialogs) becomes one texture (`Above`, `front`, `present` in `gl/host.rs`). On Windows `Eye` compares 25 points of the desktop with the frame. If the window turns out to be empty, the frame is fetched into memory as without this. "Straight to the window" in the settings turns it off.
 - A driver runs inside of this process. If it takes the program down, the next start goes on without it (`host/src/card.rs`).
 
 ## Video and sound
@@ -312,7 +315,7 @@ When several activities take an intent equally well, `Pm.resolveIntent` answers 
 ### Work for later, accounts, permissions
 
 - `Jobs.java` runs jobs of `JobScheduler` while their app is open. Unfinished ones are written down and go on when it is opened again. Nothing runs in the background. The same holds for alarms and for `Sync.java`, which wakes the `SyncAdapter` of an app.
-- `Accounts.java` is the account manager. It has the accounts that apps make themselves, in `data/system/akun-aplikasi`. That file is sealed on Windows and hidden from apps (`host/src/vault.rs`).
+- `Accounts.java` is the account manager. It has the accounts that apps make themselves, in `data/system/app-accounts`. That file is sealed on Windows and hidden from apps (`host/src/vault.rs`).
 - Permissions are asked for once for each group (`Ask.java`). After two refusals nobody asks again; the page of the app in the settings changes them. What is granted is in `data/system/grants`. The camera and the telephone do not exist, so these are refused without a question.
 - The app runs in the same process as the services. Permissions are checked by the providers (`Table.need`); they do not protect files against an app that opens their path itself. Tinydroid is not a sandbox for malware. See "What an app can reach".
 
@@ -333,17 +336,17 @@ When several activities take an intent equally well, `Pm.resolveIntent` answers 
 
 ### The way back from the browser
 
-An app that opens a page of the computer's browser, to sign in for example, gets its answer through an address with a name of its own. `Atm` tells the host which names the app takes; the host registers them with the system while an answer may come, and notes that in `data/system/tautan` (`host/src/link.rs`). The browser then starts `tinydroid --link ADDRESS`, which hands the address to the Tinydroid that runs, or becomes it. `--link` is always the last option and everything behind it is part of the address, so an address cannot add options.
+An app that opens a page of the computer's browser, to sign in for example, gets its answer through an address with a name of its own. `Atm` tells the host which names the app takes; the host registers them with the system while an answer may come, and notes that in `data/system/schemes` (`host/src/link.rs`). The browser then starts `tinydroid --link ADDRESS`, which hands the address to the Tinydroid that runs, or becomes it. `--link` is always the last option and everything behind it is part of the address, so an address cannot add options.
 
 ## Files and the disk
 
-`/system` is the image and cannot be written. Everything else is an ordinary folder on the computer, `storage` beside the program (`host/src/unix/fs.rs`, `host/src/win/fs.rs`; `core/src/vfs.rs` has the descriptors). With `--share`, `/sdcard/Komputer` is one folder of the computer; links that lead out of it are treated as if they did not exist. The links that apps make themselves are a table of their own (`core/src/links.rs`), because neither Windows nor the browser has any, and on Linux they would lead to another place of the computer.
+`/system` is the image and cannot be written. Everything else is an ordinary folder on the computer, `storage` beside the program (`host/src/unix/fs.rs`, `host/src/win/fs.rs`; `core/src/vfs.rs` has the descriptors). With `--share`, `/sdcard/Computer` is one folder of the computer; links that lead out of it are treated as if they did not exist. The links that apps make themselves are a table of their own (`core/src/links.rs`), because neither Windows nor the browser has any, and on Linux they would lead to another place of the computer. Older versions had other names for what the system keeps in `data/system`; the first start of a device gives those files the names of today (`host/src/old.rs`).
 
 A feed of videos writes hundreds of megabytes an hour into its cache, looks at them once and deletes them. None of that has to reach an SSD (`host/src/disk.rs`):
 
 - On Linux the contents of cache folders are in `/dev/shm`, at most an eighth of the free memory and no more than 64 MB. A file that does not fit moves to the disk.
 - On Windows such files are marked as temporary and written through a mapping that is kept (`win/keep.rs`), so they stay in the memory of the system. The limits are the same.
-- `fsync` calls are collected. Linux is asked to write 10 seconds later at the latest, Windows does so by itself within a few seconds. A process that is killed loses nothing (`tests/mati.sh`); a power failure can lose what was written in that time. `--safe-writes`, or turning off "Cache di RAM" (cache in memory) in the settings, writes at every `fsync`.
+- `fsync` calls are collected. Linux is asked to write 10 seconds later at the latest, Windows does so by itself within a few seconds. A process that is killed loses nothing (`tests/mati.sh`); a power failure can lose what was written in that time. `--safe-writes`, or turning off "Cache in RAM" in the settings, writes at every `fsync`.
 
 ## Web pages
 

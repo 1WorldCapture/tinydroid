@@ -4,6 +4,9 @@ use crate::{link, os, Opt};
 use std::sync::atomic::*;
 use std::time::{Duration, Instant};
 use tinydroid_core::machine::Machine;
+use tinydroid_core::lang;
+#[cfg(windows)]
+use tinydroid_core::tr;
 
 pub enum Claim { /* nobody had it */ New, /* the process before this one has left it to it, for the next app */ Heir, /* somebody else has it */ Taken, /* the system does not say whether somebody has it, and why */ Unknown(String) }
 /// With this code a process ends that is not the one
@@ -36,20 +39,21 @@ pub fn claim(o: &mut Opt, turn: bool) {
     }
     if cfg!(feature = "trace") && turn { while let Claim::Taken = c { c = within(Duration::from_secs(60)); } }
     if let Claim::Taken = c { c = within(Duration::from_secs(1)); }
+    // what one process tells the next one means nothing when somebody else says it
+    if let Claim::New | Claim::Heir = c { (o.age, o.fds, o.afds) = (0., None, None); #[cfg(windows)] { (o.from, o.died, o.rose) = (0, None, None); } return; }
+    // in English where it goes to a terminal or a log
+    let why = |tr: fn(&'static str) -> &'static str| match &c {
+        Claim::Unknown(e) => lang::fill(tr("Tinydroid can't make sure that it is the only one on this computer: {0}"), &[e]),
+        _ => tr("Tinydroid is already running on this computer. A computer can only run one.").to_string(),
+    };
     // (Windows does not say it. And only a process that does not have it may ask)
     #[cfg(unix)]
-    let by = || os::one::whose().map_or(String::new(), |p| format!(" (proses {p})"));
+    let by = if let Claim::Taken = c { os::one::whose().map_or(String::new(), |p| format!(" It is process {p}.")) } else { String::new() };
     #[cfg(windows)]
-    let by = || "";
-    let why = match c {
-        // what one process tells the next one means nothing when somebody else says it
-        Claim::New | Claim::Heir => { (o.age, o.fds, o.afds) = (0., None, None); #[cfg(windows)] { (o.from, o.died) = (0, None); } return; }
-        Claim::Taken => format!("Tinydroid sudah berjalan di komputer ini{}. Satu komputer hanya bisa menjalankan satu.", by()),
-        Claim::Unknown(e) => format!("Tinydroid tidak bisa memastikan bahwa ia satu-satunya di komputer ini: {e}"),
-    };
-    eprintln!("{why}");
+    let by = "";
+    eprintln!("{}{by}", why(|x| x));
     #[cfg(windows)]
-    if o.window { os::window::say(&format!("{why}{}", if check { "\n\nTutup yang itu dulu, lalu periksa lagi." } else { "" })); }
+    if o.window { os::window::say(&[&why(lang::find), if check { tr!("Close that one first, then check again.") } else { "" }]); }
     std::process::exit(TAKEN)
 }
 /// In every turn of the device, and every few seconds it does something: is the claim still there? There are tools that take such things away from a running program, to get a second one
@@ -62,7 +66,7 @@ pub fn look(m: &mut Machine) {
     if now < NEXT.load(Ordering::Relaxed) { return; }
     NEXT.store(now + EVERY, Ordering::Relaxed);
     if os::one::look() { return; }
-    eprintln!("Tinydroid ini berakhir, karena ia tidak bisa lagi memastikan bahwa ia satu-satunya di komputer ini.");
+    eprintln!("This Tinydroid ends, because it can no longer make sure that it is the only one on this computer.");
     tinydroid_core::hands::halt();
     crate::leave(m);
     #[cfg(windows)]

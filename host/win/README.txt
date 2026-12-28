@@ -40,7 +40,7 @@ If something goes wrong
 - The log is storage\tinydroid.log. It can contain names of apps and addresses
   of web pages.
 - Periksa.cmd tries all parts on this computer in about two minutes and writes
-  storage\pemeriksaan.txt. That file contains no personal data.
+  storage\check.txt. That file contains no personal data.
 - If a game has a wrong picture, let the processor draw OpenGL (in Settings).
 - If an app stops by itself, try "tinydroid.exe --no-jit" or
   "tinydroid.exe --no-pack".
@@ -97,7 +97,7 @@ Kalau ada masalah
 - Catatannya ada di storage\tinydroid.log. Isinya bisa memuat nama aplikasi dan
   alamat halaman web.
 - Periksa.cmd mencoba semua bagian di komputer ini dalam kira-kira dua menit
-  dan menulis storage\pemeriksaan.txt. Tidak ada data pribadi di dalamnya.
+  dan menulis storage\check.txt. Tidak ada data pribadi di dalamnya.
 - Kalau gambar game salah, biarkan prosesor yang menggambar OpenGL (di
   Setelan).
 - Kalau aplikasi berhenti sendiri, coba "tinydroid.exe --no-jit" atau

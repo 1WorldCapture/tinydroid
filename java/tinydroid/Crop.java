@@ -9,6 +9,8 @@ import android.view.*;
 import android.widget.*;
 import java.io.*;
 
+import static tinydroid.Sys.tr;
+
 /** A part of a picture, for apps that ask with com.android.camera.action.CROP: it moves with one finger and grows with two under a frame that stays. */
 public final class Crop extends Activity {
     static final String ACTION = "com.android.camera.action.CROP";
@@ -65,14 +67,14 @@ public final class Crop extends Activity {
         ratio = ax > 0 && ay > 0 ? (float) ax / ay : 0;
         try { read(i.getData()); } catch (IOException | RuntimeException e) { android.util.Log.w("tinydroid", "crop", e); }
         if (pic == null) { pic = i.getParcelableExtra("data"); turn = 0; }
-        if (pic == null) { Store.toast("Gambar ini tidak bisa dibuka"); finish(); return; }
+        if (pic == null) { Store.toast(tr("This picture can't be opened")); finish(); return; }
         float d = getResources().getDisplayMetrics().density;
         LinearLayout root = new LinearLayout(this), foot = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(0xff101010); root.setFitsSystemWindows(true);
         getWindow().setStatusBarColor(0xff101010);
         root.addView(view = new Frame(), new LinearLayout.LayoutParams(-1, 0, 1));
         foot.setGravity(Gravity.END); foot.setPadding((int) (8 * d), (int) (8 * d), (int) (8 * d), (int) (8 * d));
-        for (int k = 0; k < 2; k++) { boolean yes = k == 1; Button x = new Button(this, null, android.R.attr.borderlessButtonStyle); x.setText(yes ? "Selesai" : "Batal"); x.setTextColor(0xff8ab4f8); x.setOnClickListener(v -> { if (yes) done(); else finish(); }); foot.addView(x); }
+        for (int k = 0; k < 2; k++) { boolean yes = k == 1; Button x = new Button(this, null, android.R.attr.borderlessButtonStyle); x.setText(yes ? tr("Done") : tr("Cancel")); x.setTextColor(0xff8ab4f8); x.setOnClickListener(v -> { if (yes) done(); else finish(); }); foot.addView(x); }
         root.addView(foot, new LinearLayout.LayoutParams(-1, -2));
         setContentView(root);
     }
@@ -101,7 +103,7 @@ public final class Crop extends Activity {
         if (to != null) {
             boolean png = "PNG".equalsIgnoreCase(i.getStringExtra("outputFormat"));
             try (OutputStream s = getContentResolver().openOutputStream(to, "wt")) { o.compress(png ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG, 90, s); }
-            catch (IOException | RuntimeException e) { android.util.Log.w("tinydroid", "crop", e); Store.toast("Gambar tidak bisa disimpan"); finish(); return; }
+            catch (IOException | RuntimeException e) { android.util.Log.w("tinydroid", "crop", e); Store.toast(tr("The picture can't be saved")); finish(); return; }
             back.setData(to);
         }
         if (i.getBooleanExtra("return-data", false)) back.putExtra("data", o);

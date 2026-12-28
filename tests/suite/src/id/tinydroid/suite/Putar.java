@@ -123,13 +123,16 @@ public class Putar extends Activity {
             ExecutorService a = Executors.newSingleThreadExecutor(), b = Executors.newSingleThreadExecutor();
             // (the first use of all these classes takes longer than what the test is about)
             a.submit(() -> b.submit(() -> work(3)).get()).get();
-            for (int k = 1; k <= 3; k++) {
+            // (it waits 30 ms at most, and when each step is checked, in suite3, that is not always enough: then once more)
+            for (int k = 1, again = 0; k <= 3; k++) {
                 int n = k;
                 s.runOnUiThread(() -> {
                     a.execute(() -> { work(3); b.execute(() -> { work(3); Sesudah.done = n; }); });
                     s.startActivity(new Intent(s, Sesudah.class));
                 });
-                eq(Sesudah.found.poll(5, TimeUnit.SECONDS), n);
+                Integer f = Sesudah.found.poll(5, TimeUnit.SECONDS);
+                if (f != null && f != n && again++ < 2) { a.submit(() -> b.submit(() -> 0).get()).get(); Sesudah.done = 0; k--; continue; }
+                eq(f, n);
             }
             // but whoever never ends holds nobody up
             Thread t = new Thread(() -> { while (!Thread.currentThread().isInterrupted()) work(1); }); t.start();

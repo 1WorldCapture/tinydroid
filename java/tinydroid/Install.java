@@ -10,6 +10,8 @@ import android.view.*;
 import android.widget.*;
 import java.io.*;
 
+import static tinydroid.Sys.tr;
+
 /** Asks whether an app may come in or has to go: for stores, for files that somebody opens, and for apps that want to be rid of another one. */
 public final class Install extends Activity {
     private LinearLayout sheet;
@@ -38,15 +40,15 @@ public final class Install extends Activity {
     private void play(Uri u) {
         boolean app = String.valueOf(u.getPath()).endsWith("/details");
         String q = u.getQueryParameter(app ? "id" : "q");
-        show(null, "Tidak ada Play Store di sini", app ? q : null, (app ? "Aplikasi ini" : "Halaman ini") + " ada di Google Play, dan Tinydroid tidak punya Google Play." + (app ? " Kalau sumbernya terbuka, mungkin F-Droid juga punya." : ""), null, null, null);
+        show(null, tr("There is no Play Store here"), app ? q : null, app ? tr("This app is on Google Play, and Tinydroid has no Google Play. If it is open source, F-Droid may have it, too.") : tr("This page is on Google Play, and Tinydroid has no Google Play."), null, null, null);
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL); l.setGravity(Gravity.END); l.setPadding(dp(16), dp(4), dp(16), 0);
         Apps.App f = app ? free() : null;
         if (q != null) l.addView(f != null
-            ? button("Cari di " + f.label, () -> { finish(); startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + Uri.encode(q))).setPackage(f.pkg)); })
-            : button("Cari di situs F-Droid", () -> { finish(); Sys.host("url https://search.f-droid.org/?q=" + Uri.encode(q)); }));
-        l.addView(button("Buka di browser komputer", () -> { finish(); Sys.host("url " + u); }));
-        l.addView(button("Batal", this::finish));
+            ? button(tr("Search in {0}", f.label), () -> { finish(); startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + Uri.encode(q))).setPackage(f.pkg)); })
+            : button(tr("Search on the F-Droid site"), () -> { finish(); Sys.host("url https://search.f-droid.org/?q=" + Uri.encode(q)); }));
+        l.addView(button(tr("Open in the computer's browser"), () -> { finish(); Sys.host("url " + u); }));
+        l.addView(button(tr("Cancel"), this::finish));
         sheet.addView(l);
     }
     /** Picture, name, a line below it, and two answers. The left one can be missing. */
@@ -75,7 +77,7 @@ public final class Install extends Activity {
         t.setOnClickListener(v -> { if (!busy) go.run(); });
         return t;
     }
-    private static String version(Apps.App a) { return (a.version.isEmpty() ? "" : "Versi " + a.version + ", ") + Store.size(a.size); }
+    private static String version(Apps.App a) { return a.version.isEmpty() ? Store.size(a.size) : tr("Version {0}, {1}", a.version, Store.size(a.size)); }
 
     private int session;
     private String going;
@@ -107,24 +109,24 @@ public final class Install extends Activity {
             Apps.App x = Apps.find(i.getData() == null ? "" : i.getData().getSchemeSpecificPart());
             if (x == null || x.system) { finish(); return; }
             going = x.pkg;
-            show(x.icon(), x.label, version(x), "Hapus aplikasi ini beserta datanya?", "Batal", "Hapus", () -> { setResult(RESULT_OK); String n = going; going = null; Installer.get().gone(n, true); finish(); });
+            show(x.icon(), x.label, version(x), tr("Uninstall this app and delete its data?"), tr("Cancel"), tr("Uninstall"), () -> { setResult(RESULT_OK); String n = going; going = null; Installer.get().gone(n, true); finish(); });
         } else if (i.getData() != null) {
             busy = true;
-            show(null, "Membaca berkas", null, null, null, null, null);
+            show(null, tr("Reading the file"), null, null, null, null, null);
             Uri u = i.getData();
             new Thread(() -> {
-                File t = new File(Installer.DIR, "berkas-" + System.nanoTime() + ".apk");
+                File t = new File(Installer.DIR, "file-" + System.nanoTime() + ".apk");
                 Installer.get();
                 t.getParentFile().mkdirs();
                 boolean ok = true;
                 try (InputStream in = getContentResolver().openInputStream(u); OutputStream o = new FileOutputStream(t)) { Store.copy(in, o); } catch (IOException | RuntimeException e) { android.util.Log.w("tinydroid", "cannot read " + u + ": " + e); ok = false; }
                 boolean k = ok;
                 File m = t;
-                String no = k ? null : "Berkas tidak bisa dibaca";
-                if (k && Bundles.holds(t)) { pack = t; try { m = Bundles.take(t, new File(t.getPath() + ".bagian")); } catch (IOException e) { android.util.Log.w("tinydroid", "not an app: " + e); no = "Tidak bisa dipasang: " + Bundles.plain(e); } }
+                String no = k ? null : tr("The file can't be read.");
+                if (k && Bundles.holds(t)) { pack = t; try { m = Bundles.take(t, new File(t.getPath() + ".parts")); } catch (IOException e) { android.util.Log.w("tinydroid", "not an app: " + e); no = Bundles.plain(e); } }
                 File f2 = m;
                 String bad = no;
-                runOnUiThread(() -> { busy = false; if (bad == null) { mine = f2; look(f2); } else { t.delete(); show(null, bad, null, null, null, "Tutup", this::finish); } });
+                runOnUiThread(() -> { busy = false; if (bad == null) { mine = f2; look(f2); } else { t.delete(); show(null, tr("This app can't be installed"), null, bad, null, tr("Close"), this::finish); } });
             }, "copy").start();
         } else finish();
     }
@@ -137,18 +139,18 @@ public final class Install extends Activity {
         app = new Apps.App();
         app.file = f.getPath(); app.main = ""; app.size = Bundles.size(app.file);
         String no = null;
-        try { icon = Apps.face(app, new PackageParser().parsePackage(f, 0), f.getPath()); } catch (PackageParser.PackageParserException | IOException e) { android.util.Log.w("tinydroid", "not an app: " + e); show(null, "Ini bukan aplikasi yang utuh", null, "Berkasnya rusak, atau bukan APK.", null, "Tutup", this::finish); return; }
+        try { icon = Apps.face(app, new PackageParser().parsePackage(f, 0), f.getPath()); } catch (PackageParser.PackageParserException | IOException e) { android.util.Log.w("tinydroid", "not an app: " + e); show(null, tr("This app can't be installed"), null, tr("The file is damaged, or it is not an APK."), null, tr("Close"), this::finish); return; }
         Apps.App old = Apps.find(app.pkg);
-        if (!Bundles.fits(app.file)) no = "Aplikasi ini hanya punya kode untuk prosesor lain, bukan arm64-v8a.";
-        else if (old != null && Apps.other(app.file, old)) no = "Tanda tangannya berbeda dari " + old.label + " yang sudah ada. Hapus dulu yang lama kalau tetap mau memasangnya.";
-        if (no != null) { show(icon, app.label, version(app), no, null, "Tutup", this::finish); return; }
-        show(icon, app.label, version(app), old == null ? "Pasang aplikasi ini?" : "Perbarui aplikasi ini? Datanya tetap ada.", "Batal", old == null ? "Pasang" : "Perbarui", this::go);
+        if (!Bundles.fits(app.file)) no = tr("This app only has code for other processors, not for arm64-v8a.");
+        else if (old != null && Apps.other(app.file, old)) no = tr("Its signature doesn't match the {0} that is already installed.", old.label) + " " + tr("Uninstall the old one first if you still want to install this one.");
+        if (no != null) { show(icon, app.label, version(app), no, null, tr("Close"), this::finish); return; }
+        show(icon, app.label, version(app), old == null ? tr("Install this app?") : tr("Update this app? Its data stays."), tr("Cancel"), old == null ? tr("Install") : tr("Update"), this::go);
     }
     private void go() {
         setResult(RESULT_OK, new Intent().putExtra(Intent.EXTRA_INSTALL_RESULT, 1));
         if (session != 0) { int s = session; session = 0; Installer.get().setPermissionsResult(s, true); finish(); return; }
         busy = true;
-        show(icon, app.label, version(app), "Sedang dipasang", null, null, null);
+        show(icon, app.label, version(app), tr("Installing"), null, null, null);
         File f = mine;
         mine = null;
         new Thread(() -> {
@@ -159,8 +161,8 @@ public final class Install extends Activity {
             runOnUiThread(() -> {
                 busy = false;
                 if (isDestroyed()) return;
-                if (a == null) { setResult(RESULT_CANCELED); show(icon, app.label, null, "Tidak bisa dipasang: tempat penyimpanan mungkin penuh.", null, "Tutup", this::finish); return; }
-                show(icon, a.label, "Sudah terpasang", null, "Selesai", a.main.isEmpty() ? null : "Buka", () -> { finish(); Atm.get().leave("open " + a.file); });
+                if (a == null) { setResult(RESULT_CANCELED); show(icon, app.label, tr("This app can't be installed"), tr("The storage may be full."), null, tr("Close"), this::finish); return; }
+                show(icon, a.label, tr("Installed"), null, tr("Done"), a.main.isEmpty() ? null : tr("Open"), () -> { finish(); Atm.get().leave("open " + a.file); });
             });
         }, "install").start();
     }

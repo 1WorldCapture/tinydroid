@@ -2,7 +2,7 @@
 //!
 //! A big app loads fifty thousand classes and more, and goes on with a few thousand of them. Whose number follows the one loaded before it lies among those
 //! that nobody needs any more, and then all pages of the tables are in use for a tenth of what is on them. So it is written down which classes an app goes
-//! on using, `tempat-<app>`, and which of the platform apps do, `tempat`, both in data/system, where no app sees them. At the next start those get their
+//! on using, `places-<app>`, and which of the platform apps do, `places`, both in data/system, where no app sees them. At the next start those get their
 //! numbers, and with them the places of their methods, fields and static fields, from runs of their own (`Arena` in class.rs), whenever they are loaded.
 //! The platform has classes with a thousand methods of which an app needs thirty: a method has a record only once it is asked for, and those that were used
 //! often lie together.
@@ -82,14 +82,14 @@ impl Vm {
 
 /// The files of the platform are there, and no class yet.
 pub fn boot(vm: &mut Vm) {
-    vm.near.boot = vm.host.vault("tempat", None).and_then(|b| read(&b)).unwrap_or_default();
+    vm.near.boot = vm.host.vault("places", None).and_then(|b| read(&b)).unwrap_or_default();
     for d in vm.dexes.iter_mut() { apply(&vm.near.boot, d); }
 }
 /// These files have come. The first ones say which app it is.
 pub fn came(vm: &mut Vm, files: &[u32]) {
     if vm.near.name.is_empty() {
         let Some(p) = files.first().map(|d| vm.dexes[*d as usize].name.clone()) else { return };
-        vm.near.name = format!("tempat-{:08x}", crate::dex::hash_bytes(p.split('!').next().unwrap().as_bytes()));
+        vm.near.name = format!("places-{:08x}", crate::dex::hash_bytes(p.split('!').next().unwrap().as_bytes()));
         vm.near.own = vm.host.vault(&vm.near.name, None).and_then(|b| read(&b)).unwrap_or_default();
     }
     for d in files { apply(&vm.near.own, &mut vm.dexes[*d as usize]); }
@@ -159,8 +159,8 @@ fn write(vm: &mut Vm) {
     }
     let [boot, own] = l;
     // the platform: together with what other apps had of it
-    let old = vm.host.vault("tempat", None).and_then(|b| read(&b)).unwrap_or_default();
-    keep(vm, "tempat", merge(boot, &old, false, MOST_BOOT), &old);
+    let old = vm.host.vault("places", None).and_then(|b| read(&b)).unwrap_or_default();
+    keep(vm, "places", merge(boot, &old, false, MOST_BOOT), &old);
     if !vm.near.name.is_empty() {
         let name = vm.near.name.clone();
         // from the list of the start: how many starts did without a class is counted once in each

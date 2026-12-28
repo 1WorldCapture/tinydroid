@@ -12,6 +12,8 @@ import android.widget.*;
 import com.android.internal.app.*;
 import java.util.*;
 
+import static tinydroid.Sys.tr;
+
 /** Language and region of the device, its time zone, and how its clock counts. As long as nobody has chosen something it has what the computer has. */
 public final class Tempat extends Activity implements LocalePickerWithRegion.LocaleSelectedListener {
     static final String PAGE = "tinydroid.Tempat";
@@ -23,28 +25,29 @@ public final class Tempat extends Activity implements LocalePickerWithRegion.Loc
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        // (another language makes this screen anew: Store.screen)
+        names = null;
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(-1);
-        TextView title = text("Bahasa dan waktu", 20, -1);
+        TextView title = text(tr("Language and time"), 20, -1);
         title.setGravity(Gravity.CENTER_VERTICAL); title.setBackgroundColor(Browse.DEEP); title.setPaddingRelative(dp(20), dp(24), dp(20), 0);
         root.addView(title, new LinearLayout.LayoutParams(-1, dp(80)));
         page = new LinearLayout(this); page.setOrientation(LinearLayout.VERTICAL);
-        search = new EditText(this); search.setHint("Cari bahasa"); search.setSingleLine();
+        search = new EditText(this); search.setHint(tr("Search languages")); search.setSingleLine();
         // the list is a part of Android, and knows how to look for a word
         search.addTextChangedListener(new Typed(w -> { Fragment f = getFragmentManager().findFragmentById(LIST); if (f instanceof LocalePickerWithRegion) ((LocalePickerWithRegion) f).onQueryTextChange(w); }));
         FrameLayout list = new FrameLayout(this); list.setId(LIST);
         root.addView(page); root.addView(search); root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
         getFragmentManager().addOnBackStackChangedListener(this::show);
-        String pc = "Seperti komputer: ";
-        row(page, "Bahasa dan wilayah", () -> (Setelan.languages().isEmpty() ? pc : "") + name(Boot.locale()), v -> {
+        row(page, tr("Language and region"), () -> like(Setelan.languages(), name(Boot.locale())), v -> {
             PopupMenu m = new PopupMenu(this, v);
-            m.getMenu().add("Seperti komputer").setOnMenuItemClickListener(i -> { Setelan.languages(""); show(); return true; });
-            m.getMenu().add("Pilih bahasa").setOnMenuItemClickListener(i -> { getFragmentManager().beginTransaction().replace(LIST, LocalePickerWithRegion.createLanguagePicker(this, this, false)).addToBackStack("bahasa").commit(); return true; });
+            m.getMenu().add(tr("Same as the computer")).setOnMenuItemClickListener(i -> { Setelan.languages(""); show(); return true; });
+            m.getMenu().add(tr("Choose a language")).setOnMenuItemClickListener(i -> { getFragmentManager().beginTransaction().replace(LIST, LocalePickerWithRegion.createLanguagePicker(this, this, false)).addToBackStack("languages").commit(); return true; });
             m.show();
         });
-        row(page, "Zona waktu", () -> (Setelan.zone().isEmpty() ? pc : "") + zone(TimeZone.getDefault().getID()), v -> zones());
-        row(page, "Format 24 jam", () -> android.text.format.DateFormat.getTimeFormat(this).format(new Date()), v -> { Settings.get().put("system", "time_12_24", android.text.format.DateFormat.is24HourFormat(this) ? "12" : "24"); show(); });
+        row(page, tr("Time zone"), () -> like(Setelan.zone(), zone(TimeZone.getDefault().getID())), v -> zones());
+        row(page, tr("24-hour format"), () -> android.text.format.DateFormat.getTimeFormat(this).format(new Date()), v -> { Settings.get().put("system", "time_12_24", android.text.format.DateFormat.is24HourFormat(this) ? "12" : "24"); show(); });
         setContentView(root);
         show();
     }
@@ -57,7 +60,7 @@ public final class Tempat extends Activity implements LocalePickerWithRegion.Loc
         page.setVisibility(list ? View.GONE : View.VISIBLE); search.setVisibility(list ? View.VISIBLE : View.GONE);
         for (Runnable r : all) r.run();
     }
-    @Override public void onConfigurationChanged(android.content.res.Configuration c) { super.onConfigurationChanged(c); names = null; show(); }
+    @Override public void onConfigurationChanged(android.content.res.Configuration c) { super.onConfigurationChanged(c); show(); }
     private interface Word { void now(String w); }
     private static class Typed implements TextWatcher {
         final Word w; Typed(Word w) { this.w = w; }
@@ -66,6 +69,7 @@ public final class Tempat extends Activity implements LocalePickerWithRegion.Loc
         public void afterTextChanged(Editable s) { w.now(s.toString()); }
     }
     private interface Says { String now(); }
+    private static String like(String chosen, String s) { return chosen.isEmpty() ? tr("Same as the computer: {0}", s) : s; }
     private void row(LinearLayout l, String name, Says about, View.OnClickListener tap) {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.VERTICAL); r.setPadding(dp(20), dp(12), dp(20), dp(12));
@@ -96,12 +100,12 @@ public final class Tempat extends Activity implements LocalePickerWithRegion.Loc
         ArrayAdapter<Z> a = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, l);
         LinearLayout v = new LinearLayout(this);
         v.setOrientation(LinearLayout.VERTICAL); v.setPadding(dp(16), dp(8), dp(16), 0);
-        EditText e = new EditText(this); e.setHint("Cari kota"); e.setSingleLine();
+        EditText e = new EditText(this); e.setHint(tr("Search cities")); e.setSingleLine();
         ListView q = new ListView(this); q.setAdapter(a);
         v.addView(e); v.addView(q, new LinearLayout.LayoutParams(-1, dp(360)));
         // a word in the middle counts, too
         e.addTextChangedListener(new Typed(t -> { String w = t.trim().toLowerCase(); List<Z> f = new ArrayList<>(); for (Z z : l) if (z.says.toLowerCase().contains(w) || z.id.toLowerCase().replace('_', ' ').contains(w)) f.add(z); q.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, f)); }));
-        AlertDialog d = new AlertDialog.Builder(this).setTitle("Zona waktu").setView(v).setNegativeButton("Batal", null).setNeutralButton("Seperti komputer", (x, i) -> { Setelan.zone(""); show(); }).create();
+        AlertDialog d = new AlertDialog.Builder(this).setTitle(tr("Time zone")).setView(v).setNegativeButton(tr("Cancel"), null).setNeutralButton(tr("Same as the computer"), (x, i) -> { Setelan.zone(""); show(); }).create();
         q.setOnItemClickListener((p, x, i, id) -> { Setelan.zone(((Z) p.getItemAtPosition(i)).id); d.dismiss(); show(); });
         d.show();
     }

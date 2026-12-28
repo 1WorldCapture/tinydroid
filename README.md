@@ -40,7 +40,7 @@ and open http://localhost:8080.
     adb install app-debug.apk
     adb logcat
 
-Android Studio, Gradle, Flutter and React Native find the device like any other. `logcat`, `am instrument`, `run-as`, `forward` and `reverse` work, and your app reaches the computer as `10.0.2.2`, as in the official emulator. Only a debugger (JDWP) is missing so far. [More about adb](docs/usage.md#developing-with-adb)
+Android Studio, Gradle, Flutter and React Native find the device like any other. On Linux, start it with `--adb` for that. `logcat`, `am instrument`, `run-as`, `forward` and `reverse` work, and your app reaches the computer as `10.0.2.2`, as in the official emulator. Only a debugger (JDWP) is missing so far. [More about adb](docs/usage.md#developing-with-adb)
 
 ## How it fits into 50 MB
 
@@ -69,7 +69,7 @@ Not there: camera, Bluetooth, Google Play and everything that needs it, 32-bit l
 
 ## Contributing
 
-An app that does not work is the most useful report there is: its name, where to get it, and the log. [CONTRIBUTING.md](CONTRIBUTING.md) says how to build, test and send a change. [Documentation](docs/)
+An app that does not work is the most useful report there is: its name, where to get it, and the log. [CONTRIBUTING.md](CONTRIBUTING.md) says how to build, test and send a change. Tinydroid speaks English and Indonesian so far, and [another language is one text file](CONTRIBUTING.md#translating). [Documentation](docs/)
 
 ## Support
 

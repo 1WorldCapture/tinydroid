@@ -182,7 +182,7 @@ fn within(pc: &str, r: &str) -> (String, bool) {
     if real.starts_with(pc) { (p, !r.is_empty()) } else { (format!("{pc}/.outside/."), false) }
 }
 /// Where the guest sees that folder
-const PC: &str = "/storage/emulated/0/Komputer";
+const PC: &str = "/storage/emulated/0/Computer";
 /// An open file: its name for the guest, whether it is only in memory, and whether somebody writes to it without calling
 struct F { fd: i32, name: String, ram: bool, mapped: bool }
 /// How long the disk may be without what somebody asked to be written, in ns
@@ -312,7 +312,7 @@ impl HostFs {
             return std::fs::remove_dir(a).map_err(e);
         }
         if let Some(t) = self.link(a) { if !self.inside(b) { std::fs::rename(t, b).map_err(e)?; return std::fs::remove_file(a).map_err(e); } }
-        let t = format!("{b}.pindah");
+        let t = format!("{b}.moving");
         let n = std::fs::copy(a, &t).map_err(|x| { let _ = std::fs::remove_file(&t); e(x) })?;
         let ram = self.inside(b);
         disk::wrote(b.strip_prefix(if ram { &self.ram } else { &self.data }).unwrap_or(b), n as usize, ram);
@@ -473,7 +473,7 @@ impl Fs for HostFs {
         if unsafe { libc::ftruncate(self.fd(h)?, len as i64) } < 0 { Err(last()) } else { Ok(()) }
     }
     fn sync(&mut self) { for (_, (d, _)) in std::mem::take(&mut self.later) { unsafe { libc::sync_file_range(d, 0, 0, 2); libc::close(d); } } }
-    fn list(&mut self, path: &str) -> Result<Vec<String>, i32> { self.letters(path, true); let mut v = names(&self.real(path).0)?; if crate::vault::above(path) { v.retain(|n| !crate::vault::ours(&format!("{}/{n}", norm(path)))); } let pre = format!("{}/", norm(path)); v.extend(self.extra.keys().filter_map(|k| k.strip_prefix(&pre)).filter(|k| !k.contains('/')).map(|k| k.to_string())); if self.pc.is_some() && matches!(pre.as_str(), "/sdcard/" | "/storage/emulated/0/") { v.push("Komputer".into()); } v.sort(); v.dedup(); Ok(v) }
+    fn list(&mut self, path: &str) -> Result<Vec<String>, i32> { self.letters(path, true); let mut v = names(&self.real(path).0)?; if crate::vault::above(path) { v.retain(|n| !crate::vault::ours(&format!("{}/{n}", norm(path)))); } let pre = format!("{}/", norm(path)); v.extend(self.extra.keys().filter_map(|k| k.strip_prefix(&pre)).filter(|k| !k.contains('/')).map(|k| k.to_string())); if self.pc.is_some() && matches!(pre.as_str(), "/sdcard/" | "/storage/emulated/0/") { v.push("Computer".into()); } v.sort(); v.dedup(); Ok(v) }
     fn mkdir(&mut self, path: &str) -> Result<(), i32> { let (p, w) = self.real(path); if !w { return Err(30); } std::fs::create_dir(p).map_err(e) }
     fn remove(&mut self, path: &str, dir: Option<bool>) -> Result<(), i32> {
         let (p, w) = self.real(path);

@@ -17,7 +17,7 @@ pub const GC: usize = 7;
 /// Taking over what is in the last picture already
 pub const COPY: usize = 8;
 const KINDS: usize = 9;
-const NAMES: [&str; KINDS] = ["ARM", "OpenGL", "fungsi sistem", "kernel", "cari perubahan", "menggambar", "ke jendela", "GC", "menyalin"];
+const NAMES: [&str; KINDS] = ["ARM", "OpenGL", "system functions", "kernel", "finding changes", "drawing", "to the window", "GC", "copying"];
 /// How long slow pictures are looked at, and how long nobody looks after that
 const SPELL: u64 = 5_000_000_000;
 const PAUSE: u64 = 20_000_000_000;
@@ -166,9 +166,9 @@ impl Late {
     }
     fn tell(&self, vm: &Vm) -> String {
         let per = |ns: u64| format!("{:.1}", ns as f64 / 1e6 / self.n as f64);
-        let mut s = format!("gambar terlambat: {}, rata-rata {} ms, paling lama {:.0}: main bekerja {}, siap tetapi menunggu {}, menunggu thread lain {}, GC {}", self.n, per(self.ns), self.worst as f64 / 1e6, per(self.sum[0]), per(self.sum[1]), per(self.sum[2]), per(self.sum[3]));
-        if self.opened.0 != 0 { let _ = write!(s, "; {} halaman dibuka lagi, {} ms", self.opened.0 / self.n as u64, per(self.opened.1)); }
-        for (l, all, own) in [(&self.works, "main bekerja di", "paling dalam"), (&self.waits, "main menunggu di", "")] {
+        let mut s = format!("late frames: {}, {} ms on average, {:.0} at most: main works {}, is ready but waits {}, waits for another thread {}, GC {}", self.n, per(self.ns), self.worst as f64 / 1e6, per(self.sum[0]), per(self.sum[1]), per(self.sum[2]), per(self.sum[3]));
+        if self.opened.0 != 0 { let _ = write!(s, "; {} pages opened again, {} ms", self.opened.0 / self.n as u64, per(self.opened.1)); }
+        for (l, all, own) in [(&self.works, "main works in", "innermost"), (&self.waits, "main waits in", "")] {
             let sum: u32 = l.values().map(|x| x.1).sum();
             if sum < 2000 * self.n { continue; }
             let mut v: Vec<_> = l.iter().map(|(m, x)| (*m, *x)).collect();
@@ -227,19 +227,18 @@ fn held(vm: &mut Vm, now: u64, on: bool) {
     (k.again, k.told) = (now + PAUSE, h.told + 1);
     h.list.sort_by_key(|x| std::cmp::Reverse(x.4));
     let ms = |t: u64| format!("{:.1}", t as f64 / 1e6);
-    let mut s = format!("tertahan dalam {:.0} detik: main siap tetapi menunggu paling lama {} ms{}", (now - h.at) as f64 / 1e9, ms(h.waited), if h.who.is_empty() { String::new() } else { format!(" (sesudah {})", h.who) });
-    for x in h.list.iter().take(5) { let _ = write!(s, "; {} (nice {}) {}x sampai {} ms di {}{}", x.0.chars().take(24).collect::<String>(), x.1, x.3, ms(x.4), called(vm, x.2), if x.5 != 0 { format!(", GC {} ms", ms(x.5)) } else { String::new() }); }
-    const SORTS: [&str; 4] = ["kecil", "penuh", "sebagian", "akhir"];
-    const NAMES: [&str; PARTS.len()] = ["akar", "menandai", "acuan lemah", "teks", "monitor", "memindahkan", "akar lagi", "merapikan", "semua akar"];
+    let mut s = format!("held up in {:.0} seconds: main is ready but waits {} ms at most{}", (now - h.at) as f64 / 1e9, ms(h.waited), if h.who.is_empty() { String::new() } else { format!(" (after {})", h.who) });
+    for x in h.list.iter().take(5) { let _ = write!(s, "; {} (nice {}) {}x up to {} ms in {}{}", x.0.chars().take(24).collect::<String>(), x.1, x.3, ms(x.4), called(vm, x.2), if x.5 != 0 { format!(", GC {} ms", ms(x.5)) } else { String::new() }); }
+    const SORTS: [&str; 4] = ["minor", "full", "step", "last"];
     let _ = write!(s, "; GC {} ms", ms(h.gcs.iter().map(|x| x.1).sum()));
     for (n, x) in SORTS.iter().zip(h.gcs).filter(|(_, x)| x.0 != 0) { let _ = write!(s, ", {n} {}x {} ms", x.0, ms(x.1)); }
-    let _ = write!(s, ", jeda terlama {} ms", ms(h.pause));
+    let _ = write!(s, ", longest pause {} ms", ms(h.pause));
     if h.pause >= LONG {
-        let mut l: Vec<_> = NAMES.iter().zip(h.which.1).filter(|x| x.1 > h.pause / 10).collect();
+        let mut l: Vec<_> = PARTS.iter().zip(h.which.1).filter(|x| x.1 > h.pause / 10).collect();
         l.sort_by_key(|x| std::cmp::Reverse(x.1));
         let _ = write!(s, " ({}: {})", SORTS[h.which.0], l.iter().map(|(n, t)| format!("{n} {}", ms(*t))).collect::<Vec<_>>().join(", "));
     }
-    let _ = write!(s, "; memampatkan memori {}x {} ms, terlama {} ms ({})", h.packs, ms(h.pack), ms(h.most.0), h.most.1);
+    let _ = write!(s, "; packing memory {}x {} ms, {} ms at most ({})", h.packs, ms(h.pack), ms(h.most.0), h.most.1);
     vm.log(5, "tinydroid", &s);
     if h.late.n > 1 { let s = h.late.tell(vm); vm.log(5, "tinydroid", &s); }
 }
@@ -290,28 +289,28 @@ pub fn tick(vm: &mut Vm, now: u64) {
     let mut l = l;
     l.t[GC] = (l.t[GC] as f64 / 1e6 * per) as u64;
     let f = |t: u64| t as f64 / per / n;
-    let mut s = format!("{:.1} gambar per detik, {:.1} ms per gambar:", n * 1000. / ms, ms / n);
+    let mut s = format!("{:.1} frames per second, {:.1} ms per frame:", n * 1000. / ms, ms / n);
     for k in 0..KINDS { if l.t[k] != 0 { let _ = write!(s, " {} {:.1}", NAMES[k], f(l.t[k])); if matches!(k, GL | OWN | KERNEL) { let _ = write!(s, " ({:.0}x)", l.n[k] as f64 / n); } if k == ARM {
         let mut e = l.each.clone();
         e.sort_by_key(|x| std::cmp::Reverse(x.1));
         let w: Vec<String> = e.iter().take(6).filter(|x| f(x.1) >= 0.05).map(|x| format!("{} {:.1}", vm.threads.get(x.0 as usize).and_then(|t| t.as_ref()).map_or("?".into(), |t| t.name.chars().take(24).collect::<String>()), f(x.1))).collect();
         let _ = write!(s, " [{}]", w.join(", "));
-    } if k == PAINT { let _ = write!(s, " ({:.0} ribu piksel, {:.0} ribu digeser)", l.px as f64 / n / 1000., l.gone as f64 / n / 1000.); } s.push(','); } }
+    } if k == PAINT { let _ = write!(s, " ({:.0} thousand pixels, {:.0} thousand moved)", l.px as f64 / n / 1000., l.gone as f64 / n / 1000.); } s.push(','); } }
     // all that threads did, without what is above, is Java
     let mut ran: Vec<(u64, &str)> = vm.threads.iter().flatten().map(|t| (t.ns - l.ran.iter().find(|x| x.0 == t.id).map_or(0, |x| x.1.min(t.ns)), t.name.as_str())).collect();
     let all: u64 = ran.iter().map(|x| x.0).sum();
     let known = l.t.iter().sum::<u64>() as f64 / per;
     ran.sort_by_key(|x| std::cmp::Reverse(x.0));
     let w: Vec<String> = ran.iter().take(6).map(|x| (x.0 as f64 / 1e6 / n, x.1)).filter(|x| x.0 >= 0.1).map(|x| format!("{} {:.1}", x.1.chars().take(24).collect::<String>(), x.0)).collect();
-    let _ = write!(s, " Java {:.1}, menganggur {:.1}; utas: {}", ((all as f64 / 1e6 - known) / n).max(0.), l.idle as f64 / 1e6 / n, w.join(", "));
+    let _ = write!(s, " Java {:.1}, idle {:.1}; threads: {}", ((all as f64 / 1e6 - known) / n).max(0.), l.idle as f64 / 1e6 / n, w.join(", "));
     let r = l.row;
-    if r.n > 0 { let _ = write!(s, "; terlambat {} dari {}, paling lama {} ms", r.late, r.n, r.worst / 1_000_000); }
+    if r.n > 0 { let _ = write!(s, "; late {} of {}, {} ms at most", r.late, r.n, r.worst / 1_000_000); }
     let e = std::mem::take(&mut vm.ext.fw.pulse.even);
-    if e.all > 0 { let _ = write!(s, "; tidak rata {} dan tidak terlihat {} dari {}", e.uneven, e.lost, e.all); }
+    if e.all > 0 { let _ = write!(s, "; uneven {} and not seen {} of {}", e.uneven, e.lost, e.all); }
     let (all, late) = crate::gl::host::lagged();
-    if all > 0 { let _ = write!(s, "; kartu grafis terlambat {late} dari {all}"); }
+    if all > 0 { let _ = write!(s, "; graphics card late {late} of {all}"); }
     let (w, h) = (vm.ext.fw.screen.w, vm.ext.fw.screen.h);
-    let _ = write!(s, "; layar {w}x{h}{}", vm.host.way(count));
+    let _ = write!(s, "; screen {w}x{h}{}", vm.host.way(count));
     vm.log(5, "tinydroid", &s);
     vm.ext.fw.ledger = Ledger { slow: keep.slow + !game as u32, told: keep.told + game as u32, ..keep };
     if game { begin(vm, now); }
@@ -334,7 +333,7 @@ pub fn there(vm: &mut Vm, now: u64) {
         if l.began != 0 { if let Some(Some(t)) = vm.threads.get(vm.main_tid as usize) { l.worked(vm, t, now, 0); } }
         let one = l.there(now, every, p, vm.ext.fw.pulse.cost.as_mut());
         vm.ext.fw.held.late = l;
-        if let Some(o) = one { if SINGLE.with(|s| *s.get_or_init(|| std::env::var_os("TINYDROID_JANK").is_some())) { let s = o.tell(vm); vm.log(5, "satu", &s); } }
+        if let Some(o) = one { if SINGLE.with(|s| *s.get_or_init(|| std::env::var_os("TINYDROID_JANK").is_some())) { let s = o.tell(vm); vm.log(5, "one", &s); } }
     }
     let l = &mut vm.ext.fw.ledger;
     if l.there(now, every) && !vm.ext.fw.game { vm.ext.fw.ledger.until = now + SPELL; }

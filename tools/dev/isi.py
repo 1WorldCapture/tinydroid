@@ -5,7 +5,7 @@ import re, sys
 t = open(sys.argv[1], errors='replace').read()
 how = sys.argv[2] if len(sys.argv) > 2 else 'each'
 items, name = [], ''
-for m in re.finditer(r'^== (.*)$|([\d.]+) isi: rss ([\d.]+), files ([\d.]+)\n((?:.*\n){1,20}?store ([\d.]+) [^\n]*\n[^\n]*Isinya: ([^\n]*))|([\d.]+) pages open.*?; Count \{([^}]*)\}, (\d+) ms(?:, loop (\d+) ms, all (\d+) ms)?| jank \S+: (\d+) pictures, .*? together (\d+) ms.*?; seen ([\d.]+) a second, (\d+)% uneven, ([\d.]+) ms off', t, re.M):
+for m in re.finditer(r'^== (.*)$|([\d.]+) isi: rss ([\d.]+), files ([\d.]+)\n((?:.*\n){1,20}?store ([\d.]+) [^\n]*\n[^\n]*What it has: ([^\n]*))|([\d.]+) pages open.*?; Count \{([^}]*)\}, (\d+) ms(?:, loop (\d+) ms, all (\d+) ms)?| jank \S+: (\d+) pictures, .*? together (\d+) ms.*?; seen ([\d.]+) a second, (\d+)% uneven, ([\d.]+) ms off', t, re.M):
     if m.group(1) is not None: name = m.group(1); continue
     if m.group(13): items.append(('jank', name, tuple(float(x) for x in m.groups()[12:]))); continue
     if m.group(2):

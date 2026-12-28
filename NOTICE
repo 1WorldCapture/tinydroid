@@ -162,7 +162,7 @@ Part 2  Parts of the source code of Tinydroid that follow the work of others
 The source code of Tinydroid was written for it. The parts below take over tables or texts of
 others, or follow their code closely, in another language and changed. For these parts the notices
 of the originals are kept here. A name such as gfx/raster.rs means core/src/gfx/raster.rs; names
-that begin with java, host or tools are complete.
+that begin with java, host, lang, apps or tools are complete.
 
   Android Open Source Project: the tables of the providers, texts of messages and commands in
     java/tinydroid (Dates, Texts, Index, Media, Docs, Settings, Access, Calls, Adb, Installer, Pm,
@@ -179,6 +179,12 @@ that begin with java, host or tools are complete.
   Android Open Source Project, single messages: Am, Bundles, Codec, Extract, Jobs, Loud, Meta, Misc,
     Muxer, Notes, Ops, People, Player, Probe, Safe, Shortcuts, Small and Vpn in java/tinydroid;
     loader.rs, natives/mh.rs, natives/dump.rs, fw/audio.rs, fw/device.rs, fw/graphics.rs, fw/view.rs
+      Copyright (C) 2005-2020 The Android Open Source Project
+    Licence: [Apache-2.0]
+
+  Android Open Source Project, words for people that Android has as well, in English and Indonesian
+    (questions for permissions, buttons, names of settings): lang/id.txt, and the files of
+    java/tinydroid and apps/home that show them
       Copyright (C) 2005-2020 The Android Open Source Project
     Licence: [Apache-2.0]
 

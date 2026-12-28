@@ -130,7 +130,7 @@ public abstract class Installer extends IPackageInstaller.Stub {
         File[] l = dir.listFiles();
         if (l != null) for (File f : l) try { has.add(String.valueOf(PackageParser.parseApkLite(f, 0).splitName)); } catch (PackageParser.PackageParserException e) { }
         int n = 0;
-        for (String o : Bundles.parts(a.file)) { String k; try { k = String.valueOf(PackageParser.parseApkLite(new File(o), 0).splitName); } catch (PackageParser.PackageParserException e) { continue; } if (!has.contains(k)) Store.copy(new File(o), new File(dir, ".lama" + n++)); }
+        for (String o : Bundles.parts(a.file)) { String k; try { k = String.valueOf(PackageParser.parseApkLite(new File(o), 0).splitName); } catch (PackageParser.PackageParserException e) { continue; } if (!has.contains(k)) Store.copy(new File(o), new File(dir, ".old" + n++)); }
     }
     /** What the user said about a session */
     public void setPermissionsResult(int id, boolean yes) {

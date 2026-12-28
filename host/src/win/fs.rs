@@ -218,7 +218,7 @@ fn inside(pc: &[u16], r: &str) -> (Vec<u16>, bool) {
     if real.starts_with(path(pc)) { (o, !r.is_empty()) } else { let mut o = pc.to_vec(); o.extend("\\.outside\\x".encode_utf16()); (o, false) }
 }
 /// Where the guest sees that folder
-const PC: &str = "/storage/emulated/0/Komputer";
+const PC: &str = "/storage/emulated/0/Computer";
 /// The number that Windows has for a file. Some disks have none for theirs (a "Dev Drive" says -1), and with FAT it changes when the file moves.
 type Id = (u32, u32);
 fn id(h: H) -> Option<Id> { info(h).and_then(|i| number(&i)) }
@@ -547,7 +547,7 @@ impl Fs for HostFs {
         let mut v: Vec<String> = names(&p).map_err(errno)?.iter().map(|n| wild(n)).filter(|s| s != "." && s != "..").collect();
         let pre = format!("{}/", norm(path));
         v.extend(self.extra.keys().chain(self.links.keys()).filter_map(|k| k.strip_prefix(&pre)).filter(|k| !k.contains('/')).map(|k| k.to_string()));
-        if self.pc.is_some() && matches!(pre.as_str(), "/sdcard/" | "/storage/emulated/0/") { v.push("Komputer".into()); }
+        if self.pc.is_some() && matches!(pre.as_str(), "/sdcard/" | "/storage/emulated/0/") { v.push("Computer".into()); }
         if crate::vault::above(path) { v.retain(|n| !crate::vault::ours(&format!("{pre}{n}"))); }
         v.sort();
         v.dedup();

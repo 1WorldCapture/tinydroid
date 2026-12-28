@@ -10,7 +10,7 @@ const CHECK: &[&str] = if cfg!(windows) { &["system/etc/check/suite.apk", "syste
 /// The version it was of, if it had to be put right: for the log
 pub static WAS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 /// Says which version the image is of, for a glance at each start
-const STAMP: &str = "system/etc/tinydroid.versi";
+const STAMP: &str = "system/etc/tinydroid.version";
 fn stamp() -> String { format!("{} {:016x}\n", env!("CARGO_PKG_VERSION"), OWN.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100_0000_01b3))) }
 /// None: all is as it has to be. Otherwise which version the image was of, and whether it could be put right.
 pub fn mend(sys: &str) -> Option<(String, Result<(), String>)> {
@@ -20,12 +20,14 @@ pub fn mend(sys: &str) -> Option<(String, Result<(), String>)> {
     if was == now { return None; }
     let put = || -> Result<(), String> {
         let z = Zip::parse(OWN, "own.zip").ok_or("own.zip")?;
+        // no stamp until all of it is there. The first name is that of older versions: who goes back to one of them needs its files again
+        for n in "tinydroid.versi tinydroid.version".split(' ') { let _ = std::fs::remove_file(format!("{sys}/system/etc/{n}")); }
         for f in FILES.iter().chain(CHECK) {
             let b = z.read(f).ok_or(*f)?;
             let p = format!("{sys}/{f}");
             if let Some((d, _)) = p.rsplit_once('/') { let _ = std::fs::create_dir_all(d); }
             if crate::disk::read(&p).is_ok_and(|o| o == *b) { continue; }
-            let t = format!("{p}.baru");
+            let t = format!("{p}.new");
             std::fs::write(&t, &b).and_then(|_| std::fs::rename(&t, &p)).map_err(|e| { let _ = std::fs::remove_file(&t); format!("{p}: {e}") })?;
         }
         std::fs::write(&at, &now).map_err(|e| format!("{at}: {e}"))

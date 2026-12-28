@@ -9,6 +9,7 @@ use super::window::{ask, aware, say, CLASS};
 use crate::one::{Claim, TAKEN};
 use std::sync::atomic::*;
 use std::time::{Duration, Instant};
+use tinydroid_core::tr;
 
 #[link(name = "kernel32")]
 extern "system" {
@@ -174,17 +175,17 @@ pub fn meet(mut have: bool, files: &[String]) -> Option<i32> {
         let (there, late) = (unsafe { find() }, t.elapsed().as_secs());
         match there {
             None if have => return None,
-            _ if until.is_some_and(|u| Instant::now() > u) => { say("Tinydroid yang lain tidak berakhir. Akhiri lewat Task Manager, lalu coba lagi."); return Some(TAKEN); }
+            _ if until.is_some_and(|u| Instant::now() > u) => { say(&[tr!("The other Tinydroid doesn't close. End it in the Task Manager, then try again.")]); return Some(TAKEN); }
             _ if until.is_some() => {}
             Some((w, p, true)) => unsafe {
                 let mut v = 0;
                 if SendMessageTimeoutW(w, WELL, 0, 0, 2, 3000, &mut v) == 0 {
                     match GetLastError() {
                         // Windows lets nobody talk to a program with more rights
-                        5 => { say("Tinydroid sudah berjalan di komputer ini, sebagai administrator. Satu komputer hanya bisa menjalankan satu."); return Some(TAKEN); }
+                        5 => { say(&[tr!("Tinydroid is already running on this computer, as administrator. A computer can only run one.")]); return Some(TAKEN); }
                         // no answer in time
                         0 | 1460 => {
-                            if ask("Tinydroid yang dibuka sebelumnya macet.\n\nAkhiri yang lama dan mulai lagi?", 0x34) != 6 { return Some(TAKEN); }
+                            if ask(&[tr!("The Tinydroid that was opened before is stuck."), tr!("End it and start again?")], 0x34) != 6 { return Some(TAKEN); }
                             let h = OpenProcess(1, 0, p);
                             TerminateProcess(h, 1);
                             if h != 0 { CloseHandle(h); }
@@ -196,20 +197,20 @@ pub fn meet(mut have: bool, files: &[String]) -> Option<i32> {
                     continue;
                 }
                 if v != version() && !stays {
-                    let old = if v >= 1_000_000_000 { format!("{}.{}.{}", v / 1_000_000 % 1000, v / 1000 % 1000, v % 1000) } else { "versi lain".into() };
-                    stays = ask(&format!("Tinydroid {old} masih terbuka.\n\nTutup yang itu dan buka Tinydroid {}?", env!("CARGO_PKG_VERSION")), 0x24) != 6;
+                    let old = if v >= 1_000_000_000 { tr!("Tinydroid {0} is still open.", format!("{}.{}.{}", v / 1_000_000 % 1000, v / 1000 % 1000, v % 1000)) } else { tr!("Another version of Tinydroid is still open.").into() };
+                    stays = ask(&[&old, &tr!("Close it and open Tinydroid {0}?", env!("CARGO_PKG_VERSION"))], 0x24) != 6;
                     // its app writes down first what it needs
                     if !stays { PostMessageW(w, 0x10, 0, 0); until = Some(Instant::now() + Duration::from_secs(20)); continue; }
                 }
                 if files.is_empty() { front(w); return Some(0); }
                 // one that changes to another app has no ear for a moment, and one that shows a dialog for files has none until that is closed
                 if tell(FILES, &files.join("\n")) { return Some(0); }
-                if late >= 10 { front(w); say("Tinydroid yang sudah terbuka tidak bisa menerima berkas sekarang. Coba lagi nanti."); return Some(TAKEN); }
+                if late >= 10 { front(w); say(&[tr!("The Tinydroid that is open can't take files right now. Try again later.")]); return Some(TAKEN); }
             },
             // it starts just now, which takes long where a scanner for viruses reads all of it first
             Some(_) if late < 90 => {}
             None if late < 5 => {}
-            _ => { say("Tinydroid sudah berjalan di komputer ini, tanpa jendela, pada pengguna lain atau di dalam sandbox. Satu komputer hanya bisa menjalankan satu."); return Some(TAKEN); }
+            _ => { say(&[tr!("Tinydroid is already running on this computer: without a window, for another user or in a sandbox. A computer can only run one.")]); return Some(TAKEN); }
         }
         std::thread::sleep(Duration::from_millis(50));
     }

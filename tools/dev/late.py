@@ -19,7 +19,7 @@ for l in open(samples):
         if len(S) > 1 and S[-1][0] < S[-2][0]: S.pop(); break
 # A picture is done shortly after its last sample. How long it took says the ledger; what was before that is a pause, which is long if somebody has just touched the screen
 if not least:
-    took = [sum(float(x) for x in re.findall(r'(?:main bekerja|tetapi menunggu|thread lain|GC) ([\d.]+)', l)) for l in re.findall(r' satu: (.*?, GC [\d.]+)', t)]
+    took = [sum(float(x) for x in re.findall(r'(?:main works|but waits|another thread|GC) ([\d.]+)', l)) for l in re.findall(r' one: (.*?, GC [\d.]+)', t)]
     if len(took) == len(late):
         took = dict(zip(sorted(late), took)); end = {}
         # (a sample inside the packer has only its own place and who came for a page, and the number of the picture before it: the clock says which one it is of)

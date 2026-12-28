@@ -24,7 +24,7 @@ impl Keys {
             let log = [-11i32 as u32, -12i32 as u32].map(|k| (k, GetStdHandle(k)));
             if pid == 0 || AttachConsole(pid) == 0 {
                 if AllocConsole() == 0 { return None; }
-                SetConsoleTitleW(wide("Konsol Tinydroid").as_ptr());
+                SetConsoleTitleW(wide("Tinydroid console").as_ptr());
             }
             for (k, h) in log { SetStdHandle(k, h); }
             let f = |n: &str| CreateFileW(wide(n).as_ptr(), 0xc000_0000, 3, 0, 3, 0, 0);

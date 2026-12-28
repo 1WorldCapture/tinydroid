@@ -40,7 +40,7 @@ There is no window on Linux. The screen is a page that only this computer can op
     ./tinydroid --serve 8080 --net                    # apps may use the network
     ./tinydroid --serve 8080 --net --adb              # and adb can connect
     ./tinydroid --serve 8080 --app app.apk            # install an APK for this run only
-    ./tinydroid --serve 8080 --share ~/Documents      # apps see that folder as /sdcard/Komputer
+    ./tinydroid --serve 8080 --share ~/Documents      # apps see that folder as /sdcard/Computer
 
 Files that you drop on the page go to the Download folder of the device, APKs are installed. What you copy into `storage/data/app` is installed as well. `storage` is made next to the program, or at the top of the source tree if the program was started from `target`.
 
@@ -95,7 +95,7 @@ The port is open to this computer only, and it does not ask for a key. The shell
 | `--serve PORT` | show the screen as a page at `http://localhost:PORT` |
 | `--app FILE` | install an APK for this run; can be given more than once. An archive (`.xapk` and so on) is installed for good |
 | `--net`, `--offline` | allow the network (Linux, off unless given), block it (Windows, on unless given) |
-| `--share FOLDER` | a folder of the computer that apps see as `/sdcard/Komputer` |
+| `--share FOLDER` | a folder of the computer that apps see as `/sdcard/Computer` |
 | `--adb [PORT]`, `--no-adb` | let `adb` connect, on port 5555 or another one; do not |
 | `--console` | a shell of the device in this terminal |
 | `--fps N` | frame rate for this run |
@@ -117,6 +117,10 @@ The port is open to this computer only, and it does not ask for a key. The shell
 | `--check [FILE]` | only on Windows: try all parts, see [below](#when-something-goes-wrong) |
 
 `tinydroid --help` lists them all. A development build has a few more, for tests.
+
+## Language
+
+Tinydroid speaks the language of the computer if it knows it, and otherwise English. So far it knows English and Indonesian; [another language is one text file](../CONTRIBUTING.md#translating). "Language and region" in Settings changes it at once, for Tinydroid and for the apps. The words of Android itself, such as Copy and Paste, are there in 80 languages. The log, the console and `--help` are always in English.
 
 ## Frame rate
 
@@ -198,7 +202,7 @@ These limits are part of the source code as well. [CONTRIBUTING.md](../CONTRIBUT
 
 The log is `storage\tinydroid.log` on Windows; on Linux it is printed. It can contain names of apps and addresses of web pages, so read it before you pass it on.
 
-On Windows, `Periksa.cmd` (or `--check`) tries all parts of Tinydroid on this computer in about two minutes, with a data folder that is deleted afterwards. The result is in `storage\pemeriksaan.txt` and contains no personal data.
+On Windows, `Periksa.cmd` (or `--check`) tries all parts of Tinydroid on this computer in about two minutes, with a data folder that is deleted afterwards. The result is in `storage\check.txt` and contains no personal data.
 
 If an app stops by itself, try it once with `--no-jit` and once with `--no-pack`. If one of the two helps, please say so in the report.
 

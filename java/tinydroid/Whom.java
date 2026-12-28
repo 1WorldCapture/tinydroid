@@ -7,6 +7,8 @@ import android.net.Uri;
 import android.os.*;
 import java.util.*;
 
+import static tinydroid.Sys.tr;
+
 /** One of the contacts, or one of their numbers or addresses, for an app that asks for it (ACTION_PICK). It may read that one, whether it may see the others or not. */
 public final class Whom extends Activity {
     private static final String DIR = "vnd.android.cursor.dir/", ITEM = "vnd.android.cursor.item/";
@@ -38,9 +40,9 @@ public final class Whom extends Activity {
                 rows.add(one ? Uri.parse("content://" + People.AUTH + "/contacts/lookup/" + x + "/" + c.getLong(0)) : ContentUris.withAppendedId(Uri.parse("content://" + People.AUTH + "/data"), c.getLong(0)));
             }
         } finally { Sys.caller(0); }
-        AlertDialog.Builder d = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert).setNegativeButton("Batal", (x, w) -> finish()).setOnCancelListener(x -> finish());
-        if (rows.isEmpty()) d.setMessage("Belum ada kontak di perangkat ini.");
-        else d.setTitle("Pilih kontak").setItems(names.toArray(new String[0]), (x, w) -> {
+        AlertDialog.Builder d = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert).setNegativeButton(tr("Cancel"), (x, w) -> finish()).setOnCancelListener(x -> finish());
+        if (rows.isEmpty()) d.setMessage(tr("There are no contacts on this device yet."));
+        else d.setTitle(tr("Choose a contact")).setItems(names.toArray(new String[0]), (x, w) -> {
             Uri u = rows.get(w);
             People.give(u);
             setResult(RESULT_OK, new Intent().setData(u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); finish();

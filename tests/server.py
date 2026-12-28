@@ -24,7 +24,8 @@ class N(socketserver.BaseRequestHandler):
     def handle(s):
         a = s.request.recv(100).decode()
         if a.startswith('akhir '):
-            with N.new: N.new.wait_for(lambda: a[6:] in N.ends, 3); s.request.sendall(N.ends.get(a[6:], 'masih ada').encode())
+            x = a.split(' ', 1)[1]
+            with N.new: N.new.wait_for(lambda: x in N.ends, 3); s.request.sendall(N.ends.get(x, 'masih ada').encode())
             return
         s.request.sendall(b'!'); got = b''
         try:

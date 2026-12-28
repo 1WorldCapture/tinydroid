@@ -244,17 +244,17 @@ class Sistem {
             // somebody says yes: only then it is there, and the system knows who has brought it. It goes in the same way
             byte[] a; try (InputStream i = s.getResources().openRawResource(R.raw.signed_v1)) { a = Suite.all(i); }
             File f = new File(s.getCacheDir(), "kecil.apk"); Files.write(f.toPath(), a); String n = s.getPackageManager().getPackageArchiveInfo(f.getPath(), 0).packageName; f.delete();
-            for (String say : new String[] { "Batal", "Pasang" }) {
+            for (String say : new String[] { "Cancel", "Install" }) {
                 int id = q.createSession(new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL));
                 try (PackageInstaller.Session x = q.openSession(id)) { try (OutputStream o = x.openWrite("base.apk", 0, a.length)) { o.write(a); x.fsync(o); } x.commit(to); }
                 Intent i = got.poll(8, java.util.concurrent.TimeUnit.SECONDS); eq(i.getIntExtra(PackageInstaller.EXTRA_STATUS, 99), PackageInstaller.STATUS_PENDING_USER_ACTION); eq(Lain.run("pm", "list", "packages", n)[1], "");
                 s.startActivity(i.getParcelableExtra(Intent.EXTRA_INTENT)); Touch.tap(s, say); i = got.poll(8, java.util.concurrent.TimeUnit.SECONDS);
-                eq(i.getIntExtra(PackageInstaller.EXTRA_STATUS, 99), say.equals("Batal") ? PackageInstaller.STATUS_FAILURE_ABORTED : PackageInstaller.STATUS_SUCCESS); eq(i.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME), n); Buku.until(s, s::hasWindowFocus);
+                eq(i.getIntExtra(PackageInstaller.EXTRA_STATUS, 99), say.equals("Cancel") ? PackageInstaller.STATUS_FAILURE_ABORTED : PackageInstaller.STATUS_SUCCESS); eq(i.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME), n); Buku.until(s, s::hasWindowFocus);
             }
             eq(Lain.run("pm", "list", "packages", "-i", n)[1], "package:" + n + "  installer=" + s.getPackageName() + "\n");
-            for (String say : new String[] { "Batal", "Hapus" }) {
+            for (String say : new String[] { "Cancel", "Uninstall" }) {
                 q.uninstall(n, to); Intent i = got.poll(8, java.util.concurrent.TimeUnit.SECONDS); eq(i.getIntExtra(PackageInstaller.EXTRA_STATUS, 99), PackageInstaller.STATUS_PENDING_USER_ACTION);
-                s.startActivity(i.getParcelableExtra(Intent.EXTRA_INTENT)); Touch.tap(s, say); eq(got.poll(8, java.util.concurrent.TimeUnit.SECONDS).getIntExtra(PackageInstaller.EXTRA_STATUS, 99), say.equals("Batal") ? PackageInstaller.STATUS_FAILURE_ABORTED : PackageInstaller.STATUS_SUCCESS); Buku.until(s, s::hasWindowFocus);
+                s.startActivity(i.getParcelableExtra(Intent.EXTRA_INTENT)); Touch.tap(s, say); eq(got.poll(8, java.util.concurrent.TimeUnit.SECONDS).getIntExtra(PackageInstaller.EXTRA_STATUS, 99), say.equals("Cancel") ? PackageInstaller.STATUS_FAILURE_ABORTED : PackageInstaller.STATUS_SUCCESS); Buku.until(s, s::hasWindowFocus);
             }
             eq(Lain.run("pm", "list", "packages", n)[1], "");
             s.unregisterReceiver(r);

@@ -1,7 +1,7 @@
 //! What earlier starts have learned, and work for pauses.
 //!
 //! Every start begins with nothing translated, and the first seconds of an app are those in which everything is wanted for the first time. So which methods
-//! were worth it is written down for each app, and for the platform: `panas-<app>` and `panas` in data/system, where no app sees them. At the next
+//! were worth it is written down for each app, and for the platform: `warm-<app>` and `warm` in data/system, where no app sees them. At the next
 //! start they are translated in pauses (`ahead`), the most used ones first. An app that was never open may bring a profile (assets/dexopt/baseline.prof).
 //!
 //! A method is known by the checksum of its DEX file and its number in there: of another version of the app nothing is taken over. Only classes that
@@ -224,7 +224,7 @@ fn find(vm: &mut Vm, k: Known) -> Option<MethodId> {
 fn app(vm: &Vm) -> Option<&str> { vm.dexes.iter().find(|d| d.loader != 0 && d.loader != u32::MAX && d.name.contains('!')).map(|d| d.name.split('!').next().unwrap()) }
 fn begin(vm: &mut Vm) -> bool {
     let Some(p) = app(vm) else { return false };
-    let name = format!("panas-{:08x}", crate::dex::hash_bytes(p.as_bytes()));
+    let name = format!("warm-{:08x}", crate::dex::hash_bytes(p.as_bytes()));
     let own = vm.host.vault(&name, None).and_then(|b| read(&b)).unwrap_or_default();
     let w = &mut vm.dj.warm;
     (w.name, w.state) = (name, if own.1.is_empty() { 2 } else { 1 });
@@ -286,7 +286,7 @@ fn write(vm: &mut Vm, at: u64) {
     let (all, old) = (w.sums.clone(), if w.state == 1 { &w.known[..] } else { &[] });
     let (own, light) = (merge(now, old, touched, MOST_KNOWN), !w.heavy);
     // the platform: together with what other apps had of it, whose numbers for the files may be others
-    let (osums, okeep, _) = vm.host.vault("panas", None).and_then(|b| read(&b)).unwrap_or_default();
+    let (osums, okeep, _) = vm.host.vault("warm", None).and_then(|b| read(&b)).unwrap_or_default();
     let here: Vec<Option<usize>> = osums.iter().map(|s| if sums.iter().any(|x| x.1 && x.0 == *s) { all.iter().position(|a| a == s) } else { None }).collect();
     let okeep: Vec<Known> = okeep.iter().filter_map(|k| here[k.slot as usize].map(|s| Known { slot: s as u8, ..*k })).collect();
     let boot = merge(boot, &okeep, false, MOST_BOOT);
@@ -296,7 +296,7 @@ fn write(vm: &mut Vm, at: u64) {
         let is = vm.host.vault(&name, None).and_then(|b| read(&b));
         if is.map_or(true, |(s, k, l)| l != light || !all.starts_with(&s) || differs(&k, &own)) { vm.host.vault(&name, Some(&bytes(&all, &own, light))); vm.dj.warm.writes += 1; }
     }
-    if differs(&okeep, &boot) { vm.host.vault("panas", Some(&bytes(&all, &boot, false))); vm.dj.warm.writes += 1; }
+    if differs(&okeep, &boot) { vm.host.vault("warm", Some(&bytes(&all, &boot, false))); vm.dj.warm.writes += 1; }
     vm.dj.warm.fresh = 0;
 }
 
@@ -318,7 +318,7 @@ fn brought(vm: &mut Vm) -> bool {
     // what is needed after the start first
     l.sort_by_key(|x| x.0);
     l.truncate(MOST_BROUGHT);
-    let (sums, boot, _) = vm.host.vault("panas", None).and_then(|b| read(&b)).unwrap_or_default();
+    let (sums, boot, _) = vm.host.vault("warm", None).and_then(|b| read(&b)).unwrap_or_default();
     let mut k: Vec<Known> = vec![];
     for b in boot { if let Some(slot) = vm.dj.warm.slot(sums[b.slot as usize]) { k.push(Known { slot, ..b }); } }
     k.extend(l.into_iter().map(|x| x.1));

@@ -116,8 +116,8 @@ pub fn said() -> String {
     let a = all();
     let ms = |d: Duration| d.as_secs_f64() * 1e3;
     let mut s = String::new();
-    if a.aside.0 != 0 { s = format!("; {} berkas dibuka di samping, rata-rata {:.1} ms, paling lama {:.0}", a.aside.0, ms(a.aside.1) / a.aside.0 as f64, ms(a.aside.2)); }
-    if a.here.0 != 0 { s.push_str(&format!("; {} berkas lambat dibuka, rata-rata {:.1} ms, paling lama {:.0}", a.here.0, ms(a.here.1) / a.here.0 as f64, ms(a.here.2))); }
+    if a.aside.0 != 0 { s = format!("; {} files opened on the side, {:.1} ms on average, {:.0} at most", a.aside.0, ms(a.aside.1) / a.aside.0 as f64, ms(a.aside.2)); }
+    if a.here.0 != 0 { s.push_str(&format!("; {} files that were slow to open, {:.1} ms on average, {:.0} at most", a.here.0, ms(a.here.1) / a.here.0 as f64, ms(a.here.2))); }
     s
 }
 

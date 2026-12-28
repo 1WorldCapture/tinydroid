@@ -1210,7 +1210,7 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         172 => 4321, 173 => 1, 155 | 156 => 4321, 174..=177 => uid as i64, 178 => if c.tid == vm.main_tid { 4321 } else { c.tid as i64 },
         96 => { c.clear_tid = a[0]; if c.tid == vm.main_tid { 4321 } else { c.tid as i64 } }
         93 | 94 => {
-            if nr == 94 { vm.log(6, "native", &format!("exit_group({}) from {}", a[0], "native code")); let r = report(vm, c, &Stop::Svc); vm.log(6, "native", &r); if a[0] as i32 != 0 { vm.ext.fw.cmds.push(format!("crash menutup dirinya sendiri (kode {})", a[0] as i32)); } return Err(Trap::Exit(a[0] as i32)); }
+            if nr == 94 { vm.log(6, "native", &format!("exit_group({}) from {}", a[0], "native code")); let r = report(vm, c, &Stop::Svc); vm.log(6, "native", &r); if a[0] as i32 != 0 { vm.ext.fw.cmds.push(format!("crash it closed itself, code {}", a[0] as i32)); } return Err(Trap::Exit(a[0] as i32)); }
             // the last thread of a program ends it
             if !vm.proc().exe.is_empty() && vm.proc().ctx.len() == 1 { return Err(Trap::Exit(a[0] as i32 & 255)); }
             // (whoever waits for its end looks at once at what it has written)

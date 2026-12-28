@@ -11,6 +11,8 @@ import java.util.*;
 import tinydroid.Browse;
 import tinydroid.Setelan;
 
+import static tinydroid.Sys.tr;
+
 /** What can be chosen: how many pictures a second, whether games may take what they want, and whether the status bar counts pictures. */
 public class Atur extends Activity {
     private final List<Runnable> marks = new ArrayList<>();
@@ -23,7 +25,7 @@ public class Atur extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.WHITE);
-        TextView title = text("Setelan", 20, Color.WHITE, "sans-serif-medium");
+        TextView title = text(tr("Settings"), 20, Color.WHITE, "sans-serif-medium");
         title.setGravity(Gravity.CENTER_VERTICAL); title.setBackgroundColor(Browse.DEEP); title.setPadding(dp(20), dp(24), dp(20), 0);
         root.addView(title, new LinearLayout.LayoutParams(-1, dp(80)));
         LinearLayout l = new LinearLayout(this);
@@ -33,47 +35,47 @@ public class Atur extends Activity {
         s.addView(l);
         root.addView(s, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        section(l, "Gambar per detik (FPS)");
-        String[] what = { "Hanya menggambar kalau ada yang berubah, seirama dengan monitor (sekitar 60). Paling hemat.", "Gerakan lebih kasar, CPU paling santai.", "Pas untuk kebanyakan monitor.", "Untuk monitor 90 Hz ke atas.", "Untuk monitor 120 Hz ke atas, paling berat." };
+        section(l, tr("Frames per second (FPS)"));
+        String[] what = { tr("Only draws when something has changed, in step with the monitor (about 60). Uses the least power."), tr("Less smooth, easiest on the CPU."), tr("Right for most monitors."), tr("For monitors with 90 Hz or more."), tr("For monitors with 120 Hz or more. Uses the most power.") };
         for (int i = 0; i < Setelan.FPS.length; i++) {
             int n = Setelan.FPS[i];
-            row(l, n == 0 ? "Dinamis" : n + " FPS", what[i], true, () -> Setelan.fps() == n, () -> Setelan.fps(n));
+            row(l, n == 0 ? tr("Dynamic") : n + " FPS", what[i], true, () -> Setelan.fps() == n, () -> Setelan.fps(n));
         }
         l.addView(new Track(), new LinearLayout.LayoutParams(-1, dp(64)));
-        TextView t = text("Contoh gerakan dengan pilihan di atas. Kalau sebuah aplikasi lebih berat dari pilihan ini, jumlahnya dibagi rata, misalnya 120 menjadi 60, supaya gerakannya tidak tersendat. Game tidak dibagi: setiap gambarnya tampil begitu jadi, dan game Unity yang biasanya berhenti di 60 ikut naik ke 90 atau 120. Kalau sebuah game jadi berjalan terlalu cepat, pilih 60.", 13, 0xff5b6b8a, "sans-serif");
+        TextView t = text(tr("This is how movement looks with the choice above. If an app can't keep up with it, the number is divided evenly, such as 120 to 60, so that nothing stutters. Games are not divided: every frame is shown as soon as it is ready, and Unity games that usually stop at 60 go up to 90 or 120, too. If a game runs too fast, choose 60."), 13, 0xff5b6b8a, "sans-serif");
         t.setPadding(dp(20), 0, dp(20), dp(8));
         l.addView(t);
-        section(l, "Mode game");
-        String[] game = { "Otomatis", "Nyala", "Mati" }, why = { "Nyala sendiri kalau yang dibuka adalah game.", "Untuk semua aplikasi, juga yang bukan game.", "Game pun memakai RAM sehemat aplikasi lain." };
+        section(l, tr("Game mode"));
+        String[] game = { tr("Automatic"), tr("On"), tr("Off") }, why = { tr("Turns on by itself when a game is opened."), tr("For all apps, not only games."), tr("Games use as little RAM as other apps.") };
         for (int i = 0; i < Setelan.GAME.length; i++) { String n = Setelan.GAME[i]; row(l, game[i], why[i], true, () -> Setelan.game().equals(n), () -> Setelan.game(n)); }
-        t = text("Selama mode game, RAM tidak dibatasi, dan gambarnya tetap 60 per detik kecuali dipilih lain di atas. Semuanya berakhir begitu game ditutup.", 13, 0xff5b6b8a, "sans-serif");
+        t = text(tr("In game mode RAM has no limit, and there are 60 frames per second unless something else is chosen above. All of this ends when the game is closed."), 13, 0xff5b6b8a, "sans-serif");
         t.setPadding(dp(20), 0, dp(20), dp(8));
         l.addView(t);
-        section(l, "Prosesor");
-        row(l, "Beberapa inti sekaligus", "Aplikasi yang sedang banyak menghitung memakai sampai empat inti, jadi lebih cepat selesai. Matikan kalau sebuah aplikasi jadi bermasalah. Berlaku mulai aplikasi berikutnya yang dibuka.", false, Setelan::many, () -> Setelan.many(!Setelan.many()));
-        section(l, "Gambar game (OpenGL)");
-        String[] gl = { "Otomatis", "Kartu grafis", "Prosesor" }, for_ = { "Kartu grafis untuk game, prosesor untuk aplikasi lain.", "Untuk semua aplikasi. Drivernya sendiri bisa memakai ratusan MB RAM.", "Paling hemat RAM. Pilih ini kalau gambar sebuah game rusak." };
+        section(l, tr("Processor"));
+        row(l, tr("Several cores at once"), tr("Apps that have a lot to compute use up to four cores and are done sooner. Turn this off if an app has problems with it. Applies from the next app you open."), false, Setelan::many, () -> Setelan.many(!Setelan.many()));
+        section(l, tr("Game graphics (OpenGL)"));
+        String[] gl = { tr("Automatic"), tr("Graphics card"), tr("Processor") }, for_ = { tr("The graphics card for games, the processor for other apps."), tr("For all apps. The driver alone can use hundreds of MB of RAM."), tr("Uses the least RAM. Choose this if a game looks wrong.") };
         for (int i = 0; i < Setelan.GL.length; i++) { String n = Setelan.GL[i]; row(l, gl[i], for_[i], true, () -> Setelan.gl().equals(n), () -> Setelan.gl(n)); }
-        row(l, "Langsung ke jendela", "Gambar dari kartu grafis tampil tanpa disalin dulu, jadi lebih cepat. Matikan kalau gambar sebuah game kosong atau berkedip.", false, Setelan::straight, () -> Setelan.straight(!Setelan.straight()));
-        t = text("Berlaku mulai aplikasi berikutnya yang dibuka.", 13, 0xff5b6b8a, "sans-serif");
+        row(l, tr("Straight to the window"), tr("What the graphics card draws is shown without being copied first, which is faster. Turn this off if a game stays blank or flickers."), false, Setelan::straight, () -> Setelan.straight(!Setelan.straight()));
+        t = text(tr("Applies from the next app you open."), 13, 0xff5b6b8a, "sans-serif");
         t.setPadding(dp(20), 0, dp(20), dp(8));
         l.addView(t);
-        section(l, "Halaman web");
-        String[] web = { "Otomatis", "Juga yang tidak terlihat", "Mati" }, when = { "Chrome atau Chromium di komputer ini jalan, tanpa jendela, hanya selama ada halaman web yang terlihat di aplikasi.", "Aplikasi yang memuat halaman di balik layar ikut dilayani. Lebih boros RAM.", "Aplikasi hanya mendapat tombol untuk membuka halamannya di browser komputer." };
+        section(l, tr("Web pages"));
+        String[] web = { tr("Automatic"), tr("Hidden ones, too"), tr("Off") }, when = { tr("Chrome or Chromium of this computer runs without a window, and only while a web page can be seen in an app."), tr("Also for apps that load pages in the background. Uses more RAM."), tr("Apps only get a button that opens the page in the computer's browser.") };
         for (int i = 0; i < Setelan.WEB.length; i++) { String n = Setelan.WEB[i]; row(l, web[i], when[i], true, () -> Setelan.web().equals(n), () -> Setelan.web(n)); }
-        t = text("RAM browser itu tidak termasuk angka di bilah status: ditulis terpisah, misalnya 38 MB + web 140 MB.", 13, 0xff5b6b8a, "sans-serif");
+        t = text(tr("The number in the status bar does not include the RAM of this browser. It is shown separately, such as 38 MB + web 140 MB."), 13, 0xff5b6b8a, "sans-serif");
         t.setPadding(dp(20), 0, dp(20), dp(8));
         l.addView(t);
-        section(l, "Perangkat");
-        row(l, "Bahasa dan waktu", "Bahasa, wilayah, zona waktu, dan format jam. Selama tidak dipilih, semuanya seperti komputer ini.", false, null, () -> startActivity(new android.content.Intent().setClassName("android", "tinydroid.Tempat")));
-        section(l, "Bar atas");
-        row(l, "Tampilkan FPS", "Berapa gambar yang benar-benar tampil dalam satu detik terakhir.", false, Setelan::meter, () -> Setelan.meter(!Setelan.meter()));
+        section(l, tr("Device"));
+        row(l, tr("Language and time"), tr("Language, region, time zone and clock. Until you choose something, they are the same as on this computer."), false, null, () -> startActivity(new android.content.Intent().setClassName("android", "tinydroid.Tempat")));
+        section(l, tr("Status bar"));
+        row(l, tr("Show FPS"), tr("How many frames were really shown in the last second."), false, Setelan::meter, () -> Setelan.meter(!Setelan.meter()));
         // a device in a browser has no disk
         long[] w = Setelan.written();
         if (w[0] + w[1] > 0) {
             section(l, "SSD");
-            row(l, "Cache di RAM", "Video dan gambar sementara dari aplikasi tidak ditulis ke SSD. Berlaku mulai aplikasi berikutnya yang dibuka.", false, () -> !Setelan.safe(), () -> Setelan.safe(!Setelan.safe()));
-            TextView n = text("Sejak Tinydroid dibuka: " + size(w[0]) + " ditulis ke SSD, " + size(w[1]) + " cukup di RAM.", 13, 0xff5b6b8a, "sans-serif");
+            row(l, tr("Cache in RAM"), tr("Temporary videos and pictures of apps are not written to the SSD. Applies from the next app you open."), false, () -> !Setelan.safe(), () -> Setelan.safe(!Setelan.safe()));
+            TextView n = text(tr("Since Tinydroid was opened: {0} written to the SSD, {1} kept in RAM.", size(w[0]), size(w[1])), 13, 0xff5b6b8a, "sans-serif");
             n.setPadding(dp(20), 0, dp(20), dp(8));
             l.addView(n);
         }

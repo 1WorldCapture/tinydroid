@@ -124,47 +124,47 @@ pub async fn run(sh: &mut Sh, a: &[String], name: &str, fd: &Fds) -> Option<i32>
         "am" | "settings" | "svc" | "content" | "appops" | "ime" => ask(a).await,
         "dumpsys" => match arg(1) {
             "meminfo" => meminfo(cx, fd).await,
-            "diskstats" => { let (d, r) = cx.vm().host.written(); let (f, t) = cx.vm().ext.files.fs.space(); say(format!("Ditulis ke SSD: {:.1} MB\nHanya di RAM: {:.1} MB\nData-Free: {}K / {}K total = {}% free\n", d as f64 / 1048576., r as f64 / 1048576., f >> 10, t >> 10, f * 100 / t.max(1))).await }
+            "diskstats" => { let (d, r) = cx.vm().host.written(); let (f, t) = cx.vm().ext.files.fs.space(); say(format!("Written to the disk: {:.1} MB\nOnly in RAM: {:.1} MB\nData-Free: {}K / {}K total = {}% free\n", d as f64 / 1048576., r as f64 / 1048576., f >> 10, t >> 10, f * 100 / t.max(1))).await }
             "-l" | "" => say("Currently running services:\n  activity\n  battery\n  diskstats\n  display\n  meminfo\n  package\n  window\n".into()).await,
             _ => ask(a).await,
         },
         "fps" => {
             let v = arg(1);
             if !v.is_empty() {
-                let n = match v { "dinamis" | "auto" | "dynamic" | "0" => 0, _ => match v.parse::<u32>() { Ok(n) if (10..=240).contains(&n) => n, _ => return Some(err("cara pakai: fps [30|60|90|120|dinamis]\n".into()).await) } };
+                let n = match v { "dynamic" | "auto" | "0" => 0, _ => match v.parse::<u32>() { Ok(n) if (10..=240).contains(&n) => n, _ => return Some(err("usage: fps [30|60|90|120|dynamic]\n".into()).await) } };
                 cx.m().fps(n);
                 cx.until(|| if cx.vm().ext.fw.pulse.rate == n || n == 0 && cx.vm().ext.fw.game || cx.leaving() { Some(()) } else { cx.0.wake.set(0); None }).await;
             }
             let p = &cx.vm().ext.fw.pulse;
             let now = (1e9 / p.every() as f64).round() as u32;
-            say(if p.rate == 0 { format!("dinamis: mengikuti isi layar, paling banyak {now} gambar per detik\n") } else { format!("{} gambar per detik{}\n", p.rate, if now.abs_diff(p.rate) > 1 { format!(", sekarang {now} karena itu yang pas dengan monitor") } else { String::new() }) }).await
+            say(if p.rate == 0 { format!("dynamic: as often as something changes, at most {now} frames per second\n") } else { format!("{} frames per second{}\n", p.rate, if now.abs_diff(p.rate) > 1 { format!(", now {now} because that fits the monitor") } else { String::new() }) }).await
         }
         "game" => {
-            let v = match arg(1) { "" => "", "on" | "nyala" | "1" => "on", "off" | "mati" | "0" => "off", "auto" | "otomatis" => "auto", _ => return Some(err("cara pakai: game [on|off|auto]\n".into()).await) };
+            let v = match arg(1) { "" => "", "on" | "1" => "on", "off" | "0" => "off", "auto" => "auto", _ => return Some(err("usage: game [on|off|auto]\n".into()).await) };
             if !v.is_empty() { cx.m().game(v); cx.sleep(300_000_000).await; }
             let mb = cx.vm().host.resident().0 >> 10;
-            say(if cx.vm().ext.fw.game { format!("Mode game nyala: RAM tidak dibatasi (sekarang {mb} MB)\n") } else { format!("Mode game mati: RAM dibatasi seperti biasa (sekarang {mb} MB)\n") }).await
+            say(if cx.vm().ext.fw.game { format!("Game mode is on: RAM has no limit (now {mb} MB)\n") } else { format!("Game mode is off: RAM is limited as usual (now {mb} MB)\n") }).await
         }
         "gl" => {
-            let v = match arg(1) { "" => "", "auto" | "otomatis" => "auto", "gpu" => "gpu", "cpu" => "cpu", _ => return Some(err("cara pakai: gl [auto|gpu|cpu]\n".into()).await) };
+            let v = match arg(1) { "" => "", "auto" => "auto", "gpu" => "gpu", "cpu" => "cpu", _ => return Some(err("usage: gl [auto|gpu|cpu]\n".into()).await) };
             if !v.is_empty() { cx.m().gl(v); cx.sleep(200_000_000).await; }
-            say(format!("Yang menggambar OpenGL di aplikasi ini: {}{}\n", crate::gl::host::who().map_or("prosesor".into(), |n| format!("kartu grafis, {n}")), if v.is_empty() { "" } else { ". Pilihan baru berlaku mulai aplikasi berikutnya yang dibuka" })).await
+            say(format!("What draws OpenGL in this app: {}{}\n", crate::gl::host::who().map_or("the processor".into(), |n| format!("the graphics card, {n}")), if v.is_empty() { "" } else { ". The new choice is for the next app that opens" })).await
         }
         "web" => {
-            let v = match arg(1) { "" => "", "auto" | "otomatis" => "auto", "selalu" | "on" | "nyala" => "selalu", "mati" | "off" => "mati", _ => return Some(err("cara pakai: web [auto|selalu|mati]\n".into()).await) };
+            let v = match arg(1) { "" => "", "auto" => "auto", "always" | "on" => "always", "off" => "off", _ => return Some(err("usage: web [auto|always|off]\n".into()).await) };
             if !v.is_empty() { cx.m().web(v); cx.sleep(200_000_000).await; }
-            let now = cx.system(|vm| vm.ext.files.slurp("/data/system/setelan")).and_then(|s| String::from_utf8_lossy(&s).lines().find_map(|l| l.strip_prefix("web=").map(|x| x.to_string()))).unwrap_or("auto".into());
+            let now = cx.system(|vm| vm.ext.files.slurp("/data/system/prefs")).and_then(|s| String::from_utf8_lossy(&s).lines().find_map(|l| l.strip_prefix("web=").map(|x| x.to_string()))).unwrap_or("auto".into());
             let kb = crate::fw::web::memory(cx.vm());
-            say(format!("Halaman web: {}{}\n", match now.as_str() { "selalu" => "selalu, juga yang tidak terlihat", "mati" => "mati", _ => "otomatis, hanya yang terlihat" }, if kb == 0 { ". Browser tidak jalan".into() } else { format!(". Browser jalan, {} MB", kb >> 10) })).await
+            say(format!("Web pages: {}{}\n", match now.as_str() { "always" => "always, also those that nobody sees", "off" => "off", _ => "automatic, only those that can be seen" }, if kb == 0 { ". No browser runs".into() } else { format!(". A browser runs, {} MB", kb >> 10) })).await
         }
         "inti" => {
-            let v = match arg(1) { "" => "", "auto" | "otomatis" | "on" | "nyala" => "auto", "1" | "off" | "mati" => "1", _ => return Some(err("cara pakai: inti [auto|1]\n".into()).await) };
+            let v = match arg(1) { "" => "", "auto" | "on" => "auto", "1" | "off" => "1", _ => return Some(err(format!("usage: {name} [auto|1]\n")).await) };
             if !v.is_empty() { cx.m().cores(v); cx.sleep(200_000_000).await; }
-            let one = cx.system(|vm| vm.ext.files.slurp("/data/system/setelan")).is_some_and(|s| String::from_utf8_lossy(&s).lines().any(|l| l == "inti=1"));
-            let so = crate::hands::report(cx.vm()).map_or(String::new(), |s| format!("Di aplikasi ini: {s}\n"));
-            say(format!("Inti prosesor untuk aplikasi: {}\n{so}{}", if one { "satu" } else { "otomatis, sampai empat kalau sedang banyak menghitung" }, if v.is_empty() { "" } else { "Berlaku mulai aplikasi berikutnya yang dibuka\n" })).await
+            let one = cx.system(|vm| vm.ext.files.slurp("/data/system/prefs")).is_some_and(|s| String::from_utf8_lossy(&s).lines().any(|l| l == "cores=1"));
+            let so = crate::hands::report(cx.vm()).map_or(String::new(), |s| format!("In this app: {s}\n"));
+            say(format!("Processor cores for apps: {}\n{so}{}", if one { "one" } else { "automatic, up to four while there is much to compute" }, if v.is_empty() { "" } else { "The new choice is for the next app that opens\n" })).await
         }
-        "putar" => { let v = arg(1); if !matches!(v, "" | "0" | "1" | "2" | "3") { return Some(err("cara pakai: putar [0|1|2|3]\n".into()).await); } cx.m().turn(v); 0 }
+        "putar" => { let v = arg(1); if !matches!(v, "" | "0" | "1" | "2" | "3") { return Some(err(format!("usage: {name} [0|1|2|3]\n")).await); } cx.m().turn(v); 0 }
         "laju" => {
             // how even: the times between pictures
             let s = arg(1).parse::<f64>().unwrap_or(5.).clamp(0.5, 600.);
@@ -174,9 +174,15 @@ pub async fn run(sh: &mut Sh, a: &[String], name: &str, fd: &Fds) -> Option<i32>
             let mut g: Vec<f64> = v.windows(2).map(|w| (w[1] - w[0]) as f64 / 1e6).collect();
             g.sort_by(|a, b| a.total_cmp(b));
             let q = |p: f64| g.get((g.len() as f64 * p) as usize).copied().unwrap_or(0.);
-            say(format!("{} gambar dalam {s} detik, {:.1} per detik. Jarak antar gambar: tengah {:.1} ms, 95% di bawah {:.1} ms, terlama {:.1} ms\n", v.len(), v.len() as f64 / s, q(0.5), q(0.95), g.last().copied().unwrap_or(0.))).await
+            say(format!("{} frames in {s} seconds, {:.1} per second. Time between them: median {:.1} ms, 95% below {:.1} ms, longest {:.1} ms\n", v.len(), v.len() as f64 / s, q(0.5), q(0.95), g.last().copied().unwrap_or(0.))).await
         }
-        "bantuan" => say("Ini shell Android, sama dengan adb shell. Yang khusus di Tinydroid:\n  fps [30|60|90|120|dinamis]   gambar per detik; tanpa angka: tampilkan pilihan sekarang\n  laju [DETIK]                 ukur berapa gambar yang tampil dan seberapa rata jaraknya\n  game [on|off|auto]           mode game: gambar mulus, RAM tidak dibatasi\n  gl [auto|gpu|cpu]            siapa yang menggambar OpenGL: kartu grafis atau prosesor\n  inti [auto|1]                berapa inti prosesor yang boleh dipakai aplikasi\n  web [auto|selalu|mati]       kapan halaman web boleh menjalankan browser komputer ini\n  putar [0|1|2|3]              putar layar, kalau aplikasinya mau\n  dumpsys meminfo              pemakaian RAM\n  dumpsys diskstats            berapa yang ditulis ke SSD sejak Tinydroid dibuka\n  top -n 1                     thread yang paling sibuk\nLainnya: pm list packages, am start -n PAKET/.LAYAR, input tap X Y, screencap -p /sdcard/a.png, logcat -d, ls /sdcard\n".into()).await,
+        HELP => {
+            let l = [("fps", "[30|60|90|120|dynamic]", "frames per second; without a number: what is chosen now"), ("laju", "[SECONDS]", "count the frames that are shown, and how even the time between them is"), ("game", "[on|off|auto]", "game mode: smooth, and RAM has no limit"),
+                ("gl", "[auto|gpu|cpu]", "what draws OpenGL: the graphics card or the processor"), ("inti", "[auto|1]", "how many processor cores apps may use"), ("web", "[auto|always|off]", "when web pages may start the browser of this computer"),
+                ("putar", "[0|1|2|3]", "turn the screen, if the app wants that"), ("dumpsys", "meminfo", "what RAM is used for"), ("dumpsys", "diskstats", "how much was written to the disk since Tinydroid was opened"), ("top", "-n 1", "the threads that work most")];
+            let l: String = l.iter().map(|(c, a, t)| format!("  {:<28} {t}\n", format!("{c} {a}"))).collect();
+            say(format!("This is Android's shell, the same as adb shell. What Tinydroid adds:\n{l}Others: pm list packages, am start -n PACKAGE/.ACTIVITY, input tap X Y, screencap -p /sdcard/a.png, logcat -d, ls /sdcard\n")).await
+        }
         "reboot" => { cx.vm().ext.fw.cmds.push("home".into()); 0 }
         "start" | "stop" => err(format!("{name}: must be root\n")).await,
         "service" => match arg(1) { "check" => say(format!("Service {}: {}\n", arg(2), if ["activity", "package", "window", "settings", "display"].contains(&arg(2)) { "found" } else { "not found" })).await, _ => err("service: Tinydroid has no binder\n".into()).await },

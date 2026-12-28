@@ -60,10 +60,10 @@ pub fn claim() -> Claim {
         unsafe { libc::fcntl(s, libc::F_SETOWN, me); }
         held.push(s);
     }
-    if common() != Some(true) { for s in held.drain(..) { sock::close(s); } return Claim::Unknown(format!("{NODE} di sini bukan milik komputer. {HOW}")); }
+    if common() != Some(true) { for s in held.drain(..) { sock::close(s); } return Claim::Unknown(format!("{NODE} is not that of the computer here. {HOW}")); }
     if heir { Claim::Heir } else { Claim::New }
 }
-const HOW: &str = "Di dalam kontainer ia membutuhkan yang milik komputer: docker run -v /dev/full:/dev/full ...";
+const HOW: &str = "In a container it needs the one of the computer: docker run -v /dev/full:/dev/full ...";
 /// This process is about to replace itself, and keeps them.
 pub fn keep() { for s in HELD.lock().unwrap().iter() { if which(&at(*s)).is_some() { super::inherit(*s); } } }
 /// Is it still there, or here again? It can go away by mistake once, not twice.

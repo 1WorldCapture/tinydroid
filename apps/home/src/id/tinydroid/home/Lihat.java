@@ -11,6 +11,8 @@ import java.io.*;
 import tinydroid.Browse;
 import tinydroid.Store;
 
+import static tinydroid.Sys.tr;
+
 /** Shows a picture or the beginning of a text. */
 public class Lihat extends Activity {
     /** More of a text than this nobody reads here */
@@ -33,13 +35,13 @@ public class Lihat extends Activity {
         n.setText(f.getName()); n.setTextColor(-1); n.setTextSize(17); n.setSingleLine(); n.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         head.addView(n, new LinearLayout.LayoutParams(0, -2, 1));
         TextView o = new TextView(this);
-        o.setText("Buka dengan"); o.setTextColor(Browse.LIGHT); o.setTextSize(14); o.setGravity(Gravity.CENTER); o.setPadding(dp(12), 0, dp(12), 0);
+        o.setText(tr("Open with")); o.setTextColor(Browse.LIGHT); o.setTextSize(14); o.setGravity(Gravity.CENTER); o.setPadding(dp(12), 0, dp(12), 0);
         o.setOnClickListener(v -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_VIEW).setDataAndType(Store.uri(f), t).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null)));
         head.addView(o, new LinearLayout.LayoutParams(-2, dp(52)));
         root.addView(head);
         if (pic) {
             b = picture(f);
-            if (b == null) { TextView e = new TextView(this); e.setText("Gambar ini terlalu besar atau tidak bisa dibaca"); e.setTextColor(Browse.LIGHT); e.setGravity(Gravity.CENTER); root.addView(e, new LinearLayout.LayoutParams(-1, 0, 1)); }
+            if (b == null) { TextView e = new TextView(this); e.setText(tr("This picture is too large or can't be read")); e.setTextColor(Browse.LIGHT); e.setGravity(Gravity.CENTER); root.addView(e, new LinearLayout.LayoutParams(-1, 0, 1)); }
             else { ImageView i = new ImageView(this); i.setImageBitmap(b); i.setScaleType(ImageView.ScaleType.FIT_CENTER); root.addView(i, new LinearLayout.LayoutParams(-1, 0, 1)); }
         } else {
             TextView x = new TextView(this);
@@ -57,8 +59,8 @@ public class Lihat extends Activity {
             byte[] b = new byte[(int) Math.min(PART, f.length())];
             int n = 0, k;
             while (n < b.length && (k = i.read(b, n, b.length - n)) > 0) n += k;
-            return new String(b, 0, n, "UTF-8") + (f.length() > n ? "\n\n(Hanya awalnya yang ditampilkan: berkas ini " + Store.size(f.length()) + ")" : "");
-        } catch (IOException e) { return "Berkas ini tidak bisa dibaca"; }
+            return new String(b, 0, n, "UTF-8") + (f.length() > n ? "\n\n" + tr("(Only the beginning is shown. The whole file has {0}.)", Store.size(f.length())) : "");
+        } catch (IOException e) { return tr("The file can't be read."); }
     }
     /** Not bigger than the screen, whatever the file holds */
     private Bitmap picture(File f) {

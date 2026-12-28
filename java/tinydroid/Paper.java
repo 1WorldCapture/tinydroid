@@ -9,6 +9,8 @@ import android.widget.*;
 import java.io.*;
 import java.util.*;
 
+import static tinydroid.Sys.tr;
+
 /**
  * Printing. There is no printer, and what is left then on a phone, too, is to keep the pages as a PDF: this asks for the paper, has the app lay out its pages and write
  * them, and puts the file where the downloads are.
@@ -71,9 +73,9 @@ public final class Paper extends Activity {
         paper.setAdapter(names); paper.setSelection(first);
         l.addView(paper);
         CheckBox lies = new CheckBox(look);
-        lies.setText("Mendatar"); lies.setChecked(m != null && !m.isPortrait());
+        lies.setText(tr("Landscape")); lies.setChecked(m != null && !m.isPortrait());
         l.addView(lies);
-        ask = new AlertDialog.Builder(look).setTitle("Cetak " + job.info.getLabel()).setView(l).setNegativeButton("Batal", (x, w) -> finish()).setPositiveButton("Simpan PDF", null).setOnCancelListener(x -> finish()).create();
+        ask = new AlertDialog.Builder(look).setTitle(tr("Print {0}", job.info.getLabel())).setView(l).setNegativeButton(tr("Cancel"), (x, w) -> finish()).setPositiveButton(tr("Save as PDF"), null).setOnCancelListener(x -> finish()).create();
         ask.show();
         for (int i = -3; i < 0; i++) if (ask.getButton(i) != null) ask.getButton(i).setTextColor(Browse.BLUE);
         // (the question stays until the file is there)
@@ -94,7 +96,7 @@ public final class Paper extends Activity {
         Manager.state(job, PrintJobInfo.STATE_STARTED);
         try { job.pages.start(); job.pages.layout(was, how, new Laid(), new Bundle(), 1); } catch (RemoteException | RuntimeException e) { bad(e); }
     }
-    private void bad(Object why) { android.util.Log.w("tinydroid", "print: " + why); runOnUiThread(() -> { if (file != null) file.delete(); Manager.state(job, PrintJobInfo.STATE_FAILED); Store.toast("Tidak bisa dicetak"); finish(); }); }
+    private void bad(Object why) { android.util.Log.w("tinydroid", "print: " + why); runOnUiThread(() -> { if (file != null) file.delete(); Manager.state(job, PrintJobInfo.STATE_FAILED); Store.toast(tr("This can't be printed")); finish(); }); }
     private final class Laid extends ILayoutResultCallback.Stub {
         public void onLayoutStarted(ICancellationSignal c, int n) { }
         public void onLayoutFailed(CharSequence e, int n) { bad(e); }
@@ -119,7 +121,7 @@ public final class Paper extends Activity {
         public void onWriteCanceled(int n) { close(); bad("canceled"); }
         public void onWriteFinished(PageRange[] p, int n) {
             close();
-            runOnUiThread(() -> { job.info.setPages(p); Manager.state(job, PrintJobInfo.STATE_COMPLETED); Store.toast("Tersimpan di Unduhan: " + file.getName()); finish(); });
+            runOnUiThread(() -> { job.info.setPages(p); Manager.state(job, PrintJobInfo.STATE_COMPLETED); Store.toast(tr("Saved to Downloads: {0}", file.getName())); finish(); });
         }
     }
 }

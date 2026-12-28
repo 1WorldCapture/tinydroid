@@ -13,6 +13,8 @@ import android.widget.*;
 import java.io.*;
 import java.util.*;
 
+import static tinydroid.Sys.tr;
+
 /** A folder on the screen: the base of the picker that apps get and of the file manager of the home screen. */
 public class Browse extends Activity {
     public static final int DEEP = 0xff0b2a6f, BLUE = 0xff1f57c3, LIGHT = 0xffdce7fa, INK = 0xff17233d, SOFT = 0xff5b6b8a;
@@ -22,7 +24,7 @@ public class Browse extends Activity {
         String line() { return dir ? Store.date(time) : Store.size(size) + ", " + Store.date(time); }
     }
     /** Folders one tap away */
-    static final String[] PLACES = { "", "Penyimpanan", "Download", "Unduhan", "Pictures", "Gambar", "DCIM", "Kamera", "Movies", "Video", "Music", "Musik", "Documents", "Dokumen", "Komputer", "Komputer" };
+    private static String[] places() { return new String[] { "", tr("Storage"), "Download", tr("Downloads"), "Pictures", tr("Pictures"), "DCIM", tr("Camera"), "Movies", tr("Videos"), "Music", tr("Music"), "Documents", tr("Documents"), "Computer", tr("Computer") }; }
 
     protected File dir = Store.ROOT;
     protected final ArrayList<Item> items = new ArrayList<>();
@@ -38,7 +40,7 @@ public class Browse extends Activity {
     public int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
     // ---- what the picker and the file manager do differently ----
-    protected String name() { return "Berkas"; }
+    protected String name() { return tr("Files"); }
     protected boolean shows(Item i) { return true; }
     protected void choose(Item i) { }
     protected void hold(Item i) { }
@@ -77,7 +79,7 @@ public class Browse extends Activity {
         title.setSingleLine(); title.setEllipsize(TextUtils.TruncateAt.END);
         line.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         View dots = new View(this) { final Paint p = new Paint(1); @Override protected void onDraw(Canvas c) { p.setColor(Color.WHITE); for (int i = -1; i <= 1; i++) c.drawCircle(getWidth() / 2f, getHeight() / 2f + i * dp(6), dp(2), p); } };
-        dots.setContentDescription("Menu");
+        dots.setContentDescription(tr("Menu"));
         dots.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x40ffffff), null, null));
         dots.setOnClickListener(this::more);
         line.addView(dots, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -89,11 +91,12 @@ public class Browse extends Activity {
         hs.setHorizontalScrollBarEnabled(false);
         LinearLayout places = new LinearLayout(this);
         places.setPadding(dp(16), 0, dp(16), 0);
-        for (int i = 0; i < PLACES.length; i += 2) {
-            File f = PLACES[i].isEmpty() ? Store.ROOT : new File(Store.ROOT, PLACES[i]);
+        String[] near = places();
+        for (int i = 0; i < near.length; i += 2) {
+            File f = near[i].isEmpty() ? Store.ROOT : new File(Store.ROOT, near[i]);
             if (i > 0 && !f.isDirectory()) continue;
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(32)); p.setMarginEnd(dp(8));
-            TextView t = button(PLACES[i + 1], 0xff1d3f8f, 0xffdce7fa, () -> go(f));
+            TextView t = button(near[i + 1], 0xff1d3f8f, 0xffdce7fa, () -> go(f));
             t.setTextSize(13); t.setMinHeight(0); t.setPadding(dp(14), 0, dp(14), 0);
             places.addView(t, p);
         }
@@ -107,7 +110,7 @@ public class Browse extends Activity {
         list.setOnItemLongClickListener((l, v, i, id) -> { hold(items.get(i)); return true; });
         mid.addView(list, new FrameLayout.LayoutParams(-1, -1));
         none = text("", 15, SOFT, "sans-serif");
-        none.setGravity(Gravity.CENTER);
+        none.setGravity(Gravity.CENTER); none.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         mid.addView(none, new FrameLayout.LayoutParams(-1, -1));
         root.addView(mid, new LinearLayout.LayoutParams(-1, 0, 1));
         foot = new LinearLayout(this);
@@ -138,8 +141,8 @@ public class Browse extends Activity {
         }
         Collections.sort(items, (a, b) -> a.dir != b.dir ? (a.dir ? -1 : 1) : sort == NEW && a.time != b.time ? Long.compare(b.time, a.time) : sort == BIG && a.size != b.size && !a.dir ? Long.compare(b.size, a.size) : a.name.compareToIgnoreCase(b.name));
         String p = dir.getPath().substring(Math.min(dir.getPath().length(), Store.ROOT.getPath().length()));
-        path.setText("Penyimpanan" + p.replace("/", "  ›  "));
-        none.setText(l == null ? "Folder ini tidak bisa dibaca" : "Belum ada berkas di sini");
+        path.setText(tr("Storage") + p.replace("/", "  ›  "));
+        none.setText(l == null ? tr("This folder can't be read") : tr("No files here yet"));
         none.setVisibility(items.isEmpty() ? View.VISIBLE : View.GONE);
         rows.notifyDataSetChanged();
     }

@@ -174,6 +174,10 @@ public class Letters {
                 set.accept("zone", "Asia/Kathmandu"); wait(told, "TIMEZONE_CHANGED"); wait(heard, "android.intent.action.TIMEZONE_CHANGED"); eq(TimeZone.getDefault().getID(), "Asia/Kathmandu"); eq(TimeZone.getDefault().getRawOffset(), 20700000);
                 // the clock of a database is on the same wall
                 try (android.database.sqlite.SQLiteDatabase d = android.database.sqlite.SQLiteDatabase.create(null); android.database.Cursor q = d.rawQuery("select datetime(1600000000, 'unixepoch', 'localtime')", null)) { q.moveToFirst(); eq(q.getString(0), "2020-09-13 18:11:40"); }
+                // what the device says itself is in its language from then on, and in English for the log
+                Class<?> h = Class.forName("tinydroid.Sys"); java.lang.reflect.Method tr = h.getMethod("tr", String.class, Object[].class), en = h.getDeclaredMethod("en", String.class, Object[].class); en.setAccessible(true); String n = "Allow {0} to delete {1} {1|item|items}?";
+                set.accept("languages", "id-ID"); wait(told, "app id-ID 0"); eq(tr.invoke(null, "Cancel", new Object[0]), "Batal"); eq(tr.invoke(null, n, new Object[] { "Suite", 1 }), "Izinkan Suite untuk menghapus 1 item?"); eq(tr.invoke(null, n, new Object[] { "Suite", 2 }), "Izinkan Suite untuk menghapus 2 item?"); eq(en.invoke(null, n, new Object[] { "Suite", 2 }), "Allow Suite to delete 2 items?"); eq(tr.invoke(null, "no such text", new Object[0]), "no such text");
+                set.accept("languages", "en-GB"); wait(told, "app en-GB 0"); eq(tr.invoke(null, "Cancel", new Object[0]), "Cancel"); eq(tr.invoke(null, n, new Object[] { "Suite", 1 }), "Allow Suite to delete 1 item?"); eq(tr.invoke(null, n, new Object[] { "Suite", 0 }), "Allow Suite to delete 0 items?");
             } finally { set.accept("zone", ""); set.accept("languages", ""); s.getApplication().unregisterComponentCallbacks(k); s.unregisterReceiver(r); }
             for (int i = 0; i < 100 && !Locale.getDefault().equals(was); i++) Thread.sleep(20);
             eq(Locale.getDefault(), was); eq(TimeZone.getDefault().getID(), zone.getID());

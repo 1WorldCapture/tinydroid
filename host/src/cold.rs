@@ -1609,17 +1609,17 @@ pub fn parts() -> String {
     let c = unsafe { &*C };
     let mb = |p: usize| (p * PAGE + (1 << 19)) >> 20;
     let mut o = String::new();
-    for (r, name) in ["heap program", "heap Java", "pustaka dan tumpukan aplikasi", "blok besar", "heap Dart", "blok aplikasi"].iter().enumerate() {
+    for (r, name) in ["program heap", "Java heap", "libraries and stacks of the app", "big blocks", "Dart heap", "blocks of the app"].iter().enumerate() {
         let packed = (0..c.n[r]).filter(|i| unsafe { *c.st.add(r * RANGE + i) } & 3 == PACKED).count();
         let there = c.was[r].max(c.here[r]) as usize;
-        if mb(there + packed) != 0 { o.push_str(&format!("{name} {}{}, ", mb(there), if mb(packed) != 0 { format!(" (+{} dimampatkan)", mb(packed)) } else { String::new() })); }
+        if mb(there + packed) != 0 { o.push_str(&format!("{name} {}{}, ", mb(there), if mb(packed) != 0 { format!(" (+{} packed)", mb(packed)) } else { String::new() })); }
     }
-    o.push_str(&format!("tempat yang dimampatkan {}", (c.store.held + (1 << 19)) >> 20));
+    o.push_str(&format!("room for what is packed {}", (c.store.held + (1 << 19)) >> 20));
     static LAST: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
     let (n, ns) = opened();
     let now = c.born.elapsed().as_millis() as u64;
     let [t, k, w] = std::array::from_fn(|i| { let v = [now, n, ns][i]; v - LAST[i].swap(v, Ordering::Relaxed).min(v) });
-    if t > 0 { o.push_str(&format!(", dibuka lagi {} halaman per detik ({:.1} % waktu), diperlambat {}x", k * 1000 / t, w as f64 / t as f64 / 1e4, c.slow)); }
+    if t > 0 { o.push_str(&format!(", {} pages a second opened again ({:.1}% of the time), {}x slower", k * 1000 / t, w as f64 / t as f64 / 1e4, c.slow)); }
     o
 }
 /// The same, counted at this moment and page by page, which takes milliseconds: for the script command `isi`. MiB of each place: used within the last rounds,

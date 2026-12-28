@@ -22,5 +22,5 @@ jobs:
           gh release download $env:TAG -p "tinydroid-$env:TAG.zip"; tar -xf "tinydroid-$env:TAG.zip"
           $p = Start-Process -PassThru -FilePath "tinydroid-windows\tinydroid-$env:TAG.exe" -ArgumentList '--check'; $null = $p.Handle
           if (!$p.WaitForExit(600000)) { $p.Kill(); $p.WaitForExit(); 'It has not come to its end.' }
-          Get-Content tinydroid-windows\storage\pemeriksaan.txt -Encoding UTF8
+          Get-Content tinydroid-windows\storage\check.txt -Encoding UTF8
           exit $p.ExitCode

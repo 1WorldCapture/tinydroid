@@ -13,8 +13,8 @@ import java.util.*;
 public final class Texts extends Table {
     static final String SMS = "sms", MMS = "mms", BOTH = "mms-sms";
     private static final Uri ALL = Uri.parse("content://mms-sms/");
-    private static final File PARTS = new File("/data/system/lampiran");
-    public Texts() { super("pesan"); }
+    private static final File PARTS = new File("/data/system/parts");
+    public Texts() { super("messages"); }
     static final String[] BOX = { "", "inbox", "sent", "draft", "outbox", "failed", "queued" }, BOX2 = { "", "inbox", "sent", "drafts", "outbox" };
 
     @Override void make(SQLiteDatabase d) {
@@ -165,7 +165,7 @@ public final class Texts extends Table {
         });
     }
     private static void parts(SQLiteDatabase d, String where) {
-        try (Cursor c = d.rawQuery("SELECT _data FROM part WHERE _data IS NOT NULL AND " + where, null)) { while (c.moveToNext()) { File f = new File(c.getString(0)); if (f.getParentFile().equals(PARTS)) f.delete(); } }
+        try (Cursor c = d.rawQuery("SELECT _id FROM part WHERE _data IS NOT NULL AND " + where, null)) { while (c.moveToNext()) new File(PARTS, c.getString(0)).delete(); }
         d.delete("part", where, null);
     }
     private static void wipe(SQLiteDatabase d, String table, long[] l) { if (table.equals("pdu")) { parts(d, "mid IN " + in(l)); d.delete("addr", "msg_id IN " + in(l), null); } if (table.equals("part")) parts(d, "_id IN " + in(l)); else d.delete(table, "_id IN " + in(l), null); }
@@ -195,11 +195,10 @@ public final class Texts extends Table {
         need(false, u);
         if (!mode.equals("r") && !may()) throw new SecurityException("Only the default SMS app can write to " + u);
         String[] w = what(u);
-        String f = w == null || !w[0].equals("part") ? null : read(d -> one(d, "SELECT _data FROM part WHERE " + w[2]));
+        // its number says which file it is: what stands in _data an app may have written
+        String f = w == null || !w[0].equals("part") ? null : read(d -> one(d, "SELECT _id FROM part WHERE _data IS NOT NULL AND " + w[2]));
         if (f == null) throw new FileNotFoundException("No file at " + u);
-        File x = new File(f);
-        if (!x.getParentFile().equals(PARTS)) throw new FileNotFoundException("No file at " + u);
         PARTS.mkdirs();
-        return ParcelFileDescriptor.open(x, ParcelFileDescriptor.parseMode(mode));
+        return ParcelFileDescriptor.open(new File(PARTS, f), ParcelFileDescriptor.parseMode(mode));
     }
 }

@@ -199,14 +199,14 @@ final class Galeri {
             fails(SecurityException.class, "has no access to", () -> c.delete(Uri.withAppendedPath(FI, u.getLastPathSegment()), null, null));
             try (Cursor q = c.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, new String[] { "_id" }, "owner_package_name='id.lain'", null, null)) { eq(q.getCount(), 0); }
             // the user is asked: no, a favourite (which is no question), into the bin, and yes to all changes
-            ask(s, MediaStore.createWriteRequest(c, Arrays.asList(u)), "Batal"); fails(SecurityException.class, null, () -> c.update(u, values("is_trashed", 1), null, null));
+            ask(s, MediaStore.createWriteRequest(c, Arrays.asList(u)), "Don't allow"); fails(SecurityException.class, null, () -> c.update(u, values("is_trashed", 1), null, null));
             ask(s, MediaStore.createFavoriteRequest(c, Arrays.asList(u), true), null); Buku.until(s, () -> "1".equals(get(c, u, "is_favorite")));
-            ask(s, MediaStore.createTrashRequest(c, Arrays.asList(u), true), "Pindahkan"); Buku.until(s, () -> "1".equals(get(c, u, "is_trashed")));
-            ask(s, MediaStore.createWriteRequest(c, Arrays.asList(u)), "Izinkan"); Buku.until(s, () -> { try { return c.update(u, values("is_trashed", 0), null, null) == 1; } catch (SecurityException e) { return false; } }); eq(new File(d, "asing.jpg").exists(), true);
+            ask(s, MediaStore.createTrashRequest(c, Arrays.asList(u), true), "Allow"); Buku.until(s, () -> "1".equals(get(c, u, "is_trashed")));
+            ask(s, MediaStore.createWriteRequest(c, Arrays.asList(u)), "Allow"); Buku.until(s, () -> { try { return c.update(u, values("is_trashed", 0), null, null) == 1; } catch (SecurityException e) { return false; } }); eq(new File(d, "asing.jpg").exists(), true);
             // a favourite is no question, so it is nothing but a favourite
             Intent sly = new Intent("create_favorite_request").setComponent(new ComponentName("android", "tinydroid.Allow")).putExtra("values", values("is_trashed", 1)); sly.setClipData(ClipData.newRawUri(null, u));
             Buku.until(s, () -> s.hasWindowFocus() && Touch.windows().size() == 1); s.runOnUiThread(() -> s.startActivityForResult(sly, 78)); Thread.sleep(300); Buku.until(s, () -> s.hasWindowFocus() && Touch.windows().size() == 1); eq(get(c, u, "is_trashed"), "0");
-            ask(s, MediaStore.createDeleteRequest(c, Arrays.asList(u)), "Hapus"); Buku.until(s, () -> !new File(d, "asing.jpg").exists()); eq(c.delete(u, null, null), 0);
+            ask(s, MediaStore.createDeleteRequest(c, Arrays.asList(u)), "Allow"); Buku.until(s, () -> !new File(d, "asing.jpg").exists()); eq(c.delete(u, null, null), 0);
             clean(c, "Pictures/Galeri");
         });
     }

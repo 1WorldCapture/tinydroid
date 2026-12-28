@@ -236,7 +236,7 @@ class Suara {
             // an app that lists them takes the first one without a look: there is one of each kind, it has a name, and it can be opened and played
             for (int t : new int[] { RingtoneManager.TYPE_RINGTONE, RingtoneManager.TYPE_NOTIFICATION, RingtoneManager.TYPE_ALARM }) {
                 RingtoneManager m = new RingtoneManager(s); m.setType(t); android.database.Cursor c = m.getCursor();
-                eq(c.getCount(), 1); eq(c.moveToFirst(), true); String name = c.getString(RingtoneManager.TITLE_COLUMN_INDEX); eq(name.startsWith("Nada"), true); eq(c.getString(RingtoneManager.URI_COLUMN_INDEX).startsWith("content://media/internal/audio/media"), true);
+                eq(c.getCount(), 1); eq(c.moveToFirst(), true); String name = c.getString(RingtoneManager.TITLE_COLUMN_INDEX); eq(name, t == RingtoneManager.TYPE_RINGTONE ? "Ringtone" : t == RingtoneManager.TYPE_NOTIFICATION ? "Notification sound" : "Alarm sound"); eq(c.getString(RingtoneManager.URI_COLUMN_INDEX).startsWith("content://media/internal/audio/media"), true);
                 Uri u = m.getRingtoneUri(0); eq(u != null, true); eq(m.getRingtonePosition(u), 0); eq(RingtoneManager.getActualDefaultRingtoneUri(s, t).getPath(), u.getPath()); eq(RingtoneManager.getRingtone(s, u).getTitle(s), name);
                 eq(s.getContentResolver().getType(u), "audio/x-wav"); MediaPlayer p = MediaPlayer.create(s, u); eq(p.getDuration() > 500, true); p.release();
                 try (android.database.Cursor d = s.getContentResolver().query(u, new String[] { "_data", "duration", "_size" }, null, null, null)) { eq(d.moveToFirst(), true); eq(new File(d.getString(0)).length(), d.getLong(2)); eq(d.getLong(1) > 500, true); }

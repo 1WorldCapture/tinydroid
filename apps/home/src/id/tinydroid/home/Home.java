@@ -14,6 +14,8 @@ import java.util.*;
 import tinydroid.Apps;
 import tinydroid.Sys;
 
+import static tinydroid.Sys.tr;
+
 /** The home screen: a clock, what the whole system costs, and the apps. */
 public class Home extends Activity {
     static final int BATAS = 50;
@@ -59,7 +61,7 @@ public class Home extends Activity {
         row.setPadding(dp(12), 0, dp(12), 0);
         used = text(24, 0xff0b2a6f, "sans-serif-medium");
         TextView of = text(14, 0xff4a5a78, "sans-serif");
-        of.setText("RAM seluruh sistem, batas " + BATAS + " MB");
+        of.setText(tr("RAM of the whole system, limit {0} MB", BATAS));
         row.addView(used);
         LinearLayout.LayoutParams ol = new LinearLayout.LayoutParams(0, -2, 1); ol.setMarginStart(dp(10)); ol.bottomMargin = dp(2);
         row.addView(of, ol);
@@ -82,9 +84,8 @@ public class Home extends Activity {
         Date d = new Date();
         // without the part of the day, which is plain to see
         clock.setText(android.text.format.DateFormat.getTimeFormat(Home.this).format(d).replaceAll("[^\\p{Nd}:.]+", ""));
-        String[] hari = { "Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu" }, bulan = { "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember" };
-        Calendar c = Calendar.getInstance();
-        date.setText(hari[c.get(Calendar.DAY_OF_WEEK) - 1] + ", " + c.get(Calendar.DAY_OF_MONTH) + " " + bulan[c.get(Calendar.MONTH)] + " " + c.get(Calendar.YEAR));
+        Locale l = getResources().getConfiguration().getLocales().get(0);
+        date.setText(new java.text.SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(l, "EEEEdMMMMy"), l).format(d));
         h.postDelayed(this, 60_000 - System.currentTimeMillis() % 60_000 + 20);
     } };
     final Runnable meter = new Runnable() { int last = -1; public void run() {
@@ -101,7 +102,7 @@ public class Home extends Activity {
         seen = Apps.turn;
         for (Apps.App a : Apps.list()) if (!a.home && !a.main.isEmpty()) apps.add(a);
         // the file manager and the settings are parts of this app
-        for (String[] x : new String[][] { { "/berkas", "Berkas", "Berkas" }, { "/setelan", "Atur", "Setelan" } }) {
+        for (String[] x : new String[][] { { "/berkas", "Berkas", tr("Files") }, { "/setelan", "Atur", tr("Settings") } }) {
             Apps.App f = new Apps.App();
             f.file = x[0]; f.pkg = getPackageName(); f.main = "id.tinydroid.home." + x[1]; f.label = x[2]; f.version = "";
             apps.add(f);
@@ -110,19 +111,28 @@ public class Home extends Activity {
         final List<String> w = Apps.fresh();
         waiting = w.size();
         grid.fill();
-        if (w.isEmpty()) return;
-        new Thread(() -> { Apps.App a = Apps.add(w.get(0)); h.post(a == null && new java.io.File(w.get(0)).exists() ? () -> { Toast.makeText(this, "APK ini tidak bisa dibaca", 1).show(); waiting = 0; grid.fill(); } : this::reload); }, "installer").start();
+        if (w.isEmpty()) { names(); return; }
+        new Thread(() -> { Apps.App a = Apps.add(w.get(0)); h.post(a == null && new java.io.File(w.get(0)).exists() ? () -> { Toast.makeText(this, tr("This APK can't be read"), 1).show(); waiting = 0; grid.fill(); } : this::reload); }, "installer").start();
+    }
+    private static String asked;
+    /** What apps are called in the language that the device speaks now: they are asked once more, one after the other, and keep their old names until then. */
+    void names() {
+        final List<String> l = new ArrayList<>();
+        for (Apps.App a : apps) if (!own(a) && !a.named) l.add(a.file);
+        if (l.isEmpty() || Apps.tongues().equals(asked)) return;
+        asked = Apps.tongues();
+        new Thread(() -> { for (String f : l) Apps.add(f); h.post(this::reload); }, "names").start();
     }
     void open(Apps.App a) { startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(a.pkg, a.main)); }
     static boolean own(Apps.App a) { return a.file.equals("/berkas") || a.file.equals("/setelan"); }
     void menu(Apps.App a) {
         if (own(a)) { open(a); return; }
         final List<String> l = new ArrayList<>();
-        l.add("Buka");
-        l.add("Hapus data");
-        if (!a.system) l.add("Copot pemasangan");
+        l.add(tr("Open"));
+        l.add(tr("Clear data"));
+        if (!a.system) l.add(tr("Uninstall"));
         new AlertDialog.Builder(this).setTitle(a.label + " " + a.version).setItems(l.toArray(new String[0]), (d, i) -> {
-            if (i == 0) open(a); else if (i == 1) { Apps.clear(a); Toast.makeText(this, "Data " + a.label + " dihapus", 0).show(); } else { Apps.remove(a); reload(); }
+            if (i == 0) open(a); else if (i == 1) { Apps.clear(a); Toast.makeText(this, tr("Cleared the data of {0}", a.label), 0).show(); } else { Apps.remove(a); reload(); }
         }).show();
     }
 
@@ -137,7 +147,7 @@ public class Home extends Activity {
         final Rect src = new Rect(); final RectF dst = new RectF();
         final int H = dp(100); int down = -1;
         final Runnable hold = new Runnable() { public void run() { if (down >= 0 && down < apps.size()) { int k = down; down = -1; invalidate(); menu(apps.get(k)); } } };
-        Cells(Context x) { super(x); t.setTextSize(dp(12.5f)); t.setColor(0xff17233d); t.setTextAlign(Paint.Align.CENTER); s.setTextSize(dp(11)); s.setColor(0xff5b6b8a); s.setTextAlign(Paint.Align.CENTER); setContentDescription("Aplikasi"); }
+        Cells(Context x) { super(x); t.setTextSize(dp(12.5f)); t.setColor(0xff17233d); t.setTextAlign(Paint.Align.CENTER); s.setTextSize(dp(11)); s.setColor(0xff5b6b8a); s.setTextAlign(Paint.Align.CENTER); setContentDescription(tr("Apps")); }
         /** The first one is on the right where one reads from there. */
         private boolean back() { return getLayoutDirection() == LAYOUT_DIRECTION_RTL; }
         int count() { return apps.size() + waiting + 1; }
@@ -161,7 +171,7 @@ public class Home extends Activity {
                     if (b != null) c.drawBitmap(b, null, dst, p); else { p.setColor(0xffd5e3fb); c.drawRoundRect(dst, dp(14), dp(14), p); }
                 } else {
                     boolean add = i == count() - 1;
-                    n = add ? "Buka APK" : "Memasang";
+                    n = add ? tr("Open APK") : tr("Installing");
                     p.setColor(add ? 0xffe4edfc : 0xffd5e3fb);
                     c.drawRoundRect(dst, dp(16), dp(16), p);
                     p.setColor(0xff1f57c3);

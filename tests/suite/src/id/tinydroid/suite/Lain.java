@@ -60,7 +60,7 @@ class Lain {
             for (android.content.pm.ApplicationInfo a : p.getInstalledApplications(0)) for (String x : new String[] { a.sourceDir, a.publicSourceDir, a.nativeLibraryDir, a.dataDir, a.processName }) if (x == null) throw new AssertionError(a.packageName + " has something missing");
             eq(new File(p.getApplicationInfo("android", 0).sourceDir).exists(), true);
             android.content.pm.ResolveInfo h = p.resolveActivity(new android.content.Intent("android.intent.action.MAIN").addCategory("android.intent.category.HOME"), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY); eq(h.activityInfo.packageName, "id.tinydroid.home");
-            s.startActivity(new android.content.Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)); Buku.until(s, () -> Touch.windows().stream().anyMatch(v -> v.hasWindowFocus() && Touch.see(v).contains("Unduhan")));
+            s.startActivity(new android.content.Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)); Buku.until(s, () -> Touch.windows().stream().anyMatch(v -> v.hasWindowFocus() && Touch.see(v).contains("Downloads")));
             new android.app.Instrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); Buku.until(s, s::hasWindowFocus);
         });
         s.test("notifications", () -> {
@@ -87,10 +87,10 @@ class Lain {
                 }
                 @Override public void onFinish() { saw[0] += "finish"; }
             };
-            android.print.PrintJob[] j = { null, null }; s.runOnUiThread(() -> j[0] = p.print("Suite", a, null)); Touch.tap(s, "Simpan PDF"); Buku.until(s, () -> saw[0].endsWith("finish")); eq(saw[0], "start ISO_A4 write finish"); eq(j[0].isCompleted(), true); eq(j[0].getInfo().getLabel(), "Suite");
+            android.print.PrintJob[] j = { null, null }; s.runOnUiThread(() -> j[0] = p.print("Suite", a, null)); Touch.tap(s, "Save as PDF"); Buku.until(s, () -> saw[0].endsWith("finish")); eq(saw[0], "start ISO_A4 write finish"); eq(j[0].isCompleted(), true); eq(j[0].getInfo().getLabel(), "Suite");
             try (FileInputStream f = new FileInputStream(d)) { eq(new String(Suite.all(f), 0, 5), "%PDF-"); } d.delete(); Buku.until(s, s::hasWindowFocus);
             // and nobody wants it after all
-            saw[0] = ""; s.runOnUiThread(() -> j[1] = p.print("Suite", a, null)); Touch.tap(s, "Batal"); Buku.until(s, () -> j[1] != null && j[1].isCancelled()); eq(d.exists(), false); eq(p.getPrintJobs().size(), 2); Buku.until(s, s::hasWindowFocus);
+            saw[0] = ""; s.runOnUiThread(() -> j[1] = p.print("Suite", a, null)); Touch.tap(s, "Cancel"); Buku.until(s, () -> j[1] != null && j[1].isCancelled()); eq(d.exists(), false); eq(p.getPrintJobs().size(), 2); Buku.until(s, s::hasWindowFocus);
         });
         s.test("services that a phone always has", () -> {
             for (String n : new String[] { "crossprofileapps", "file_integrity", "blob_store", "ipsec", "slice", "restrictions", "print", "hardware_properties" }) if (s.getSystemService(n) == null) throw new AssertionError("no " + n);

@@ -30,7 +30,7 @@ def start(apk, v, d, k, log):
     r.update(read=q[0], wrote=q[1], bad=p.returncode or bool(re.search('FATAL|panicked|Crash\\(', t)))
     n = collections.Counter()
     for x in glob.glob(f'{d}/**', recursive=True):
-        m = re.match(r'(kode|fakta|tempat|classes|panas|tautan)', os.path.basename(x))
+        m = re.match(r'(code|facts|places|classes|warm|schemes)', os.path.basename(x))
         if m and os.path.isfile(x): n[m[1]] += os.stat(x).st_blocks * 512 / 1e6
     r['files'] = dict(n); return r
 def device(job):

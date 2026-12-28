@@ -12,6 +12,8 @@ import android.view.*;
 import android.widget.*;
 import java.util.List;
 
+import static tinydroid.Sys.tr;
+
 /** The notifications of the app, pulled down from the status bar (core/src/machine.rs). A window and not an activity: what lies below goes on, as on a phone. */
 final class Shade {
     private static Shade now;
@@ -59,7 +61,7 @@ final class Shade {
         }
         if (!clear) return;
         TextView t = new TextView(c);
-        t.setText("Hapus semua"); t.setTextColor(Color.WHITE); t.setTextSize(14); t.setPadding(dp(16), dp(10), dp(16), dp(10)); t.setTypeface(Typeface.create("sans-serif-medium", 0));
+        t.setText(tr("Clear all")); t.setTextColor(Color.WHITE); t.setTextSize(14); t.setPadding(dp(16), dp(10), dp(16), dp(10)); t.setTypeface(Typeface.create("sans-serif-medium", 0));
         t.setOnClickListener(v -> { for (StatusBarNotification s : Notes.shown()) if (s.isClearable()) { Notes.gone(s); send(s.getNotification().deleteIntent, null); } shut(); });
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2); p.gravity = Gravity.END;
         l.addView(t, p);
@@ -90,7 +92,7 @@ final class Shade {
         EditText e = new EditText(c);
         e.setSingleLine(); e.setHint(in.getLabel()); line.addView(e, new LinearLayout.LayoutParams(0, -2, 1));
         Button b = new Button(c, null, android.R.attr.borderlessButtonStyle);
-        b.setText("Kirim"); line.addView(b);
+        b.setText(tr("Send")); line.addView(b);
         b.setOnClickListener(x -> { Bundle a = new Bundle(); a.putCharSequence(in.getResultKey(), e.getText().toString()); Intent i = new Intent(); RemoteInput.addResultsToIntent(want, i, a); send(p, i); fill(); });
         ViewGroup f = null;
         for (ViewParent q = v.getParent(); q != l && q instanceof ViewGroup; q = q.getParent()) f = (ViewGroup) q;

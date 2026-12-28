@@ -9,14 +9,14 @@
 //! (`Name`). A place is filled when a method that needs it is called, if its class has come by then. Until then it says so, and the interpreter does the
 //! instruction, which brings the class; then somebody looks again (`refill`).
 //!
-//! `kode-<app>.<n>` in data/system, where no app sees it: pieces of code, each with what a `Unit` needs to know; tables; the end (`Tail`). It is valid for just this
+//! `code-<app>.<n>` in data/system, where no app sees it: pieces of code, each with what a `Unit` needs to know; tables; the end (`Tail`). It is valid for just this
 //! program, processor, platform and app (`key`); the tables have a checksum, and so has each piece, which is looked at before it is used for the first time. So a
 //! file that was cut off or damaged is not used, or not that part of it. A file is never written again. Those of another version of the app are removed.
 //!
-//! Methods of the platform are in a file of their own for all apps, `kode-android.0` (see `COMMON`), in which nothing of an app has a name.
+//! Methods of the platform are in a file of their own for all apps, `code-android.0` (see `COMMON`), in which nothing of an app has a name.
 //!
 //! The first start fills most of the room with what it happened to need. When there is no room left and the translator still has a lot to do at each start, all files are
-//! made once more as one (`kode-<app>.7`), with what is used first. The next start puts it in the place of the others before it looks at any of them.
+//! made once more as one (`code-<app>.7`), with what is used first. The next start puts it in the place of the others before it looks at any of them.
 //!
 //! Layouts of classes, and what a class has for a method, are the same in each process with the same DEX files, as long as no other file gives a class of the
 //! same name to the same loader, or to one above it. If one does, nothing from here is used any more (`defined`), and nothing is written. The same is true for a class of ours that goes on
@@ -71,10 +71,10 @@ const MOST_BYTES: usize = 7 << 20;
 /// and of these so much for the first one, which has what the first start needed
 const MOST_FIRST: usize = 2 << 20;
 const FILES: usize = 3;
-/// What belongs to the platform is the same for all apps: nine tenths of what one needs of it the last one needed, too. So it has a file of its own, `kode-android.0`,
+/// What belongs to the platform is the same for all apps: nine tenths of what one needs of it the last one needed, too. So it has a file of its own, `code-android.0`,
 /// which the first app on a device writes that is open long enough, and all apps use. Its place is in front of those of the app and always as large, so that they
 /// do not have to know whether it is there: so many bytes, words of `links` and cells (`MOST_COMMON`, `WORDS_COMMON`, `CELLS_COMMON`)
-const COMMON: &str = "kode-android.0";
+const COMMON: &str = "code-android.0";
 const MOST_COMMON: usize = 3 << 20;
 /// An app that needs less of the platform than so many methods keeps them with its own: the others would find too little
 const NEWS_COMMON: usize = 3000;
@@ -184,7 +184,7 @@ fn come(vm: &mut Vm, files: &[u32], raw: bool) {
     h = sum(&(vm.dexes.len() as u64).to_le_bytes(), h);
     for d in vm.dexes.iter() { h = sum(&(rd(d) as u64 | (d.loader as u64) << 32).to_le_bytes(), h); h = sum(&(d.data.len() as u64).to_le_bytes(), h); }
     let k = &mut vm.dj.kept;
-    (k.name, k.key, k.common, k.base) = (format!("kode-{:08x}", crate::dex::hash_bytes(p.as_bytes())), h, c, (0..vm.dexes.len() as u32).collect());
+    (k.name, k.key, k.common, k.base) = (format!("code-{:08x}", crate::dex::hash_bytes(p.as_bytes())), h, c, (0..vm.dexes.len() as u32).collect());
     k.since = vm.host.now();
     // (both are asked: what is left of half ones goes, and the one of the platform stays among those that were used last)
     let own = vm.host.shelf(&format!("{}.0", vm.dj.kept.name), Shelf::Is);

@@ -4,9 +4,11 @@ import android.view.Choreographer;
 import java.io.*;
 import java.util.TreeMap;
 
+import static tinydroid.Sys.tr;
+
 /** What somebody has chosen for this device: a line name=value for each. */
 public final class Setelan {
-    private static final File FILE = new File("/data/system/setelan");
+    private static final File FILE = new File("/data/system/prefs");
     private static TreeMap<String, String> all;
     private static TreeMap<String, String> all() {
         if (all != null) return all;
@@ -20,8 +22,8 @@ public final class Setelan {
     /** null: as if it had never been chosen */
     private static synchronized void put(String k, String v) {
         if (java.util.Objects.equals(v, v == null ? all().remove(k) : all().put(k, v))) return;
-        File n = new File(FILE.getPath() + ".baru");
-        try (FileWriter w = new FileWriter(n)) { for (java.util.Map.Entry<String, String> e : all.entrySet()) w.write(e.getKey() + "=" + e.getValue() + "\n"); } catch (IOException e) { android.util.Log.w("tinydroid", "setelan", e); return; }
+        File n = new File(FILE.getPath() + ".new");
+        try (FileWriter w = new FileWriter(n)) { for (java.util.Map.Entry<String, String> e : all.entrySet()) w.write(e.getKey() + "=" + e.getValue() + "\n"); } catch (IOException e) { android.util.Log.w("tinydroid", "settings", e); return; }
         n.renameTo(FILE);
     }
 
@@ -40,11 +42,11 @@ public final class Setelan {
     public static void meter(boolean on) { put("meter", on ? "1" : "0"); apply(); }
 
     /** Does everything go to the disk at once, as on a phone? If not, caches stay in memory. The host reads it when the next app starts. */
-    public static boolean safe() { return get("aman", "0").equals("1"); }
-    public static void safe(boolean on) { put("aman", on ? "1" : "0"); }
+    public static boolean safe() { return get("safe", "0").equals("1"); }
+    public static void safe(boolean on) { put("safe", on ? "1" : "0"); }
     /** May native code that computes use several processors at the same time? The host reads it when the next app starts. */
-    public static boolean many() { return !get("inti", "").equals("1"); }
-    public static void many(boolean on) { put("inti", on ? null : "1"); }
+    public static boolean many() { return !get("cores", "").equals("1"); }
+    public static void many(boolean on) { put("cores", on ? null : "1"); }
     /** From the console: "auto", or "1" for one processor only */
     static void many(String v) { many(!v.equals("1")); }
     /** Bytes that were written since the program was started: to the disk, and to files that are only in memory */
@@ -62,15 +64,15 @@ public final class Setelan {
     // ---- for each app: how the device is held, whether its window has the whole monitor ----
     private static String own(String k) { return k + "." + Pm.get().app.packageName; }
     /** May this app go on in the background? (PowerManager.isIgnoringBatteryOptimizations) */
-    static boolean stays(String pkg) { return get("latar." + pkg, "0").equals("1"); }
-    static void stays(boolean on) { put(own("latar"), on ? "1" : null); }
-    static void held(int r) { put(own("putar"), r == 0 ? null : "" + r); }
+    static boolean stays(String pkg) { return get("background." + pkg, "0").equals("1"); }
+    static void stays(boolean on) { put(own("background"), on ? "1" : null); }
+    static void held(int r) { put(own("rotate"), r == 0 ? null : "" + r); }
     /** From the window. The first time it says how one gets out again. */
     static void full(String v) {
         boolean on = !v.equals("0");
-        put(own("penuh"), on ? "1" : null);
+        put(own("full"), on ? "1" : null);
         if (v.equals("1 gpu")) card("1");
-        if (on && !get("tahu", "0").equals("1")) { put("tahu", "1"); Sys.host("toast 6000 Layar penuh. F11 mengembalikan jendela, Esc tetap tombol kembali. Tombol lain muncul kalau tetikus menyentuh tepi bawah."); }
+        if (on && !get("told-full", "0").equals("1")) { put("told-full", "1"); Sys.host("toast 6000 " + tr("Full screen. F11 brings the window back, Esc is still the back button. The other buttons appear when the mouse touches the bottom edge.")); }
     }
 
     /**
@@ -79,14 +81,14 @@ public final class Setelan {
      */
     static void card(String v) {
         String n = v.substring(0, 1);
-        if (n.compareTo(get(own("tajam"), "0")) > 0) put(own("tajam"), n);
-        if (v.endsWith("coarse")) once("pecah", "Mulai kali berikutnya game ini dibuka, gambarnya lebih tajam.");
+        if (n.compareTo(get(own("sharp"), "0")) > 0) put(own("sharp"), n);
+        if (v.endsWith("coarse")) once("told-sharper", tr("The next time you open this game, its picture will be sharper."));
     }
     /** The card does not keep up with a picture that is so many pixels wide, held upright ("900"), maybe only because the computer lives on its battery ("900 battery"): fewer from the next start on. */
     static void heavy(String v) {
         int i = v.indexOf(' ');
-        put(own(i < 0 ? "berat" : "berat-baterai"), i < 0 ? v : v.substring(0, i));
-        once("ringan", "Kartu grafis kewalahan. Mulai kali berikutnya gambar game ini sedikit kurang tajam, supaya lancar.");
+        put(own(i < 0 ? "heavy" : "heavy-battery"), i < 0 ? v : v.substring(0, i));
+        once("told-lighter", tr("The graphics card can't keep up. The next time you open this game, its picture will be a little less sharp, so that it runs smoothly."));
     }
 
     // ---- mode for games: no limit for memory, smooth pictures ----
@@ -101,23 +103,23 @@ public final class Setelan {
     public static String gl() { return get("gl", "auto"); }
     public static void gl(String v) { put("gl", v.equals("auto") ? null : v); }
     /** Do pictures that the graphics card has drawn go into the window by themselves? */
-    public static boolean straight() { return !get("langsung", "1").equals("0"); }
-    public static void straight(boolean on) { put("langsung", on ? null : "0"); }
+    public static boolean straight() { return !get("straight", "1").equals("0"); }
+    public static void straight(boolean on) { put("straight", on ? null : "0"); }
 
     // ---- where the device is (Tempat) ----
     /** Languages, the best one first, with commas between them; "": those of the computer */
-    public static String languages() { return get("bahasa", ""); }
-    public static void languages(String v) { put("bahasa", v.isEmpty() ? null : v); Boot.speaks(v.isEmpty() ? android.os.SystemProperties.get("tinydroid.bahasa") : v); }
+    public static String languages() { return get("languages", ""); }
+    public static void languages(String v) { put("languages", v.isEmpty() ? null : v); Boot.speaks(v.isEmpty() ? android.os.SystemProperties.get("tinydroid.languages") : v); }
     /** "": that of the computer */
-    public static String zone() { return get("zona", ""); }
-    public static void zone(String v) { put("zona", v.isEmpty() ? null : v); Settings.get().put("global", "auto_time_zone", v.isEmpty() ? "1" : "0"); Boot.stands(v.isEmpty() ? android.os.SystemProperties.get("tinydroid.zona") : v); }
+    public static String zone() { return get("zone", ""); }
+    public static void zone(String v) { put("zone", v.isEmpty() ? null : v); Settings.get().put("global", "auto_time_zone", v.isEmpty() ? "1" : "0"); Boot.stands(v.isEmpty() ? android.os.SystemProperties.get("tinydroid.zone") : v); }
     /** An app that starts hears what has changed since it was here, as it would have on a phone. */
     static void moved() {
-        String now = android.os.SystemProperties.get("persist.sys.locale") + " " + android.os.SystemProperties.get("persist.sys.timezone"), first = get("tempat", "");
-        if (first.isEmpty()) { put("tempat", now); return; }
-        String was = get(own("tempat"), first);
+        String now = android.os.SystemProperties.get("persist.sys.locale") + " " + android.os.SystemProperties.get("persist.sys.timezone"), first = get("place", "");
+        if (first.isEmpty()) { put("place", now); return; }
+        String was = get(own("place"), first);
         if (was.equals(now)) return;
-        put(own("tempat"), now);
+        put(own("place"), now);
         String[] a = was.split(" "), b = now.split(" ");
         if (!a[0].equals(b[0])) Am.get().news(new android.content.Intent(android.content.Intent.ACTION_LOCALE_CHANGED));
         if (!a[a.length - 1].equals(b[b.length - 1])) Am.get().news(new android.content.Intent(android.content.Intent.ACTION_TIMEZONE_CHANGED).putExtra("time-zone", b[1]).putExtra("android.intent.extra.TIMEZONE", b[1]));
@@ -126,8 +128,8 @@ public final class Setelan {
     /** Says something once for each app. */
     static void once(String k, String say) { if (get(own(k), "0").equals("1")) return; put(own(k), "1"); Sys.host("toast 6000 " + say); }
 
-    /** When web pages may start the browser of this computer: "auto" once one can be seen, "selalu" for hidden ones, too, "mati" never */
-    public static final String[] WEB = { "auto", "selalu", "mati" };
+    /** When web pages may start the browser of this computer: "auto" once one can be seen, "always" for hidden ones, too, "off" never */
+    public static final String[] WEB = { "auto", "always", "off" };
     public static String web() { return get("web", "auto"); }
     public static void web(String v) { put("web", v.equals("auto") ? null : v); }
 
@@ -150,9 +152,9 @@ public final class Setelan {
 
     /** The app is known: what was chosen for it, and what it needs. */
     static void begin() {
-        String s = android.os.SystemProperties.get("tinydroid.putar", "");
-        try { Wm.user = Integer.parseInt(s.isEmpty() ? get(own("putar"), "0") : s) & 3; } catch (NumberFormatException e) { }
-        if (get(own("penuh"), "0").equals("1")) Sys.host("penuh 1");
+        String s = android.os.SystemProperties.get("tinydroid.rotate", "");
+        try { Wm.user = Integer.parseInt(s.isEmpty() ? get(own("rotate"), "0") : s) & 3; } catch (NumberFormatException e) { }
+        if (get(own("full"), "0").equals("1")) Sys.host("penuh 1");
         unity = !Pm.get().home() && Pm.get().unity();
         decide();
     }
@@ -171,6 +173,6 @@ public final class Setelan {
             f.setAccessible(true);
             Choreographer c = Choreographer.getMainThreadInstance();
             if (c != null) f.setLong(c, 1000000000L / Sys.display()[3]);
-        } catch (ReflectiveOperationException e) { android.util.Log.w("tinydroid", "setelan", e); }
+        } catch (ReflectiveOperationException e) { android.util.Log.w("tinydroid", "settings", e); }
     }
 }

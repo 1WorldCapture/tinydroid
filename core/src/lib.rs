@@ -36,6 +36,7 @@ pub mod heap;
 pub mod inflate;
 pub mod layouts;
 pub mod interp;
+pub mod lang;
 pub mod loader;
 pub mod machine;
 pub mod natives;

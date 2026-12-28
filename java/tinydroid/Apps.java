@@ -12,6 +12,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+import static tinydroid.Sys.tr;
+
 /**
  * What is installed. An APK is opened once, when it is first seen; from then on
  * a few hundred bytes of text and one small picture answer for it, however big
@@ -23,6 +25,8 @@ public final class Apps {
         public int code, target, icon, theme;
         public long size, time;
         public boolean home, system;
+        /** Is its name in the language of the device? It may have been looked into when that was another one. */
+        public boolean named;
         /** Memory in KiB the app used when it was last left, 0 if unknown. */
         public int ram() { try { return Integer.parseInt(read(new File(DIR, key(file) + ".ram")).trim()); } catch (Exception e) { return 0; } }
         public Bitmap icon() { return BitmapFactory.decodeFile(known(file, ".png").getPath()); }
@@ -55,6 +59,8 @@ public final class Apps {
     }
     /** Is this file there for this run only? */
     static boolean lent(File f) { return Arrays.asList(android.os.SystemProperties.get("tinydroid.lent").split("/")).contains(f.getName()); }
+    /** The languages of the device, in which an app was asked for its name */
+    public static String tongues() { return android.os.SystemProperties.get("tinydroid.locales"); }
     static App load(File f) {
         try {
             String[] s = read(known(f.getPath(), ".txt")).split("\n", -1);
@@ -64,7 +70,7 @@ public final class Apps {
             a.file = f.getPath(); a.pkg = s[1]; a.label = s[2]; a.main = s[3]; a.version = s[4];
             String[] n = s[5].split(" ");
             a.code = Integer.parseInt(n[0]); a.target = Integer.parseInt(n[1]); a.icon = Integer.parseInt(n[2]); a.theme = Integer.parseInt(n[3]); a.home = n[4].equals("1");
-            a.size = size; a.time = f.lastModified(); a.system = a.file.startsWith("/system/");
+            a.size = size; a.time = f.lastModified(); a.system = a.file.startsWith("/system/"); a.named = a.system || n.length > 5 && n[5].equals(tongues());
             return a;
         } catch (Exception e) { return null; }
     }
@@ -151,14 +157,15 @@ public final class Apps {
         if (!file.startsWith("/data/app/") || load(f) != null || lent(f)) return null;
         String pkg;
         try { pkg = new PackageParser().parsePackage(f, 0).packageName; } catch (PackageParser.PackageParserException e) { return null; }
-        String why = Bundles.fits(file) ? null : "Tidak dipasang: pustaka native di APK ini bukan untuk arm64-v8a";
+        String why = Bundles.fits(file) ? null : tr("This app only has code for other processors, not for arm64-v8a.");
         for (App a : list()) if (why == null && a.pkg.equals(pkg) && !a.file.equals(file)) {
-            if (other(file, a)) { why = "Tidak dipasang: tanda tangannya berbeda dari " + a.label + " yang sudah ada"; break; }
+            if (other(file, a)) { why = tr("Its signature doesn't match the {0} that is already installed.", a.label); break; }
             rm(state(pkg)); rm(new File("/data/app-lib/" + pkg)); forget(a);
             rm(new File(a.file));
         }
-        if (why != null) rm(f);
-        return why;
+        if (why == null) return null;
+        rm(f);
+        return tr("Not installed. {0}", why);
     }
     /** Name, icon and main activity of an APK, wherever it lies. */
     static Bitmap face(App a, PackageParser.Package p, String file) throws IOException {
@@ -211,13 +218,15 @@ public final class Apps {
             PackageParser.Package p = new PackageParser().parsePackage(f, 0);
             App a = new App();
             a.file = file; a.main = ""; a.size = Bundles.size(file);
+            // (before its name: should that be another language by then, the app is asked once more)
+            String in = tongues();
             Bitmap b = face(a, p, file);
             ByteArrayOutputStream o = new ByteArrayOutputStream();
             b.compress(Bitmap.CompressFormat.PNG, 100, o);
             b.recycle();
             write(new File(DIR, key(file) + ".png"), o.toByteArray());
             doors(file, p);
-            write(new File(DIR, key(file) + ".txt"), ("2 " + a.size + "\n" + a.pkg + "\n" + a.label + "\n" + a.main + "\n" + a.version + "\n" + a.code + " " + a.target + " " + a.icon + " " + a.theme + " " + (a.home ? 1 : 0)).getBytes("UTF-8"));
+            write(new File(DIR, key(file) + ".txt"), ("2 " + a.size + "\n" + a.pkg + "\n" + a.label + "\n" + a.main + "\n" + a.version + "\n" + a.code + " " + a.target + " " + a.icon + " " + a.theme + " " + (a.home ? 1 : 0) + " " + in).getBytes("UTF-8"));
             return a;
         } catch (Throwable e) {
             android.util.Log.e("tinydroid", "cannot install " + file, e);
