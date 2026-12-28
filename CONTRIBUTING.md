@@ -34,7 +34,7 @@ If two of these are in each other's way, the first one wins.
 - A change of what is written to `data/system` or to a cache changes the mark in the file as well, so that old files are ignored.
 - Remove what becomes unused.
 
-Do not copy or translate code of others unless its licence goes together with Apache 2.0, and then name it in the first line of the file and in [NOTICE](NOTICE). GPL and LGPL do not. The sources of Android are under Apache 2.0 for the most part, so you can read them and follow them. Tables from a standard are fine; say which standard.
+Do not copy or translate code of others unless its licence goes together with the AGPL 3.0, and then name it in the first line of the file and in [NOTICE](NOTICE). MIT, BSD and Apache 2.0 do, GPL 2 alone does not. The sources of Android are under Apache 2.0 for the most part, so you can read them and follow them. Tables from a standard are fine; say which standard.
 
 ## Translating
 
@@ -63,7 +63,7 @@ If the change can cost memory or time, measure it before and after with the scri
 - In the description: what was wrong or missing, what you did, how you tested it, and numbers if there are any. Write only what you have measured or tried. "Not tried on Windows" is a good sentence.
 - Everything is in English.
 - It does not matter which tools you write with, but you have to understand what you send and to have run it.
-- What you contribute is under the [Apache License 2.0](LICENSE), like the rest.
+- What you contribute is under the [GNU Affero General Public License 3.0](LICENSE), like the rest.
 
 ## What is not accepted
 

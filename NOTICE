@@ -1,13 +1,14 @@
 NOTICE
 
 Tinydroid
-Copyright The Tinydroid Authors
+Copyright (C) 2026 The Tinydroid Authors
 
-Licensed under the Apache License, Version 2.0 (the "License"). You may not use Tinydroid except in
-compliance with the License. The text of the License is in the file LICENSE and in part 7 of this
-file under [Apache-2.0]. Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS
-OF ANY KIND, either express or implied.
+Tinydroid is free software: you can redistribute it and/or modify it under the terms of the GNU
+Affero General Public License, version 3, as published by the Free Software Foundation. The text of
+the license is in the file LICENSE. Tinydroid is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU Affero General Public License for more details. What this file names
+below stays under its own licence.
 
 Tinydroid contains software and data of others and is delivered together with software and data of
 others. This file names them, with their copyright lines and their licences. A name in square
@@ -914,7 +915,8 @@ and where the source code of exactly that version is. In this copy:
 Part 5  Where the source code is
 ====================================================================================================
 
-  Tinydroid: in the repository from which this file comes.
+  Tinydroid: https://github.com/zhinea/tinydroid, each version under its tag. Whoever changes it says
+    here where the source code of the changed version is.
 
   Symphonia (MPL-2.0): https://crates.io/crates/symphonia-core/0.5.5 and
     https://crates.io/crates/symphonia-codec-aac/0.5.5, or https://github.com/pdeljanov/Symphonia.
