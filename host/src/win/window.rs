@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 /// What the window wants from the program
 #[derive(Debug, Clone, PartialEq)]
 pub enum Ask { Install(String), Say(String), /* an address from the browser */ Link(String), Net, Fps(u32), /* hold it another way */ Turn, /* count pictures */ Meter, /* fill the monitor */ Full(bool), Game(&'static str), Close }
-enum In { Touch(i32, f32, f32), /* where the mouse is, how far to go, whether that is a notch of a wheel */ Wheel(f32, f32, f32, f32, bool), /* down or up, code, shift and the like */ Key(bool, i32, i32), Text(String) }
+enum In { Touch(i32, f32, f32), /* where the mouse is, how far to go, whether that is a notch of a wheel */ Wheel(f32, f32, f32, f32, bool), /* down or up, code, shift and the like */ Key(bool, i32, i32), Text(String), /* what an input method is working on */ Half(String) }
 struct State {
     wnd: H, tick: H, dev: (i32, i32), dots: i32, bar: i32, client: (i32, i32), at: Rect,
     input: Vec<In>, asks: Vec<Ask>, down: bool, hover: i32, press: i32, high: u16,
@@ -27,14 +27,14 @@ struct State {
     /// the device was turned to this size, and the window follows with the first picture; pixels of the window for one of the device
     later: Option<(i32, i32)>, zoom: f32, /* is it maximized, and has it got back a size since then that may not fit the way the device is held now */ wide: bool, askew: bool,
     /// keys that are down, whether somebody writes text, whether the character of the last key is not wanted
-    held: Vec<i32>, typing: bool, mute: bool,
+    held: Vec<i32>, /* an input method works on something; where its list of words belongs, in points of the device */ half: bool, caret: [i32; 4], typing: bool, mute: bool,
     game: bool, how: u8, /* when the mouse has moved last and where, and whether one sees it */ mouse: (i32, i32), moved: Option<Instant>, gone: bool,
 }
 static mut S: State = State {
     wnd: 0, tick: 0, dev: (0, 0), dots: 320, bar: 44, client: (0, 0), at: Rect { l: 0, t: 0, r: 0, b: 0 }, input: Vec::new(), asks: Vec::new(), down: false, hover: -1, press: -1, high: 0,
     whole: false, need: None, came: None, alone: None, parts: carry::Parts::NONE, again: Rect { l: 0, t: 0, r: 0, b: 0 }, when: 0, about: true,
     net: true, fps: 0, shown: false, old: 0, font: 0, leaving: false, modal: false, busy: false, turn: None, helper: 0, first: None, drawn: false, next: 0, place: Rect { l: 0, t: 0, r: 0, b: 0 },
-    big: false, wish: false, up: false, back: Rect { l: 0, t: 0, r: 0, b: 0 }, later: None, zoom: 1., wide: false, askew: false, held: Vec::new(), typing: false, mute: false, game: false, how: 0, mouse: (0, 0), moved: None, gone: false,
+    big: false, wish: false, up: false, back: Rect { l: 0, t: 0, r: 0, b: 0 }, later: None, zoom: 1., wide: false, askew: false, held: Vec::new(), half: false, caret: [0; 4], typing: false, mute: false, game: false, how: 0, mouse: (0, 0), moved: None, gone: false,
 };
 #[allow(static_mut_refs)]
 fn s() -> &'static mut State { unsafe { &mut S } }
@@ -113,6 +113,7 @@ pub fn open(w: i32, h: i32, net: bool) {
         let (fw, fh) = if k < 1. { frame((w as f32 * k) as i32, ((h + t.bar) as f32 * k) as i32) } else { (fw, fh) };
         t.zoom = k;
         t.wnd = CreateWindowExW(0x10, name.as_ptr(), name.as_ptr(), STYLE, (a.l + a.r - fw) / 2, (a.t + a.b - fh) / 2, fw, fh, 0, 0, inst, 0);
+        ime(false);
         let f = far("dwmapi.dll", c"DwmSetWindowAttribute");
         if f != 0 { let f: unsafe extern "system" fn(H, u32, *const i32, u32) -> i32 = std::mem::transmute(f); f(t.wnd, 20, &1, 4); f(t.wnd, 3, &1, 4); }
     }
@@ -173,7 +174,48 @@ unsafe fn fill(on: bool) {
 }
 /// As it was left the last time this app ran
 pub fn full(on: bool) { let t = s(); if t.shown { unsafe { fill(on); } } else { t.wish = on; } }
-pub fn typing(on: bool) { let t = s(); t.typing = on; if on { release(); } }
+pub fn typing(on: bool) { let t = s(); t.typing = on; if on { release(); } unsafe { settle(false); ime(on) } }
+// ---- input methods: Windows shows their lists of words, what they work on stands in the app ----
+macro_rules! imm { ($n:expr, $($t:ty),*) => {{ let f = far("imm32.dll", $n); if f == 0 { None } else { Some(std::mem::transmute::<usize, unsafe extern "system" fn($($t),*) -> isize>(f)) } }} }
+/// Without a field for text the keys belong to the app: an input method would keep them.
+unsafe fn ime(on: bool) {
+    let w = s().wnd;
+    if w == 0 { return; }
+    if let Some(f) = imm!(c"ImmAssociateContextEx", H, H, u32) { f(w, 0, if on { 0x10 } else { 0 }); }
+}
+/// Something with the context of the window
+unsafe fn with(f: impl FnOnce(H)) {
+    let w = s().wnd;
+    let (Some(get), Some(back)) = (imm!(c"ImmGetContext", H), imm!(c"ImmReleaseContext", H, H)) else { return };
+    let c = get(w) as H;
+    if c != 0 { f(c); back(w, c); }
+}
+/// It is to end what it works on: that stays as it is, or goes.
+unsafe fn settle(keep: bool) { if !s().half { return; } with(|c| if let Some(f) = imm!(c"ImmNotifyIME", H, u32, u32, u32) { f(c, 0x15, if keep { 1 } else { 4 }, 0); }); }
+/// 8: what it works on, 0x800: what has come out of it
+unsafe fn worded(what: u32) -> String {
+    let mut v = vec![];
+    with(|c| if let Some(f) = imm!(c"ImmGetCompositionStringW", H, u32, *mut u16, u32) {
+        let n = f(c, what, std::ptr::null_mut(), 0) as i32;
+        if n > 0 { v.resize(n as usize / 2, 0u16); f(c, what, v.as_mut_ptr(), n as u32); }
+    });
+    String::from_utf16_lossy(&v)
+}
+/// Where the caret is, in points of the device: the list of words opens below it.
+pub fn caret(l: i32, t: i32, r: i32, b: i32) { s().caret = [l, t, r, b]; unsafe { beside() } }
+unsafe fn beside() {
+    let t = s();
+    let x = |v: i32| t.at.l + (v as i64 * (t.at.r - t.at.l) as i64 / t.dev.0.max(1) as i64) as i32;
+    let y = |v: i32| t.at.t + (v as i64 * (t.at.b - t.at.t) as i64 / t.dev.1.max(1) as i64) as i32;
+    let [l, u, r, b] = t.caret;
+    // a view that is not a field for text (a web page) does not say where in it one writes: that is where somebody has tapped
+    let q = if (b - u) * 160 > 96 * t.dots { Rect { l: t.mouse.0, t: t.mouse.1 - 12, r: t.mouse.0 + 1, b: t.mouse.1 + 12 } } else { Rect { l: x(l), t: y(u), r: x(r).max(x(l) + 1), b: y(b).max(y(u) + 1) } };
+    with(|c| {
+        // CANDIDATEFORM: the list, CFS_EXCLUDE (it leaves this rectangle free), a point, the rectangle; COMPOSITIONFORM: CFS_FORCE_POSITION and the same
+        if let Some(f) = imm!(c"ImmSetCandidateWindow", H, *const [i32; 8]) { f(c, &[0, 0x80, q.l, q.b, q.l, q.t, q.r, q.b]); }
+        if let Some(f) = imm!(c"ImmSetCompositionWindow", H, *const [i32; 7]) { f(c, &[0x20, q.l, q.t, q.l, q.t, q.r, q.b]); }
+    });
+}
 /// Mode for games: is it on, and what was chosen
 pub fn game(on: bool) { s().game = on; }
 pub fn playing() -> bool { s().game }
@@ -426,6 +468,8 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             return 0;
         }
         0x201 | 0x203 => {
+            // who taps somewhere else is done with the word
+            settle(true);
             let i = button(at.0, at.1);
             SetCapture(w);
             if i >= 0 { t.press = i; return 0; }
@@ -501,6 +545,17 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             if c >= 32 && c != 127 { let x = String::from_utf16_lossy(&u); if let Some(In::Text(y)) = t.input.last_mut() { y.push_str(&x); } else { t.input.push(In::Text(x)); } }
             return 0;
         }
+        // from programs that write for somebody: a whole character. The first question is whether that is understood.
+        0x109 => { if a == 0xffff { return 1; } if let Some(c) = char::from_u32(a as u32).filter(|c| !c.is_control()) { t.input.push(In::Text(c.into())); } return 0; }
+        // an input method (WM_IME_SETCONTEXT, WM_IME_STARTCOMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_COMPOSITION): what it works on is shown by the app, the rest by Windows
+        0x281 => return DefWindowProcW(w, m, a, b & !0x8000_0000),
+        0x10d => { beside(); t.input.push(In::Half(String::new())); return 0; }
+        0x10e => { if std::mem::take(&mut t.half) { t.input.push(In::Half(String::new())); } return 0; }
+        0x10f => {
+            if b & 0x800 != 0 { let x = worded(0x800); t.half = false; if !x.is_empty() { t.input.push(In::Text(x)); } }
+            if b & 8 != 0 || b == 0 { let x = if b == 0 { String::new() } else { worded(8) }; if t.half || !x.is_empty() { t.half = !x.is_empty(); t.input.push(In::Half(x)); } }
+            return 0;
+        }
         0x10 => { t.asks.push(Ask::Close); return 0; }
         0x16 => { if a != 0 { t.asks.push(Ask::Close); let e = Instant::now() + Duration::from_secs(3); while Instant::now() < e { step(); } } return 0; }
         0x233 => {
@@ -574,7 +629,7 @@ pub fn pump(m: &mut Machine) {
         t.askew = false;
         unsafe { if !t.big && IsZoomed(t.wnd) == 0 && IsIconic(t.wnd) == 0 && (t.client.0 > t.client.1 - t.bar) != (t.dev.0 > t.dev.1) { let mut r = Rect::default(); GetWindowRect(t.wnd, &mut r); shape(r); } }
     }
-    for i in std::mem::take(&mut t.input) { match i { In::Touch(a, x, y) => m.touch(a, x, y), In::Wheel(x, y, dx, dy, n) => m.wheel(x, y, dx, dy, n), In::Key(d, c, k) => m.key(!d as i32, c, k), In::Text(x) => m.text(&x) } }
+    for i in std::mem::take(&mut t.input) { match i { In::Touch(a, x, y) => m.touch(a, x, y), In::Wheel(x, y, dx, dy, n) => m.wheel(x, y, dx, dy, n), In::Key(d, c, k) => m.key(!d as i32, c, k), In::Text(x) => m.text(&x), In::Half(x) => m.compose(&x) } }
     let r = std::mem::take(&mut t.again);
     if r.r > r.l { m.expose(IRect::new(r.l, r.t, r.r, r.b)); }
     if !t.shown {

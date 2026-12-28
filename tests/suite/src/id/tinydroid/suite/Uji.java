@@ -29,6 +29,11 @@ public class Uji extends Instrumentation {
         }
         @Override public boolean onKeyDown(int c, KeyEvent e) { keys.append(KeyEvent.keyCodeToString(c).substring(8)).append(' '); return super.onKeyDown(c, e); }
     }
+    /** Its window stays empty for as long as it wants, as that of Flutter until its engine has made a picture. */
+    public static class Kosong extends Activity {
+        static volatile boolean ready;
+        @Override protected void onCreate(Bundle s) { super.onCreate(s); View v = new View(this); v.setBackgroundColor(0xff00aa55); setContentView(v); getWindow().setBackgroundDrawable(null); v.getViewTreeObserver().addOnPreDrawListener(() -> ready); }
+    }
     interface T { void run() throws Exception; }
     int bad, good;
     static void eq(Object a, Object b) { Suite.eq(a, b); }
@@ -69,6 +74,17 @@ public class Uji extends Instrumentation {
             Layar a = l[0]; UiAutomation u = getUiAutomation(); AccessibilityNodeInfo r = u.getRootInActiveWindow(); eq(r.getPackageName().toString(), "id.tinydroid.suite"); List<AccessibilityNodeInfo> f = r.findAccessibilityNodeInfosByText("Tekan"); eq(f.size(), 1); eq(f.get(0).getClassName().toString(), "android.widget.Button");
             int c = a.clicks; eq(f.get(0).performAction(AccessibilityNodeInfo.ACTION_CLICK), true); waitForIdleSync(); eq(a.clicks, c + 1); Rect q = new Rect(); f.get(0).getBoundsInScreen(q); int[] at = new int[2]; a.b.getLocationOnScreen(at); eq(q.left + " " + q.top, at[0] + " " + at[1]);
             a.field.getLocationOnScreen(at); Bitmap b = u.takeScreenshot(); eq(b.getPixel(at[0] + 9, at[1] + 9), 0xff2060c0);
+        });
+        test("what a slow activity shows first", () -> {
+            Kosong.ready = false; UiAutomation u = getUiAutomation(); Activity[] a = { null }; ActivityMonitor m = addMonitor(Kosong.class.getName(), null, false);
+            l[0].startActivity(new Intent(l[0], Kosong.class)); a[0] = waitForMonitorWithTimeout(m, 5000);
+            // the background of the theme that its manifest names is there, whatever the activity has done with its window since
+            Bitmap b = null; for (int i = 0; i < 60 && (b == null || b.getPixel(20, b.getHeight() - 20) != 0xff336699); i++) { SystemClock.sleep(50); b = u.takeScreenshot(); }
+            eq(Integer.toHexString(b.getPixel(20, b.getHeight() - 20)), "ff336699"); eq(Integer.toHexString(b.getPixel(b.getWidth() / 2, b.getHeight() / 2)), "ffcc3300");
+            Kosong.ready = true; runOnMainSync(() -> a[0].getWindow().getDecorView().invalidate());
+            for (int i = 0; i < 60 && b.getPixel(20, b.getHeight() - 20) != 0xff00aa55; i++) { SystemClock.sleep(50); b = u.takeScreenshot(); }
+            eq(Integer.toHexString(b.getPixel(20, b.getHeight() - 20)), "ff00aa55"); eq(Integer.toHexString(b.getPixel(b.getWidth() / 2, b.getHeight() / 2)), "ff00aa55");
+            runOnMainSync(() -> a[0].finish()); waitForIdleSync();
         });
         test("told to the shell", () -> {
             eq(shell("id").startsWith("uid=2000(shell)"), true); eq(shell("echo satu dua"), "satu dua"); eq(shell("settings put global uji 5"), ""); eq(Settings.Global.getInt(getTargetContext().getContentResolver(), "uji"), 5); eq(shell("settings get global uji"), "5"); eq(shell("settings delete global uji"), "Deleted 1 rows");

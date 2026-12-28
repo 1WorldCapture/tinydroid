@@ -3,6 +3,7 @@
 //! tables lie in its data file, which the image has anyway, and are read in place. What goes beyond them (addresses,
 //! paragraphs with lines of about the same length) behaves like Android's text engine does.
 use super::font::unit;
+use super::words::{self, ends, which};
 use super::hyphen::{cuts, Edit};
 use crate::uchar::{w16, w32, Table};
 
@@ -22,8 +23,9 @@ impl Rules {
         let (f, t) = (r + w32(d, r + 16), r + w32(d, r + 32));
         Some(Rules { d, rows: f + 16, row: w32(d, f + 4), head: w32(d, f + 8) & 2 != 0, of: Table::new(d, t) })
     }
-    /// A bit says that a dictionary should have a look; there is none.
     fn class(&self, c: u32) -> usize { self.of.get(c) & 0x3fff }
+    /// A dictionary should have a look.
+    fn spaceless(&self, c: u16) -> bool { self.of.get(c as u32) & 0x4000 != 0 }
     /// The first place after `from` where the rules allow a cut. `from` is such a place itself.
     pub fn next(&self, t: &[u16], from: usize) -> usize {
         if from >= t.len() { return t.len(); }
@@ -142,25 +144,47 @@ impl Clusters {
 }
 
 // ---- lines ----
+/// Dictionaries for scripts without spaces, in the order of words.rs
+pub type Books = [Option<words::Words>; 4];
 /// Places where a line may end: ICU's rules, except inside addresses, where they would cut in the wrong places.
-struct Words<'a> { t: &'a [u16], r: Option<Rules>, /* a place of the rules, and the one behind it */ b: (usize, usize), last: usize, cur: usize, scan: usize, address: bool, hyphens: bool }
+struct Words<'a> { t: &'a [u16], r: Option<Rules>, books: Books, /* more places before the next one, from words without spaces; the nearest one is the last */ more: Vec<usize>, /* a place of the rules, and the one behind it */ b: (usize, usize), last: usize, cur: usize, scan: usize, address: bool, hyphens: bool }
 impl<'a> Words<'a> {
-    fn new(t: &'a [u16], hyphens: bool) -> Words<'a> { Words { t, r: None, b: (0, 0), last: 0, cur: 0, scan: 0, address: false, hyphens } }
+    fn new(t: &'a [u16], hyphens: bool, books: Books) -> Words<'a> { Words { t, r: None, books, more: vec![], b: (0, 0), last: 0, cur: 0, scan: 0, address: false, hyphens } }
     /// Rules for the text from `from` on. The answer is the first place behind it.
     fn start(&mut self, from: usize, r: Option<Rules>) -> usize {
         self.r = r;
         let at = if self.address { self.scan } else { from };
         self.b = (at, at);
+        self.more.clear();
         if !self.address { self.cur = from; self.last = from; self.scan = from; self.next(); }
         self.cur
     }
     fn after(&mut self, i: usize) -> usize {
         while self.b.1 <= i && self.b.1 < self.t.len() {
             let a = self.b.1;
+            if let Some(n) = self.more.pop() { self.b = (a, n); continue; }
             // without rules lines end after spaces
             self.b = (a, match &self.r { Some(r) => r.next(self.t, a), None => (a + 1..self.t.len()).find(|k| self.t[k - 1] == 32 && self.t[*k] != 32).unwrap_or(self.t.len()) });
+            self.apart();
         }
         self.b.1
+    }
+    /// Lines may end between words that have no spaces between them.
+    fn apart(&mut self) {
+        let (a, e) = self.b;
+        let Some(r) = self.r.filter(|_| self.books.iter().any(|b| b.is_some())) else { return };
+        let of = |c: u16| which(c).filter(|_| r.spaceless(c));
+        let mut i = a;
+        while i < e {
+            let Some(k) = of(self.t[i]) else { i += 1; continue };
+            let n = (i..e).find(|j| of(self.t[*j]) != Some(k)).unwrap_or(e);
+            if let Some(b) = &self.books[k] { self.more.extend(ends(b, k, &self.t[i..n]).into_iter().map(|x| x + i)); }
+            i = n;
+        }
+        if self.more.is_empty() { return; }
+        self.more.push(e);
+        self.more.reverse();
+        self.b.1 = self.more.pop().unwrap();
     }
     /// Places that the rules allow and Android does not
     fn good(&self, i: usize) -> bool { i >= self.t.len() || match self.t[i - 1] { 0x2d | 0x58a | 0x5be | 0x1400 | 0x2010 | 0x2013 | 0x2027 | 0x2e17 | 0x2e40 => self.hyphens, 0xad | 0x1039 => false, _ => true } }
@@ -204,7 +228,7 @@ pub struct Part { pub from: usize, pub to: usize, pub cut: bool, pub size: f32, 
 pub struct Line { pub end: usize, pub width: f32, pub edit: Option<Edit> }
 /// What is known of a paragraph. `width`: of a line, by its number; `min`: the smallest of them; `tab`: where the next one leads to;
 /// `rules`: by the number in the parts; `full`: hyphenation as Android counts it (0 none, 1 normal, 2 full); `just`: spaces may shrink
-pub struct Para<'a> { pub t: &'a [u16], pub adv: &'a [f32], pub parts: &'a [Part], pub width: &'a dyn Fn(usize) -> f32, pub min: f32, pub tab: &'a dyn Fn(f32) -> f32, pub rules: &'a dyn Fn(u8) -> Option<Rules>, pub full: i32, pub just: bool }
+pub struct Para<'a> { pub t: &'a [u16], pub adv: &'a [f32], pub parts: &'a [Part], pub width: &'a dyn Fn(usize) -> f32, pub min: f32, pub tab: &'a dyn Fn(f32) -> f32, pub rules: &'a dyn Fn(u8) -> Option<Rules>, pub books: Books, pub full: i32, pub just: bool }
 /// Spaces that are not there when a line ends with them
 fn gone(c: u16) -> bool { matches!(c, 10 | 32 | 0x1680 | 0x2000..=0x2006 | 0x2008..=0x200a | 0x205f | 0x3000) }
 impl Para<'_> {
@@ -212,7 +236,7 @@ impl Para<'_> {
     pub fn lines(&self, plan: i32) -> Vec<Line> { if self.t.is_empty() { vec![] } else if plan == 0 || self.t.contains(&9) { self.simple() } else { self.fair(plan == 2) } }
     fn simple(&self) -> Vec<Line> {
         let mut v: Vec<Line> = vec![];
-        let mut w = Words::new(self.t, self.full != 0);
+        let mut w = Words::new(self.t, self.full != 0, self.books);
         // how long the line is, without and with the spaces at its end
         let (mut line, mut sum) = (0f64, 0f64);
         let mut max = (self.width)(0) as f64;
@@ -262,7 +286,7 @@ impl Para<'_> {
         // the text up to a place, if the line goes on there and if it ends there; the price; spaces so far in both cases
         struct Place { at: usize, on: f64, end: f64, price: f32, spaces: (u32, u32), edit: Option<Edit> }
         let mut c = vec![Place { at: 0, on: 0., end: 0., price: 0., spaces: (0, 0), edit: None }];
-        let mut w = Words::new(self.t, self.full != 0);
+        let mut w = Words::new(self.t, self.full != 0, self.books);
         let (mut sum, mut line, mut word, mut spaces, mut space) = (0f64, 0f64, 0f64, (0u32, 0u32), 0f32);
         let (mut next, mut prev, mut rules) = (0, 0, None);
         let mut each = 0f32;
@@ -335,7 +359,7 @@ mod tests {
     fn rules(n: &str) -> Option<Rules> {
         let p = std::env::var("TINYDROID_SYS").ok()?;
         let d: &'static [u8] = Box::leak(std::fs::read(p + "/apex/com.android.i18n/etc/icu/icudt66l.dat").unwrap().into_boxed_slice());
-        Some(Rules::open(crate::natives::names::item(d, &format!("brkitr/{n}.brk")).unwrap()).unwrap())
+        Some(Rules::open(crate::natives::bundle::item(d, &format!("brkitr/{n}.brk")).unwrap()).unwrap())
     }
     fn u(s: &str) -> Vec<u16> { s.encode_utf16().collect() }
     #[test]
@@ -364,7 +388,7 @@ mod tests {
         let t = u(s);
         let adv: Vec<f32> = t.iter().map(|c| if c & 0xfc00 == 0xdc00 || *c == 0xad { 0. } else { 1. }).collect();
         let r = rules(r);
-        let p = Para { t: &t, adv: &adv, parts: &[Part { from: 0, to: t.len(), cut: true, size: 1., rules: 0, hyphen: 1., lang: 1 }], width: &|_| chars as f32, min: chars as f32, tab: &|x| (x / 4.).floor() * 4. + 4., rules: &|_| r, full, just: false };
+        let p = Para { t: &t, adv: &adv, parts: &[Part { from: 0, to: t.len(), cut: true, size: 1., rules: 0, hyphen: 1., lang: 1 }], width: &|_| chars as f32, min: chars as f32, tab: &|x| (x / 4.).floor() * 4. + 4., rules: &|_| r, books: Default::default(), full, just: false };
         let mut a = 0;
         p.lines(plan).iter().map(|l| { let s = String::from_utf16_lossy(&t[a..l.end]) + if l.edit.is_some() { "=" } else { "" }; a = l.end; s }).collect()
     }
@@ -407,5 +431,22 @@ mod tests {
         let adv = [4., 9., 0., 0., 5.];
         assert_eq!((0..=5).map(|i| k.caret(&t, &adv, 0, 5, i)).collect::<Vec<_>>(), [0., 4., 7., 10., 13., 18.]);
         assert_eq!([0., 3., 6., 8.6, 12., 17., 90.].map(|x| k.nearest(&t, &adv, 0, 5, x)), [0, 1, 2, 3, 4, 5, 5]);
+    }
+    /// Where lines of a file may end, for a comparison with ICU: TINYDROID_SYS=<image> TINYDROID_WORDS=<file>
+    #[test]
+    fn spaceless() {
+        let (Ok(p), Ok(l)) = (std::env::var("TINYDROID_SYS"), std::env::var("TINYDROID_WORDS")) else { return };
+        let map = |n: &str| -> &'static [u8] { Box::leak(std::fs::read(format!("{p}/apex/com.android.i18n/etc/icu/{n}66l.dat")).unwrap().into_boxed_slice()) };
+        let (first, world) = (map("icudt"), map("world"));
+        crate::uchar::open(first).unwrap();
+        let r = Rules::open(crate::natives::bundle::item(first, "brkitr/line.brk").unwrap());
+        let books: Books = words::FILES.map(|f| words::Words::open(crate::natives::bundle::item(world, &format!("brkitr/{f}.dict")).unwrap()));
+        for l in std::fs::read_to_string(l).unwrap().lines() {
+            let t: Vec<u16> = l.encode_utf16().collect();
+            let mut w = Words { r, ..Words::new(&t, true, books) };
+            let mut i = 0;
+            while i < t.len() { i = w.after(i); print!("{i} "); }
+            println!("<");
+        }
     }
 }

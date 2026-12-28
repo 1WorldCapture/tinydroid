@@ -133,9 +133,9 @@ t_wine() {
   l=(); r=(); w "$EXE" x1 --serve 0 > $O/x1.log 2>&1 & l+=($!); w "$e" x2 --serve 0 --from 1 --rose 000000010000000100000000000000000000000000000000 > $O/x2.log 2>&1 & l+=($!)
   w "$EXE" x3 > $O/x3.log 2>&1 & l+=($!); w "$e" x4 $i > $O/x4.log 2>&1 & l+=($!); for n in ${l[@]}; do wait $n; r+=($?); done
   ok "Wine: a second start (${r[*]})" "[ '${r[*]}' = '3 3 0 0' ] && [ -z \"\$(ls -d $T/x? 2> /dev/null)\" ]" $O/x1.log
-  # one in a box, where the names are others, would have this lock. (Wine makes one of Linux from it)
+  # one in a box, where the names are others, would have this lock. (Wine makes one of Linux from it; Python may print its own code when it fails, so it is a whole line that counts)
   byte() { python3 -c "import fcntl, sys, time; f = open(sys.argv[1], 'r+b'); fcntl.lockf(f, fcntl.LOCK_EX | fcntl.LOCK_NB, 1, 0x70000000 << 32); print('got it', flush=True); time.sleep(float(sys.argv[2]))" "${WINEPREFIX:-$HOME/.wine}/drive_c/windows/system32/shell32.dll" $1 2>&1; }
-  ok "Wine: a file of the system is locked as well" "! byte 0 | grep -q got"
+  ok "Wine: a file of the system is locked as well" "! byte 0 | grep -qx 'got it'"
   ok "Wine: what it was to open goes to the first one, which opens it" "till 20 '[ -f $T/w/data/app/more.apk ] && app hello'" $T/w/tinydroid.log
   # changes of the app, while others try
   touch $T/try; : > $T/codes; l=(); S=20 others 3 w "$EXE" y --serve 0; r=$(starts w)
@@ -145,9 +145,9 @@ t_wine() {
   done
   rm $T/try; wait $(jobs -p | grep -v "^$a$")
   ok "Wine: $c changes of the app" "[ \$(starts w) = $((r + c)) ]" $T/w/tinydroid.log; ok "Wine: and nobody got in between ($(sort $T/codes | uniq -c | tr -s ' \n' ' '))" "only3 5"
-  ok "Wine: and the file is still locked" "! byte 0 | grep -q got"
+  ok "Wine: and the file is still locked" "! byte 0 | grep -qx 'got it'"
   adb kill-server; pkill -9 -f "Z:$T/w( |\$)"; wait $a 2> /dev/null; cp $T/w/tinydroid.log $O/w-device.log
-  byte 9 > $O/byte.log & till 5 "grep -q got $O/byte.log"; w "$EXE" x5 --serve 0 > $O/x5.log 2>&1; r=$?; ok "Wine: who has that lock keeps others away" "[ $r = 3 ] && [ ! -e $T/x5 ]" $O/x5.log; wait $!
+  byte 9 > $O/byte.log & till 5 "grep -qx 'got it' $O/byte.log"; w "$EXE" x5 --serve 0 > $O/x5.log 2>&1; r=$?; ok "Wine: who has that lock keeps others away" "[ $r = 3 ] && [ ! -e $T/x5 ]" $O/x5.log; wait $!
   # an app that breaks: the next process has the claim from one that could not say anything any more
   w "$EXE" v --no-adb --open /data/app/hello.apk --prop debug.jatuh=alamat,3 > $O/v.log 2>&1 & a=$!
   ok "Wine: one that was killed makes room" "till 30 '[ \"\$(starts v)\" = 1 ]'" $O/v.log

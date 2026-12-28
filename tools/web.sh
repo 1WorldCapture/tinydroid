@@ -2,7 +2,7 @@
 # web.sh <image dir> [name=app.apk ...]: put the web version together in web/www. All that is there then has to go onto the server, the texts and the source code as well.
 set -e
 cd "$(dirname "$0")/.."; I=$1; shift
-bash tools/licences.sh "$I" web/www
+bash tools/licences.sh "$I" web/www; python3 -B tools/mkimage.py --world "$I"
 D=$(mktemp -d); mkdir -p $D/apps; A=()
 for a in "$@"; do ln -s "$(realpath "${a#*=}")" "$D/apps/${a%%=*}.apk"; A+=(--app "$D/apps/${a%%=*}.apk"); done
 # let a development build look into the apps once: that also makes the class index

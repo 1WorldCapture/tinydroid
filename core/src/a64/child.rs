@@ -30,6 +30,7 @@ fn variables(vm: &mut Vm, pc: u64) -> Vec<(u64, Vec<u8>)> {
     let Some(base) = l.iter().filter(|m| m.2 == name && m.0 <= pc && copy(m.0, 4) == b"\x7fELF").map(|m| m.0).max() else { return vec![] };
     let head = copy(base, 4096);
     let g = |o: usize, n: usize| head.get(o..o + n).map_or(0, |b| b.iter().rev().fold(0u64, |v, c| v << 8 | *c as u64));
+    let base = if g(16, 2) == 2 { 0 } else { base };
     let mut v = vec![];
     for i in 0..g(56, 2) as usize {
         let p = g(32, 8) as usize + i * 56;
@@ -43,21 +44,27 @@ fn texts(mut p: u64) -> Vec<String> { let mut v = vec![]; if p == 0 { return v; 
 
 enum End { Program(Vec<String>, Vec<String>, String, [Option<Fd>; 3]), Over(i32) }
 pub fn fork(vm: &mut Vm, c: &mut Ctx, a: &[u64; 6]) -> NRes {
-    let own = copy(c.cpu.tpidr.wrapping_add(8), 8);
-    if own.is_empty() { return Ok(EAGAIN); }
-    let own = u64::from_ne_bytes(own.try_into().unwrap());
-    let numbers = copy(own, SELF);
-    if numbers.is_empty() { return Ok(EAGAIN); }
+    // a program without a linker has a libc of its own, which keeps them elsewhere: with its variables, or on the stack
+    let bionic = vm.proc().linker.0 != 0;
+    let (mut own, mut numbers) = (0, vec![]);
+    if bionic {
+        let at = copy(c.cpu.tpidr.wrapping_add(8), 8);
+        if at.is_empty() { return Ok(EAGAIN); }
+        own = u64::from_ne_bytes(at.try_into().unwrap());
+        numbers = copy(own, SELF);
+        if numbers.is_empty() { return Ok(EAGAIN); }
+    }
     // up to where the stack of this thread ends
-    let (lo, hi) = if c.tid == vm.main_tid { vm.proc().stack } else { let (b, n) = (r64(own + 32), r64(own + 40)); (b, b.wrapping_add(n)) };
+    let (lo, hi) = if c.tid == vm.main_tid { vm.proc().stack } else if bionic { let (b, n) = (r64(own + 32), r64(own + 40)); (b, b.wrapping_add(n)) } else { (0, 0) };
     let sp = c.cpu.sp;
     let stack = copy(sp, if sp >= lo && sp < hi { (hi - sp).min(STACK) } else { 4096 });
     if stack.is_empty() { return Ok(EAGAIN); }
-    // what the child writes into its variables is not for the parent: Rust gives each child an environment that way. While others compute on other processors
-    // only those of libc are safe to be put back
+    // What the child writes into its variables is not for the parent: Rust gives each child an environment that way. While others compute on other processors
+    // only those of libc are safe to be put back, so they stand still if they can
+    let still = crate::hands::still();
     let mut vars = variables(vm, c.cpu.pc);
     let mut fp = c.cpu.x[29];
-    for _ in 0..if crate::hands::many() { 0 } else { 4 } {
+    for _ in 0..if still { 4 } else { 0 } {
         if fp < sp || fp + 16 > sp + stack.len() as u64 { break; }
         let l = variables(vm, r64(fp + 8));
         // (fork calls clone, so the first ones are libc as well)
@@ -97,7 +104,7 @@ fn child(vm: &mut Vm, c: &mut Ctx, pid: u32) -> Option<End> {
                 let a = [c.cpu.x[0], c.cpu.x[1], c.cpu.x[2], c.cpu.x[3], c.cpu.x[4], c.cpu.x[5]];
                 let v = match c.cpu.x[8] {
                     93 | 94 => return Some(End::Over(a[0] as i32 & 255)),
-                    172 | 178 | 157 => pid as u64,
+                    96 | 172 | 178 | 157 => pid as u64,
                     // the names of threads and the like belong to the parent
                     167 => 0,
                     221 => {

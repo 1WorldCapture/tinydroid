@@ -65,13 +65,14 @@ pub fn pending(vm: &mut Vm, c: &mut Ctx) {
         if was != Pend::None { c.held.push((c.cpu.sp, was)); }
     }
 }
-/// A signal for thread `t`. False if nobody handles it.
-pub fn send(vm: &mut Vm, t: u32, sig: u32) -> bool {
+/// Nobody wants to hear this signal from now on: Linux forgets one that is on its way, too.
+pub fn forget(vm: &mut Vm, sig: u32) { for c in vm.proc().ctx.values_mut() { c.sigpend &= !(1 << (sig - 1)); } }
+/// A signal for thread `t` from thread `me`, which runs, or from nobody (0). False if nobody handles it.
+pub fn send(vm: &mut Vm, me: u32, t: u32, sig: u32) -> bool {
     let bit = 1u64 << (sig - 1);
     let hears = handler(vm, sig).is_some();
-    let me = vm.t().id;
     let Some(c) = vm.proc().ctx.get_mut(&t) else { return false };
-    if c.deputy != 0 && t != me { let d = c.deputy; return send(vm, d, sig); }
+    if c.deputy != 0 && t != me { let d = c.deputy; return send(vm, me, d, sig); }
     let waited = within(c, 137) && r64(c.cpu.x[0]) & bit != 0;
     let free = c.sigmask & bit == 0;
     if free && !hears && !waited { return false; }

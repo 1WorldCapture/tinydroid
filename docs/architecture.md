@@ -114,8 +114,8 @@ The dynamic linker and libc of AOSP run unchanged on about 100 system calls of o
 - A wild pointer in the code of an app becomes a signal for that app, with the right address and registers, and does not end the process (`trap.rs`).
 - A signal belongs to the app first, however often it comes, as on a phone. If there is no handler, that native call ends and its caller in Java gets an InternalError. Signals also end a system call that waits (`signal.rs`), which the garbage collectors of game engines depend on.
 - Native methods called from Java run inside the same net (`trap::method`). The program is built with `panic = "unwind"`, so a panic inside of one becomes an InternalError in the app, too.
-- `fork` answers EAGAIN, because there is only one process. Nearly all apps can do without it. Protections that check an app from a second process cannot, and they are not deceived.
-- ARM64 programs that an app starts (`ProcessBuilder`, scripts) get a process of their own, as on Android: this program once more with `--program` (`host/src/prog.rs`), without a window and without an app.
+- `fork` gives a child that may do what nearly every child does: change a few descriptors and become another program, or end (`child.rs`). The thread that forks does that itself, and is the parent again afterwards. A child that wants more gets no process of its own, and `fork` answers EAGAIN. Protections that check an app from a second process cannot do so, and they are not deceived.
+- ARM64 programs that an app starts (`ProcessBuilder`, scripts) get a process of their own, as on Android: this program once more with `--program` (`host/src/prog.rs`), without a window and without an app. Those that are linked statically, as Go does it, bring no dynamic linker and run without one.
 - A socket that is bound to an address is heard by everyone on the device who sends there, without the network of the computer (`near` in `host/src/net.rs`). Games that are their own server depend on this.
 
 ### Memory of native code
@@ -245,6 +245,14 @@ Milliseconds of work for one frame in `tests/umpan.sh`, with two sheets as on Wi
 
 `tests/mulus.sh` flings lists and prints the work for each picture. The clock of the device goes only while its process works (`TINYDROID_CLOCK=work`), so other programs on the same computer do not change the numbers. `jank on` and `jank off` in a script measure any part.
 
+### Text and languages
+
+Letters are drawn by code of our own (`gfx/font.rs`, `fw/text.rs`). Where they change with their neighbours, as in Arabic and in the scripts of India, they go through the tables of the font first (`gfx/forms.rs`, `gfx/layout.rs`). Lines that run in both directions follow the algorithm of Unicode (`gfx/bidi.rs`), and dictionaries know where a word ends in Thai, Lao, Khmer and Burmese (`gfx/words.rs`). The image has fonts for Latin, Greek and Cyrillic letters. Those for all other scripts belong to the computer, and one is mapped when its first letter is drawn (`host/src/fonts.rs`).
+
+The rules and words of English and Indonesian are always at hand. Those of all other languages lie in two more files, of which nothing is loaded for a device that speaks only these two: `world66l.dat` for dates, numbers, names and sorting (`natives/bundle.rs`, `natives/world.rs`), and `words.arsc` for the words of Android itself (`fw/res.rs`). An older image may lack the first one. Then every other language becomes English, with the customs of its region (`spoken` in `natives/world.rs`).
+
+Language, region, time zone and the way of counting hours are those of the computer (`Config::here` in `machine.rs`) until somebody chooses others (`Tempat.java`). `zone.rs` reads the rules of time zones from the image, for the status bar, the shell and the databases.
+
 ### On its way into the window
 
 On Windows the device draws straight into a sheet, a DIB section with the colours in the order of Windows (`win/carry.rs`). One thread copies the parts that have changed, one `BitBlt` for each rectangle, and waits if it is not time yet; the app meanwhile draws into a second sheet, which exists only while it is needed. If the window has another size than the device, `Fit` computes the pixels (`gfx/fit.rs`). That thread never reads the heap of the program, because its pages may be packed.
@@ -307,6 +315,14 @@ When several activities take an intent equally well, `Pm.resolveIntent` answers 
 - `Accounts.java` is the account manager. It has the accounts that apps make themselves, in `data/system/akun-aplikasi`. That file is sealed on Windows and hidden from apps (`host/src/vault.rs`).
 - Permissions are asked for once for each group (`Ask.java`). After two refusals nobody asks again; the page of the app in the settings changes them. What is granted is in `data/system/grants`. The camera and the telephone do not exist, so these are refused without a question.
 - The app runs in the same process as the services. Permissions are checked by the providers (`Table.need`); they do not protect files against an app that opens their path itself. Tinydroid is not a sandbox for malware. See "What an app can reach".
+
+### Notifications, printing, the start of an app
+
+- `Notes.java` keeps the channels of an app for good, and its notifications while it runs: a dot beside the clock, and a list when somebody pulls at the status bar (`Shade.java`). A service in the foreground runs as long as its app does.
+- `Paper.java` stands in for a printer. An app lays out its pages as on a phone, and they become a PDF file among the downloads.
+- `Splash.java` shows the background of an app's theme if its first picture takes more than 120 ms. Flutter apps have their logo there.
+- `Vpn.java` gives an app its VPN after one question. Nothing of other apps goes through it, because only one app runs at a time.
+- What the device does not have is said in the words that apps know: no camera and no recording of the screen (`Ask.java`), no place for widgets on the home screen (`Widgets.java`), no driver for Vulkan (`a64/pict.rs`).
 
 ### Contacts, calendar, messages, media
 

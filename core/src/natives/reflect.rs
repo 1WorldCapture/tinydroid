@@ -735,6 +735,15 @@ pub fn register(n: &mut Nats) {
     n.n("getDeclaredAnnotations", |vm, a| { let (d, s) = field_set_(vm, a); let v = annotations(vm, d, s)?; Ok(annot_array(vm, &v) as u64) });
     n.n("getSignatureAnnotation", |vm, a| { let (d, s) = field_set_(vm, a); Ok(string_values(vm, d, s, SIG)) });
 
+    n.class("Ljava/lang/reflect/Parameter;");
+    n.n("getAnnotationNative", |vm, a| {
+        let m = method_of(vm, a.r(0));
+        let x = vm.mth(m);
+        let (d, l) = member_set(vm, x.class, 2, x.didx as u32);
+        if l == 0 || a.u(1) >= rd32(d.unwrap().data, l as usize) { return Ok(0); }
+        let s = rd32(d.unwrap().data, l as usize + 4 + a.u(1) as usize * 4);
+        Ok(find_annotation(vm, d, s, a.r(2), true)? as u64)
+    });
     n.class("Ljava/lang/reflect/Array;");
     n.n("createObjectArray", |vm, a| { let c = vm.class_from_mirror(a.r(0)); if a.i(1) < 0 { return err("Ljava/lang/NegativeArraySizeException;", a.i(1).to_string()); } let c = vm.array_of(c); Ok(vm.new_array(c, a.u(1))? as u64) });
     n.n("createMultiArray", |vm, a| {

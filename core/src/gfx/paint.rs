@@ -939,12 +939,12 @@ pub const F_AA: u32 = 1; pub const F_FILTER: u32 = 2; pub const F_UNDER: u32 = 8
 pub struct Paint {
     pub color: u32, pub flags: u32, pub style: u8, pub cap: u8, pub join: u8, pub mode: u8, pub width: f32, pub miter: f32,
     pub shader: Option<Rc<Shader>>, pub filter: Option<Rc<Filter>>, pub effect: Option<Rc<Effect>>, pub blur: f32, pub shadow: Option<(f32, f32, f32, u32)>,
-    pub size: f32, pub sx: f32, pub skew: f32, pub letter: f32, pub word: f32, pub align: u8, pub face: Option<Rc<Face>>, pub hyphen: (u8, u8), /* where lines may end: depends on the language */ pub rules: u8,
+    pub size: f32, pub sx: f32, pub skew: f32, pub letter: f32, pub word: f32, pub align: u8, pub face: Option<Rc<Face>>, pub hyphen: (u8, u8), /* where lines may end: depends on the language */ pub rules: u8, /* the number of its language, as fonts have it (forms.rs) */ pub lang: u8,
     /// Letters of scripts with high signs may take the room they need; widths are not rounded to whole pixels (hinting is off); features of the font that somebody has asked for
     pub tall: bool, pub loose: bool, pub features: Option<Rc<Vec<([u8; 4], u32)>>>,
 }
 impl Default for Paint {
-    fn default() -> Paint { Paint { color: 0xff00_0000, flags: 0, style: 0, cap: 0, join: 0, mode: SRC_OVER, width: 0., miter: 4., shader: None, filter: None, effect: None, blur: 0., shadow: None, size: 12., sx: 1., skew: 0., letter: 0., word: 0., align: 0, face: None, hyphen: (0, 0), rules: 0, tall: false, loose: false, features: None } }
+    fn default() -> Paint { Paint { color: 0xff00_0000, flags: 0, style: 0, cap: 0, join: 0, mode: SRC_OVER, width: 0., miter: 4., shader: None, filter: None, effect: None, blur: 0., shadow: None, size: 12., sx: 1., skew: 0., letter: 0., word: 0., align: 0, face: None, hyphen: (0, 0), rules: 0, lang: 0, tall: false, loose: false, features: None } }
 }
 
 #[cfg(test)]

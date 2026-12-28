@@ -1,9 +1,10 @@
 // Some texts follow Android (Apache-2.0), see NOTICE
 //! The programs that only Android has. What the services know is answered by java/tinydroid/Adb.java.
-use super::cmds::{date, dir, list, mkdirs, opts, stat, zone, Re, W};
+use super::cmds::{dir, mkdirs, opts, stat, zone, Re, W};
 use super::log::Line;
 use super::sh::{Fds, Io, Sh};
 use super::*;
+use crate::zone::date;
 
 const PID: u32 = 4321;
 fn pkg(cx: &Cx) -> String { cx.vm().ext.fw.pkg.clone() }
@@ -487,17 +488,19 @@ fn when(t: &str, cx: &Cx) -> Option<i64> {
     // "MM-DD HH:MM:SS.mmm" of this year, or seconds since 1970
     if let Ok(s) = t.parse::<f64>() { return Some((s * 1000.) as i64); }
     let n: Vec<i64> = t.split(|c: char| !c.is_ascii_digit()).filter_map(|x| x.parse().ok()).collect();
-    let now = cx.vm().host.wall_ms() / 1000 + zone(cx);
+    let t = cx.vm().host.wall_ms() / 1000;
+    let now = t + zone(cx, t);
     let v = if n.len() >= 6 && n[0] > 1000 { n[1..].to_vec() } else { n };
     if v.len() < 5 { return None; }
     let day = (0..366).map(|k| now - k * 86400).find(|s| { let d = date(*s); d[1] == v[0] && d[2] == v[1] })?;
-    Some(((day.div_euclid(86400) * 86400 + v[2] * 3600 + v[3] * 60 + v[4]) - zone(cx)) * 1000 + v.get(5).copied().unwrap_or(0))
+    let there = day.div_euclid(86400) * 86400 + v[2] * 3600 + v[3] * 60 + v[4];
+    Some((there - zone(cx, there - zone(cx, t))) * 1000 + v.get(5).copied().unwrap_or(0))
 }
 /// How logcat writes a line: one of its forms, and what -v adds to that
 struct Form { kind: String, more: Vec<String> }
 fn text(cx: &Cx, l: &Line, f: &Form) -> String {
     let on = |n: &str| f.more.iter().any(|m| m == n);
-    let (mono, zone) = (on("monotonic"), if on("UTC") { 0 } else { zone(cx) });
+    let (mono, zone) = (on("monotonic"), if on("UTC") { 0 } else { zone(cx, l.ms.div_euclid(1000)) });
     let ms = if mono { l.ms - cx.vm().host.wall_ms() + (cx.vm().host.now() / 1_000_000) as i64 } else { l.ms };
     let (s, d) = (ms.div_euclid(1000), date(ms.div_euclid(1000) + zone));
     let mut t = if mono { format!("{s:>6}") } else if on("epoch") { format!("{s:>19}") } else { format!("{}{:02}-{:02} {:02}:{:02}:{:02}", if on("year") { format!("{:04}-", d[0]) } else { String::new() }, d[1], d[2], d[3], d[4], d[5]) };

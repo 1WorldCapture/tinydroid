@@ -44,12 +44,12 @@ public class Browse extends Activity {
     protected void hold(Item i) { }
     protected void more(View v) { }
 
-    public TextView text(String s, float sp, int color, String font) { TextView t = new TextView(this); t.setText(s); t.setTextSize(sp); t.setTextColor(color); t.setTypeface(Typeface.create(font, 0)); return t; }
+    public TextView text(String s, float sp, int color, String font) { TextView t = new TextView(this); t.setText(s); t.setTextSize(sp); t.setTextColor(color); t.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); t.setTypeface(Typeface.create(font, 0)); return t; }
     static Drawable round(int color, float r) { GradientDrawable g = new GradientDrawable(); g.setColor(color); g.setCornerRadius(r); return g; }
     /** Something to tap: a round corner, a text, a ripple. */
     public TextView button(String s, int back, int color, Runnable r) {
         TextView t = text(s, 14, color, "sans-serif-medium");
-        t.setGravity(Gravity.CENTER); t.setPadding(dp(16), 0, dp(16), 0); t.setMinHeight(dp(36));
+        t.setTextAlignment(View.TEXT_ALIGNMENT_GRAVITY); t.setGravity(Gravity.CENTER); t.setPadding(dp(16), 0, dp(16), 0); t.setMinHeight(dp(36));
         t.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x33808080), round(back, dp(18)), null));
         t.setOnClickListener(v -> r.run());
         return t;
@@ -72,7 +72,7 @@ public class Browse extends Activity {
         head.setPadding(0, dp(24), 0, dp(12));
         LinearLayout line = new LinearLayout(this);
         line.setGravity(Gravity.CENTER_VERTICAL);
-        line.setPadding(dp(20), 0, dp(4), 0);
+        line.setPaddingRelative(dp(20), 0, dp(4), 0);
         title = text(name(), 20, Color.WHITE, "sans-serif-medium");
         title.setSingleLine(); title.setEllipsize(TextUtils.TruncateAt.END);
         line.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
@@ -92,7 +92,7 @@ public class Browse extends Activity {
         for (int i = 0; i < PLACES.length; i += 2) {
             File f = PLACES[i].isEmpty() ? Store.ROOT : new File(Store.ROOT, PLACES[i]);
             if (i > 0 && !f.isDirectory()) continue;
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(32)); p.rightMargin = dp(8);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(32)); p.setMarginEnd(dp(8));
             TextView t = button(PLACES[i + 1], 0xff1d3f8f, 0xffdce7fa, () -> go(f));
             t.setTextSize(13); t.setMinHeight(0); t.setPadding(dp(14), 0, dp(14), 0);
             places.addView(t, p);
@@ -163,13 +163,15 @@ public class Browse extends Activity {
         @Override protected void onDraw(Canvas c) {
             boolean on = marked.contains(i.file);
             if (on) c.drawColor(0xffe8f0fe);
-            int x = dp(20), y = dp(11), z = dp(40);
+            boolean back = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
+            int z = dp(40), x = back ? getWidth() - dp(20) - z : dp(20), y = dp(11);
             q.set(x, y, x + z, y + z);
             Bitmap b = i.mime.startsWith("image/") ? picture(i) : null;
             if (on) { p.setColor(BLUE); c.drawCircle(q.centerX(), q.centerY(), z / 2f, p); p.setColor(-1); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2.4f)); c.drawLine(x + z * .3f, y + z * .52f, x + z * .44f, y + z * .66f, p); c.drawLine(x + z * .44f, y + z * .66f, x + z * .72f, y + z * .36f, p); p.setStyle(Paint.Style.FILL); }
             else if (b != null) { c.drawBitmap(b, null, q, p); p.setColor(0x26000000); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1); c.drawRect(q, p); p.setStyle(Paint.Style.FILL); p.setColor(-1); }
             else icon(c, i, q, p, s);
-            int l = x + z + dp(16), w = getWidth() - l - dp(20);
+            int w = getWidth() - z - dp(56), l = back ? x - dp(16) : x + z + dp(16);
+            Paint.Align a = back ? Paint.Align.RIGHT : Paint.Align.LEFT; t.setTextAlign(a); s.setTextAlign(a);
             c.drawText(TextUtils.ellipsize(i.name, t, w, TextUtils.TruncateAt.MIDDLE).toString(), l, dp(28), t);
             c.drawText(i.line(), l, dp(47), s);
         }

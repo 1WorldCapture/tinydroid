@@ -16,11 +16,16 @@ class Sistem {
     public static class Giat extends JobService {
         static final java.util.concurrent.LinkedBlockingQueue<String> said = new java.util.concurrent.LinkedBlockingQueue<>();
         @Override public boolean onStartJob(JobParameters p) {
-            said.add("start " + p.getJobId() + " " + p.getExtras().getString("k"));
+            said.add("start " + p.getJobId() + " " + p.getExtras().getString("k") + (p.getTriggeredContentUris() == null ? "" : " " + p.getTriggeredContentUris()[0]));
             new Thread(() -> { if (p.getJobId() == 22) for (JobWorkItem w; (w = p.dequeueWork()) != null; ) { said.add("work " + w.getIntent().getAction()); p.completeWork(w); } else jobFinished(p, false); }).start();
             return true;
         }
         @Override public boolean onStopJob(JobParameters p) { said.add("stop"); return false; }
+    }
+    public static class Depan extends android.app.Service {
+        static final java.util.concurrent.LinkedBlockingQueue<String> said = new java.util.concurrent.LinkedBlockingQueue<>();
+        @Override public android.os.IBinder onBind(Intent i) { return null; }
+        @Override public int onStartCommand(Intent i, int f, int id) { startForeground(9, new android.app.Notification.Builder(this, "depan").setSmallIcon(android.R.drawable.ic_dialog_info).build(), 2); said.add(getForegroundServiceType() + " " + getSystemService(android.app.NotificationManager.class).getActiveNotifications().length); return START_NOT_STICKY; }
     }
     static void eq(Object a, Object b) { Suite.eq(a, b); }
     static class Tua {
@@ -47,7 +52,19 @@ class Sistem {
             java.util.List<android.content.pm.ResolveInfo> l = s.getPackageManager().queryIntentActivities(web, android.content.pm.PackageManager.GET_RESOLVED_FILTER | android.content.pm.PackageManager.MATCH_ALL); eq(l.size(), 1);
             eq(l.get(0).filter.hasAction("android.intent.action.VIEW") && l.get(0).filter.hasCategory("android.intent.category.BROWSABLE") && l.get(0).filter.hasDataScheme("https") && l.get(0).filter.hasDataScheme("http") && l.get(0).filter.countDataAuthorities() == 0, true);
             eq(s.getPackageManager().getPackageInfo(l.get(0).activityInfo.packageName, android.content.pm.PackageManager.GET_SIGNATURES).signatures.length, 1);
-            eq(p.activities[0].name, Suite.class.getName()); eq(p.activities.length, 23); eq(Arrays.asList(p.requestedPermissions).contains("android.permission.INTERNET"), true);
+            eq(p.activities[0].name, Suite.class.getName()); eq(p.activities.length, 24); eq(Arrays.asList(p.requestedPermissions).contains("android.permission.INTERNET"), true);
+        });
+        s.test("names of resources, and the number of the device", () -> {
+            android.content.res.Resources r = s.getResources(); String p = s.getPackageName(); int k = R.drawable.tanda;
+            // the plugin for notifications of Flutter passes on what its app has written in Dart
+            eq(r.getIdentifier("@drawable/tanda", "drawable", p), k); eq(r.getIdentifier("@" + p + ":drawable/tanda", null, null), k); eq(r.getIdentifier("drawable/tanda", null, p), k); eq(r.getIdentifier("tanda", "drawable", p), k);
+            eq(r.getIdentifier("@@drawable/tanda", "drawable", p), 0); eq(r.getIdentifier("@drawable/none", "drawable", p), 0);
+            try { android.os.Build.getSerial(); throw new AssertionError("it has a number"); } catch (SecurityException e) { }
+        });
+        s.test("the older name of the folder of an app", () -> {
+            File f = new File(s.getFilesDir(), "dua nama"), g = new File("/data/data/" + s.getPackageName() + "/files/dua nama");
+            Suite.write(g, "satu"); eq(read(f.getPath()), "satu"); eq(f.length(), g.length()); eq(Arrays.asList(g.getParentFile().list()).contains("dua nama"), true);
+            eq(new File(s.getApplicationInfo().dataDir).exists() && new File("/data/data/" + s.getPackageName()).isDirectory(), true); eq(f.renameTo(new File(g.getPath() + " lagi")), true); eq(g.exists(), false); eq(new File(f.getPath() + " lagi").delete(), true); eq(new File("/data/database").exists(), false);
         });
         s.test("which window a view is in", () -> {
             android.view.WindowId[] w = new android.view.WindowId[3]; boolean[] f = { false };
@@ -122,6 +139,20 @@ class Sistem {
             eq(Giat.said.poll(5, java.util.concurrent.TimeUnit.SECONDS), "start 22 null"); eq(Giat.said.poll(5, java.util.concurrent.TimeUnit.SECONDS), "work satu"); eq(Giat.said.poll(5, java.util.concurrent.TimeUnit.SECONDS), "work dua");
             for (int k = 0; k < 100 && !j.getAllPendingJobs().isEmpty(); k++) Thread.sleep(20);
             eq(j.getAllPendingJobs().size(), 0);
+        });
+        s.test("a job when something changes", () -> {
+            JobScheduler j = s.getSystemService(JobScheduler.class); android.net.Uri u = android.net.Uri.parse("content://id.tinydroid.suite.berubah/isi");
+            j.schedule(new JobInfo.Builder(23, new ComponentName(s, Giat.class)).addTriggerContentUri(new JobInfo.TriggerContentUri(u, JobInfo.TriggerContentUri.FLAG_NOTIFY_FOR_DESCENDANTS)).setTriggerContentUpdateDelay(1).setTriggerContentMaxDelay(1).build());
+            eq(Giat.said.poll(300, java.util.concurrent.TimeUnit.MILLISECONDS), null); s.getContentResolver().notifyChange(android.net.Uri.withAppendedPath(u, "7"), null);
+            eq(Giat.said.poll(5, java.util.concurrent.TimeUnit.SECONDS), "start 23 null " + u + "/7");
+            // and one that has a moment to wait does not wait for others
+            long t = android.os.SystemClock.elapsedRealtime(); j.schedule(new JobInfo.Builder(24, new ComponentName(s, Giat.class)).setMinimumLatency(200).build()); eq(Giat.said.poll(5, java.util.concurrent.TimeUnit.SECONDS), "start 24 null"); t = android.os.SystemClock.elapsedRealtime() - t; eq(t >= 200 && t < 4000, true);
+        });
+        s.test("a service in the foreground", () -> {
+            android.app.NotificationManager n = s.getSystemService(android.app.NotificationManager.class); n.createNotificationChannel(new android.app.NotificationChannel("depan", "Depan", 2)); n.cancelAll();
+            s.startForegroundService(new Intent(s, Depan.class)); eq(Depan.said.poll(5, java.util.concurrent.TimeUnit.SECONDS), "2 1");
+            // the app cannot take its notification away as long as it runs
+            n.cancel(9); n.cancelAll(); eq(n.getActiveNotifications().length, 1); s.stopService(new Intent(s, Depan.class)); Buku.until(s, () -> n.getActiveNotifications().length == 0);
         });
         s.test("whose files", () -> {
             // DexFile puts code only into a folder that is its own
@@ -237,10 +268,6 @@ class Sistem {
             Locale tr = new Locale("tr"); String a = "sudah kecil 1";
             eq("Straße ﬁn é".toUpperCase(Locale.ROOT), "STRASSE FIN É"); eq("ΟΔΟΣ Σ".toLowerCase(Locale.ROOT), "οδος σ"); eq("title i".toUpperCase(tr), "TİTLE İ"); eq("TITLE Iİ".toLowerCase(tr), "tıtle ıi"); eq("ABC".toLowerCase(Locale.ENGLISH), "abc");
             eq(a.toLowerCase(Locale.ROOT) == a, true); eq("x\ud800y".toUpperCase(Locale.ROOT), "X\ud800Y"); eq("ώρα".toUpperCase(new Locale("el")), "ΩΡΑ");
-        });
-        s.test("the storage has two names", () -> {
-            File f = new File(s.getFilesDir(), "nama"); try (FileOutputStream o = new FileOutputStream("/data/data/" + s.getPackageName() + "/files/nama")) { o.write(7); }
-            eq(f.length(), 1L); eq(f.delete(), true); eq(new File("/data/data/" + s.getPackageName() + "/files/nama").exists(), false);
         });
         s.test("symbolic links", () -> {
             File d = new File(s.getFilesDir(), "pautan"), a = new File(d, "a"), l = new File(d, "l"), in = new File(d, "dalam"); d.mkdirs(); try (FileOutputStream o = new FileOutputStream(a)) { o.write(new byte[5]); }

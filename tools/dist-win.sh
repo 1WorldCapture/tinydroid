@@ -3,7 +3,7 @@
 # Built on Linux with cargo-zigbuild and Zig. The program in it has the version in its name: whoever gets one sees at once whether it is another one.
 set -e
 cd "$(dirname "$0")/.."; I=$(realpath $1); O=$(realpath -m $2); T=$(mktemp -d); D=$T/tinydroid-windows; S=$T/s; E=tinydroid-v$(sed -n 's/^version = "\(.*\)"/\1/p' host/Cargo.toml | head -1).exe
-bash tools/licences.sh "$I" "$(dirname "$O")"
+bash tools/licences.sh "$I" "$(dirname "$O")"; python3 -B tools/mkimage.py --world "$I"
 # a program for this computer with the switches for scripts, which the one for the package does not have
 cargo build --profile quick -p tinydroid
 # what belongs to this very version goes into the program, too (host/src/own.rs)
@@ -25,7 +25,7 @@ mkdir -p $D/image $S
 cp target/x86_64-pc-windows-gnu/release/tinydroid.exe $D/$E; cp NOTICE $D/NOTICE.txt; cp LICENSE $D/LICENSE.txt
 sed "s/tinydroid\.exe/$E/g; s/\$/\r/" host/win/README.txt > $D/README.txt; sed 's/$/\r/' host/win/Periksa.cmd > $D/Periksa.cmd
 mkdir -p $D/image/system/etc/check; cp $C/* $D/image/system/etc/check/
-cp target/tinydroid.dex $D/image/system/framework/; mkdir -p $D/image/system/app; cp target/home.apk $D/image/system/app/; cp java/icu/translit66l.dat $D/image/$I18N/
+cp target/tinydroid.dex $D/image/system/framework/; mkdir -p $D/image/system/app; cp target/home.apk $D/image/system/app/; cp java/icu/translit66l.dat $D/image/$I18N/; python3 -B tools/words.py $D/image
 # (an image that java.sh has not seen)
 python3 tools/arrange.py $D/image
 # the class index and what is known about the methods of the platform (core/src/facts.rs) are made on the first start, the latter in its pauses; they are the same on every system, so ship them

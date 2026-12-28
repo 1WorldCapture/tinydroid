@@ -181,6 +181,8 @@ public final class Misc {
         public List<InputMethodInfo> getEnabledInputMethodList(int u) { return new ArrayList<>(); }
         public InputBindResult startInputOrWindowGainedFocus(int reason, IInputMethodClient c, IBinder w, int f, int soft, int wf, EditorInfo a, IInputContext x, int miss, int sdk) {
             // who takes no text gets keys. Views of games often say that they take some, but not that they are a field for it (2: IS_TEXT_EDITOR)
+            // an input method that works on something for another field has to forget it
+            if (a != null && half) { half = false; Sys.host("typing 1"); }
             if (a != null) { ic = x; ei = a; field = x != null && a.inputType != 0 && (f & 2) != 0; shown &= x != null && a.inputType != 0; typing(); }
             if (c != null && client != c.asBinder()) { client = c.asBinder(); try { c.setActive(true, false); } catch (RemoteException e) { } }
             if (a == null || a.inputType == 0) Sys.host("ime 0");
@@ -188,7 +190,9 @@ public final class Misc {
         }
         public boolean showSoftInput(IInputMethodClient c, IBinder w, int f, ResultReceiver r) { Sys.host("ime 1"); shown = true; typing(); if (r != null) r.send(2, null); return true; }
         public boolean hideSoftInput(IInputMethodClient c, IBinder w, int f, ResultReceiver r) { Sys.host("ime 0"); shown = false; typing(); if (r != null) r.send(3, null); return true; }
-        static boolean commit(String s) { if (ic == null) return false; try { ic.commitText(s, 1); return true; } catch (RemoteException e) { return false; } }
+        static boolean commit(String s) { half = false; if (ic == null) return false; try { ic.commitText(s, 1); return true; } catch (RemoteException e) { return false; } }
+        private static boolean half;
+        static void compose(String s) { if (ic == null || s.isEmpty() && !half) return; half = !s.isEmpty(); try { ic.setComposingText(s, 1); if (!half) ic.finishComposingText(); } catch (RemoteException e) { } }
         static boolean action() { if (ic == null || ei == null) return false; int k = ei.imeOptions & EditorInfo.IME_MASK_ACTION; if (k == 0 || k == 1 || (ei.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0) return false; try { ic.performEditorAction(k); return true; } catch (RemoteException e) { return false; } }
     }
     /** There is no wallpaper, but apps cut a picture to the size that one would have: as wide and as high as the longer side of the display */

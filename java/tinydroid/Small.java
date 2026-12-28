@@ -25,6 +25,32 @@ final class Small {
         public int canAuthenticate(String pkg, int user, int kinds) { return BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE; }
     }
 
+    /** Nobody manages this device, so nothing is laid down for an app; it gets an empty Bundle, never none */
+    public abstract static class Rules extends android.content.IRestrictionsManager.Stub {
+        public Bundle getApplicationRestrictions(String pkg) { return new Bundle(); }
+        public boolean hasRestrictionsProvider() { return false; }
+    }
+    /** One person, and no part of the device that belongs to an employer */
+    public abstract static class Profiles extends android.content.pm.ICrossProfileApps.Stub {
+        public List<UserHandle> getTargetUserProfiles(String pkg) { return new ArrayList<>(); }
+    }
+    /** Files are not sealed by the kernel (fs-verity) */
+    public abstract static class Whole extends android.security.IFileIntegrityService.Stub {
+        public boolean isApkVeritySupported() { return false; }
+        public boolean isAppSourceCertificateTrusted(byte[] c, String pkg) { return false; }
+    }
+    /** Nobody shows slices, and whoever offers some finds that none is pinned */
+    public abstract static class Slices extends android.app.slice.ISliceManager.Stub {
+        public android.app.slice.SliceSpec[] getPinnedSpecs(android.net.Uri u, String pkg) { throw new IllegalStateException("Slice " + u + " not pinned"); }
+        public android.net.Uri[] getPinnedSlices(String pkg) { return new android.net.Uri[0]; }
+        public int checkSlicePermission(android.net.Uri u, String pkg, String auth, int pid, int uid, String[] auto) { return uid == Pm.UID ? 0 : -1; }
+    }
+    /** Nothing here can shake: whoever asks about effects gets an answer for each */
+    public abstract static class Shake extends IVibratorService.Stub {
+        public boolean hasVibrator() { return false; }
+        public int[] areEffectsSupported(int[] e) { int[] r = new int[e.length]; Arrays.fill(r, Vibrator.VIBRATION_EFFECT_SUPPORT_NO); return r; }
+        public boolean[] arePrimitivesSupported(int[] p) { return new boolean[p.length]; }
+    }
     /** It never gets too warm here. */
     public abstract static class Heat extends IThermalService.Stub {
         /** Whoever registers has a lock in his hand, so the app hears it a moment later. */
@@ -34,6 +60,14 @@ final class Small {
         public boolean registerThermalEventListenerWithType(IThermalEventListener l, int type) { return true; }
         public boolean unregisterThermalEventListener(IThermalEventListener l) { return true; }
         public float getThermalHeadroom(int seconds) { return Float.NaN; }
+    }
+    /** The number of the device is for apps of the system. Old apps that may use the phone are told that it is not known, the others get an exception; never nothing. */
+    public abstract static class Serial extends IDeviceIdentifiersPolicyService.Stub {
+        public String getSerial() { return getSerialForPackage(Pm.get().app.packageName, null); }
+        public String getSerialForPackage(String pkg, String feature) {
+            if (Pm.get().app.applicationInfo.targetSdkVersion < Build.VERSION_CODES.Q && Pm.get().perm("android.permission.READ_PHONE_STATE", pkg) == 0) return Build.UNKNOWN;
+            throw new SecurityException("getSerial: The user " + Binder.getCallingUid() + " does not meet the requirements to access device identifiers.");
+        }
     }
     /** An ordinary device, dark or light as the app sees it. */
     public abstract static class Modes extends IUiModeManager.Stub {

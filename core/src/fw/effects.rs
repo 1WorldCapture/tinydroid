@@ -205,8 +205,13 @@ pub fn register(n: &mut Nats) {
     n.n("native_query_effects", |vm, _| { let c = vm.boot("Ltinydroid/Small;"); let m = vm.method(c, "effects", "()[Ljava/lang/Object;"); Err(Trap::call(m, &[])) });
     n.n("native_query_pre_processing", |_, _| Ok(0));
 
-    n.class("Landroid/media/audiopolicy/AudioProductStrategy;");
-    n.n("native_list_audio_product_strategies", |_, _| Ok(0));
+    // To see what is played takes the permission for the microphone, and nobody gets that here: as on a phone without it there is no Visualizer. What it could do can be asked all the same.
+    n.class("Landroid/media/audiofx/Visualizer;");
+    for s in ["native_init", "native_release", "native_finalize"] { n.n(s, |_, _| Ok(0)); }
+    n.n("native_setup", |_, _| Ok(-3i32 as u32 as u64));
+    n.n("getCaptureSizeRange", |vm, _| Ok(vm.arr_ints(&[128, 1024]) as u64));
+    n.n("getMaxCaptureRate", |_, _| Ok(20000));
+
     n.class("Landroid/media/AudioSystem;");
     n.n("getParameters", |vm, _| Ok(vm.str_new("") as u64));
     for s in ["setParameters", "native_is_offload_supported", "getDeviceConnectionState"] { n.n(s, |_, _| Ok(0)); }

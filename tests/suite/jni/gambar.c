@@ -74,7 +74,10 @@ int Java_id_tinydroid_suite_Pembaca_asli(void **env, void *cls, void *hard, void
     F(void *, a, AHardwareBuffer_toHardwareBuffer, void *, void *);
     void *o = AHardwareBuffer_toHardwareBuffer(env, m); OK(o); ((void (*)(void *, void *, int, void *))JNI(174))(env, back, 0, o); AHardwareBuffer_release(m);
     // a graphics card that is not there is not found either
-    void *v = dlopen("libvulkan.so", 2); if (v) { F(int, v, vkCreateInstance, const void *, const void *, void **); void *in = 0; OK(vkCreateInstance(0, 0, &in) < 0); }
+    void *v = dlopen("libvulkan.so", 2); if (v) { F(int, v, vkCreateInstance, const void *, const void *, void **); void *in = 0; OK(vkCreateInstance(0, 0, &in) < 0);
+        // engines ask for all functions by name, as Flutter does: without an instance only for those that make one
+        F(void *, v, vkGetInstanceProcAddr, void *, const char *); int (*make)(const void *, const void *, void **) = vkGetInstanceProcAddr(0, "vkCreateInstance"), (*list)(const char *, u32 *, void *) = vkGetInstanceProcAddr(0, "vkEnumerateInstanceExtensionProperties"), (*version)(u32 *) = vkGetInstanceProcAddr(0, "vkEnumerateInstanceVersion");
+        u32 n = 7; OK(make && make(0, 0, &in) < 0); OK(list && list(0, &n, 0) == 0 && n == 0); OK(version && version(&n) == 0 && n >> 22 == 1); OK(!vkGetInstanceProcAddr(0, "vkCreateDevice")); }
     return 0;
 }
 

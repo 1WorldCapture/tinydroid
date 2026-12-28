@@ -71,6 +71,36 @@ pub struct Config {
     pub kbd: u8, pub nav: u8, pub iflags: u8, pub sw: u16, pub sh: u16, pub sdk: u16, pub layout: u8, pub uimode: u8,
     pub smallest: u16, pub wdp: u16, pub hdp: u16, pub script: [u8; 4], pub variant: [u8; 8], pub layout2: u8, pub color: u8,
 }
+/// "fil" and "tl" are one language.
+const FILIPINO: [[u8; 2]; 2] = [[0xad, 0x05], *b"tl"];
+/// Regions of three digits, as a table has them: Latin America, the world, Europe
+const LATIN: [u8; 2] = digits(*b"419"); const WORLD: [u8; 2] = digits(*b"001"); const EUROPE: [u8; 2] = digits(*b"150");
+pub const fn digits(b: [u8; 3]) -> [u8; 2] { let (x, y, z) = (b[0] - b'0', b[1] - b'0', b[2] - b'0'); [0x80 | z << 2 | y >> 3, y << 5 | x] }
+/// The English of this region is nearer to that of the United States than to the one of the rest of the world.
+fn american(c: [u8; 2]) -> bool { c == [0, 0] || matches!(&c, b"US" | b"AS" | b"GU" | b"MH" | b"MP" | b"PR" | b"UM" | b"VI" | b"BI") }
+/// The region whose words are used where this one has none of its own, as CLDR has it; none: those of the language
+fn above(lang: &[u8; 2], script: &[u8; 4], c: [u8; 2]) -> [u8; 2] {
+    match (lang, &c) {
+        (_, b"\0\0") => [0, 0],
+        (b"en", _) if c == WORLD || american(c) => [0, 0], (b"en", b"AT" | b"BE" | b"CH" | b"DE" | b"DK" | b"FI" | b"NL" | b"SE" | b"SI") => EUROPE, (b"en", _) => WORLD,
+        (b"es", b"ES" | b"EA" | b"IC" | b"GQ" | b"PH") => [0, 0], (b"es", _) if c != LATIN => LATIN,
+        (b"pt", b"BR" | b"PT") => [0, 0], (b"pt", _) => *b"PT",
+        (b"zh", b"MO") if script == b"Hant" => *b"HK",
+        _ => [0, 0],
+    }
+}
+/// How far the words of a region are from those that `r` asks for: how many steps up from there, and then down again
+fn near(r: &Config, c: [u8; 2]) -> u32 {
+    let s = r.letters();
+    let way = |mut c: [u8; 2]| { let mut v = vec![c]; while c != [0, 0] { c = above(&r.lang, &s, c); v.push(c); } v };
+    // words for Mexico and for Spanish in the United States are made for all of America
+    let was = c;
+    let c = if &r.lang == b"es" && matches!(&c, b"US" | b"MX") && c != r.country { LATIN } else { c };
+    let (a, b) = (way(r.country), way(c));
+    // of regions that are equally far the one that most people mean by the language comes first
+    let main = match (&r.lang, &was) { (b"es", _) if was == LATIN => 0, (b"en", b"GB") | (b"pt", b"BR") | (b"de", b"DE") | (b"fr", b"FR") | (b"es", b"ES") | (b"it", b"IT") | (b"nl", b"NL") | (b"sv", b"SE") => 0, _ => 1 };
+    a.iter().enumerate().find_map(|(i, x)| Some(i + b.iter().position(|y| y == x)?)).unwrap_or(9) as u32 * 2 + main
+}
 impl Config {
     pub fn read(d: &[u8], o: usize) -> Config {
         let n = rd32(d, o) as usize;
@@ -100,10 +130,10 @@ impl Config {
     pub fn matches(&self, s: &Config) -> bool {
         if (self.mcc != 0 && self.mcc != s.mcc) || (self.mnc != 0 && self.mnc != s.mnc) { return false; }
         if self.lang != [0, 0] {
-            if self.lang != s.lang { return false; }
-            // English in the letters of Shaw is not for somebody who asked for English
-            if self.script != s.script { let (a, b) = (self.letters(), s.letters()); if a[0] != 0 && b[0] != 0 && a != b { return false; } }
-            if self.country != [0, 0] && self.country != s.country { return false; }
+            if self.lang != s.lang && !(FILIPINO.contains(&self.lang) && FILIPINO.contains(&s.lang)) { return false; }
+            // English in the letters of Shaw is not for somebody who asked for English. In the same letters another region is better than none; which one is the best, `better` says.
+            let (a, b) = (self.letters(), s.letters());
+            if a[0] != 0 && b[0] != 0 { if a != b { return false; } } else if self.country != [0, 0] && self.country != s.country { return false; }
         }
         let m = |a: u8, b: u8, k: u8| a & k != 0 && a & k != b & k;
         if m(self.layout, s.layout, 0xc0) { return false; }
@@ -125,9 +155,18 @@ impl Config {
         macro_rules! spec { ($a:expr, $b:expr) => { if ($a != 0) != ($b != 0) { return $a != 0; } } }
         spec!(self.mcc, o.mcc);
         spec!(self.mnc, o.mnc);
-        spec!(self.lang[0], o.lang[0]);
+        if r.lang[0] != 0 {
+            // those without a language are mostly in the English of the United States
+            if (self.lang[0] != 0) != (o.lang[0] != 0) {
+                let mine = self.lang[0] != 0;
+                let there = if mine { self.country } else { o.country };
+                if &r.lang != b"en" || r.country == [0, 0] { return mine; }
+                return if &r.country == b"US" { matches!(&there, b"US" | b"\0\0") == mine } else if american(r.country) { american(there) == mine } else { mine };
+            }
+            if self.lang[0] != 0 && self.country != o.country { let d = |c: &Config| near(r, c.country); let (a, b) = (d(self), d(o)); return if a != b { a < b } else { self.country < o.country }; }
+            if self.lang != o.lang { return self.lang == r.lang; }
+        }
         spec!(self.script[0], o.script[0]);
-        spec!(self.country[0], o.country[0]);
         spec!(self.variant[0], o.variant[0]);
         spec!(self.layout & 0xc0, o.layout & 0xc0);
         if self.smallest != o.smallest { return self.smallest > o.smallest; }
@@ -185,6 +224,10 @@ impl Apk {
             Some(_) => crate::fw::inflate_cached(vm, &zip, "resources.arsc")?,
             None => &[],
         };
+        // the framework has its words in English and Indonesian; for others there is a table with all languages (tools/words.py)
+        let known = |l: &str| matches!(l.split('-').next(), Some("en" | "in" | "id"));
+        let other = path.ends_with("/framework-res.apk") && vm.props.iter().any(|p| p.0 == "tinydroid.locales" && !p.1.split(',').all(known));
+        let d = if other { vm.ext.files.map_file("/system/framework/words.arsc").unwrap_or(d) } else { d };
         Some(Apk::parse(zip, d, path, flags))
     }
     /// What a ResourcesLoader brings: an archive, or only a table, which may be empty
@@ -424,9 +467,12 @@ impl Assets {
     pub fn locales(&self, exclude_system: bool) -> Vec<String> {
         let mut v = std::collections::BTreeSet::new();
         for a in &self.apks { if exclude_system && a.flags & 1 != 0 { continue; } for p in &a.pkgs { for t in &p.typ { for c in &t.chunks {
-            if c.cfg.lang[0] == 0 || c.cfg.lang[0] & 0x80 != 0 { continue; }
-            let mut s = String::from_utf8_lossy(&c.cfg.lang).into_owned();
-            if c.cfg.country[0] != 0 && c.cfg.country[0] & 0x80 == 0 { s.push('-'); s.push_str(&String::from_utf8_lossy(&c.cfg.country)); }
+            if c.cfg.lang[0] == 0 { continue; }
+            // what has three letters or digits is packed into two bytes
+            let full = |b: [u8; 2], a: u8| if b[0] & 0x80 == 0 { b.iter().map(|b| *b as char).collect::<String>() } else { [b[1] & 31, (b[1] >> 5) | (b[0] & 3) << 3, b[0] >> 2 & 31].iter().map(|c| (c + a) as char).collect() };
+            let mut s = if FILIPINO.contains(&c.cfg.lang) { "fil".into() } else { full(c.cfg.lang, b'a') };
+            if c.cfg.script[0] != 0 { s.push('-'); s.push_str(&String::from_utf8_lossy(&c.cfg.script)); }
+            if c.cfg.country[0] != 0 { s.push('-'); s.push_str(&full(c.cfg.country, b'0')); }
             v.insert(s);
         } } } }
         v.into_iter().collect()
@@ -552,5 +598,37 @@ mod tests {
             (c(b"sr", no, b"Latn"), c(b"sr", b"RS", any), false), (c(b"sr", no, b"Cyrl"), c(b"sr", b"RS", any), true), (c(b"zh", no, b"Hant"), c(b"zh", b"TW", any), true),
             (c(b"zh", no, b"Hans"), c(b"zh", b"TW", any), false), (c(no, no, any), c(b"zh", b"TW", any), true), (c(b"en", no, any), c(b"en", b"US", any), true),
         ] { assert_eq!(have.matches(&want), ok, "{have:?} for {want:?}"); }
+    }
+    #[test]
+    fn regions() {
+        let any = b"\0\0\0\0"; let no = b"\0\0"; let l = super::digits(*b"419"); let w = super::digits(*b"001");
+        // what is asked for, and what there is: the best one first
+        for (want, have) in [
+            (c(b"de", b"AT", any), vec![c(b"de", b"AT", any), c(b"de", no, any), c(b"de", b"DE", any), c(b"de", b"CH", any), c(no, no, any)]),
+            (c(b"es", b"AR", any), vec![c(b"es", &l, any), c(b"es", b"US", any), c(b"es", no, any), c(b"es", b"ES", any), c(no, no, any)]),
+            (c(b"pt", b"AO", any), vec![c(b"pt", b"PT", any), c(b"pt", no, any), c(b"pt", b"BR", any), c(no, no, any)]),
+            (c(b"en", b"IN", any), vec![c(b"en", &w, any), c(b"en", b"GB", any), c(b"en", b"US", any), c(no, no, any)]),
+            (c(b"en", b"US", any), vec![c(b"en", b"US", any), c(b"en", no, any), c(no, no, any), c(b"en", b"GB", any)]),
+            (c(b"zh", b"MO", any), vec![c(b"zh", b"HK", any), c(b"zh", no, b"Hant"), c(b"zh", b"TW", any), c(no, no, any)]),
+        ] {
+            for (i, a) in have.iter().enumerate() { assert!(a.matches(&want), "{a:?} for {want:?}"); for b in &have[i + 1..] { assert!(a.better(b, &want) && !b.better(a, &want), "{a:?} before {b:?} for {want:?}"); } }
+        }
+        assert!(!c(b"zh", b"CN", any).matches(&c(b"zh", b"MO", any)) && c(&super::FILIPINO[0], no, any).matches(&c(b"tl", b"PH", any)));
+    }
+    /// Android's own words in other languages. Needs a system image: TINYDROID_SYS=<image>
+    #[test]
+    fn words() {
+        let Ok(p) = std::env::var("TINYDROID_SYS") else { return };
+        let d: &'static [u8] = Box::leak(std::fs::read(p + "/system/framework/words.arsc").unwrap().into_boxed_slice());
+        let mut a = super::Assets::default();
+        a.apks = vec![std::rc::Rc::new(super::Apk::parse(super::Zip::default(), d, "", 1))];
+        let any = b"\0\0\0\0"; let no = b"\0\0";
+        for (want, copy, cancel) in [
+            (c(b"en", b"US", any), "Copy", "Cancel"), (c(b"in", b"ID", any), "Salin", "Batal"), (c(b"de", b"AT", any), "Kopieren", "Abbrechen"), (c(b"zh", b"MO", any), "複製", "取消"), (c(b"zh", b"CN", any), "复制", "取消"),
+            (c(b"iw", b"IL", any), "העתקה", "ביטול"), (c(b"sr", no, b"Latn"), "Kopiraj", "Otkaži"), (c(b"sr", b"RS", any), "Копирај", "Откажи"), (c(b"yo", b"NG", any), "Copy", "Cancel"),
+        ] {
+            a.cfg = want; a.invalidate();
+            for (id, w) in [(0x104_0001, copy), (0x104_0000, cancel)] { let f = a.find(id, 0).unwrap(); assert_eq!(a.apks[0].pool.raw8(super::rd32(d, f.entry + 12)).unwrap(), w.as_bytes(), "{want:?}"); }
+        }
     }
 }

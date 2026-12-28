@@ -121,7 +121,9 @@ public class Uji extends Activity {
         test("server", () -> { ui(() -> w.loadUrl(base + "/")); eq(until("finished"), "finished " + base + "/ sesi=abc123"); is(js("document.cookie").equals("\"\""), "HttpOnly"); });
         test("form", () -> {
             // as a person does it: tap the field, type, tap the button
-            tap("nama"); type("budi"); tap("sandi"); Thread.sleep(400); type("rahasia"); soon("nama.value+'|'+sandi.value", "\"budi|rahasia\""); tap("kirim"); until("started"); until("finished"); eq(js("document.getElementById('h').textContent"), "\"Halo budi, sandi 7 huruf\"");
+            tap("nama"); type("budi"); tap("sandi"); Thread.sleep(400); type("rahasia"); soon("nama.value+'|'+sandi.value", "\"budi|rahasia\"");
+            // an input method: what it works on stands in the field, and the result takes its place
+            tap("nama"); js("nama.value='';told='';for(let n of ['start','update','end'])nama.addEventListener('composition'+n,e=>told+=n[0]);1"); half(true, "\u306b", "\u306b\u307b"); soon("nama.value", "\"\u306b\u307b\""); half(false, "\u65e5\u672c"); soon("nama.value+told.replace(/u+/g,'u')", "\"\u65e5\u672csue\""); js("nama.value='budi';1"); tap("kirim"); until("started"); until("finished"); eq(js("document.getElementById('h').textContent"), "\"Halo budi, sandi 7 huruf\"");
             is(CookieManager.getInstance().getCookie(base).contains("masuk=ya"), "cookie"); eq(js("document.getElementById('c').textContent"), "\"sesi=abc123\"");
         });
         test("back", () -> { eq(get(() -> w.canGoBack()), true); ui(() -> w.goBack()); eq(until("finished").startsWith("finished " + base + "/ "), true); eq(js("document.title"), "\"Masuk\""); eq(get(() -> w.canGoForward()), true); eq(get(() -> w.copyBackForwardList().getSize()) >= 3, true); });
@@ -224,6 +226,11 @@ public class Uji extends Activity {
             eq(on(x[0], "innerWidth"), "980");
             ui(() -> { root.removeView(r[0]); x[0].destroy(); });
         });
+        // how one makes something to print, or a picture: nobody ever sees the view
+        test("a page in no window", () -> {
+            WebView x = get(() -> { WebView n = new WebView(this); n.setWebViewClient(new Klien()); n.getSettings().setJavaScriptEnabled(true); n.loadDataWithBaseURL(null, "<p id=a>untuk dicetak</p>", "text/html", "UTF-8", null); return n; });
+            until("finished "); eq(on(x, "document.getElementById('a').textContent"), "\"untuk dicetak\""); eq(get(() -> x.createPrintDocumentAdapter("x")) != null, true); get(() -> { x.destroy(); return 0; });
+        });
         test("gone", () -> { ui(() -> { root.removeView(w); w.destroy(); }); Thread.sleep(300); });
         Log.i("Uji", "done, " + failed + " failed");
     }
@@ -233,6 +240,8 @@ public class Uji extends Activity {
     interface Balas { void postMessage(String s); Object getOrCreatePeer(Callable<Object> c); }
     interface Berhenti { void remove(); }
     static <X> X as(Class<X> c, java.lang.reflect.InvocationHandler h) { return c.cast(java.lang.reflect.Proxy.newProxyInstance(Uji.class.getClassLoader(), new Class<?>[] { c }, h)); }
+    android.view.inputmethod.InputConnection link;
+    void half(boolean more, String... l) throws Exception { ui(() -> { if (link == null) link = w.onCreateInputConnection(new android.view.inputmethod.EditorInfo()); for (String s : l) if (more) link.setComposingText(s, 1); else link.commitText(s, 1); }); Thread.sleep(300); js("1"); }
     void type(String s) throws Exception { for (int i = 0; i < 60 && !get(() -> w.onCheckIsTextEditor()); i++) Thread.sleep(50); ui(() -> { android.view.inputmethod.EditorInfo e = new android.view.inputmethod.EditorInfo(); android.view.inputmethod.InputConnection c = w.onCreateInputConnection(e); if (c == null) return; say("field " + e.inputType); c.commitText(s, 1); }); until("field"); js("1"); }
     /** The engine does not take fingers for a page that nobody can have seen yet. */
     void painted() throws Exception { for (int i = 0; i < 100 && !js("performance.getEntriesByType('paint').length>0").equals("true"); i++) Thread.sleep(50); Thread.sleep(50); }

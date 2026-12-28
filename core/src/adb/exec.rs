@@ -4,7 +4,7 @@
 //! of an app sees: its own user, and nothing that only the shell of adb may do.
 use super::sh::{Fds, Io, Sh};
 use super::*;
-use crate::natives::io::{errno, wake_io};
+use crate::natives::io::wake_io;
 use crate::vfs::{FKind, Fd, OpenFile};
 use crate::pty::Pty;
 use crate::vm::{Nats, NRes, Trap, Vm, Wait, A};
@@ -88,7 +88,7 @@ fn add(vm: &mut Vm, p: Proc) { vm.ext.adb.get_or_insert_with(Default::default).j
 /// Can this be started from there? An error number if not
 pub fn able(vm: &mut Vm, prog: &str, dir: &str) -> Result<(), i32> { let cx = Conn::new().cx; let p = if prog.contains('/') { prog.to_string() } else { format!("./{prog}") }; *cx.0.own.borrow_mut() = Some(VecDeque::new()); Probe { vm }.with(&cx, |cx| there(cx, &p, dir)) }
 /// One that has ended without becoming a program
-pub fn over(vm: &mut Vm, pid: u32, code: i32) -> Result<(), i32> { add(vm, Proc { pid, cx: Conn::new().cx, job: None, code: Rc::new(Cell::new(Some(code))), native: true, tty: None }); bell(vm); Ok(()) }
+pub fn over(vm: &mut Vm, pid: u32, code: i32) -> Result<(), i32> { add(vm, Proc { pid, cx: Conn::new().cx, job: None, code: Rc::new(Cell::new(Some(code))), native: true, tty: None }); let me = vm.t().id; bell(vm, me); Ok(()) }
 pub fn launch(vm: &mut Vm, pid: u32, argv: Vec<String>, env: Vec<String>, dir: String, f: [Option<Fd>; 3]) -> Result<(), i32> {
     let cx = Conn::new().cx;
     cx.0.next.set(pid << 12);
@@ -133,15 +133,15 @@ pub fn kill(vm: &mut Vm, who: i32, sig: i32) -> Option<i64> {
     let (j, native) = (p.job.take(), p.native);
     drop(j);
     wake_io(vm);
-    if native { bell(vm); }
+    if native { let me = vm.t().id; bell(vm, me); }
     Some(0)
 }
-/// SIGCHLD, if the app listens for it
-fn bell(vm: &mut Vm) {
+/// SIGCHLD, if the app listens for it. `me`: the thread that has ended somebody, or 0
+fn bell(vm: &mut Vm, me: u32) {
     const CHLD: u32 = 17;
     if vm.cur.is_null() || !vm.proc().sigs.get(&CHLD).is_some_and(|h| h[0] > 1) { return; }
     let to = crate::a64::signal::any(vm, vm.main_tid, CHLD);
-    crate::a64::signal::send(vm, to, CHLD);
+    crate::a64::signal::send(vm, me, to, CHLD);
 }
 
 /// java.lang.UNIXProcess.forkAndExec(program, arguments, count, environment, count, directory, descriptors, redirectErrorStream)
@@ -258,7 +258,7 @@ pub fn tick(m: &mut Machine) -> u64 {
     }
     m.vm.ext.files.watch.shell.set(false);
     if let Some(s) = &mut m.vm.ext.adb { jobs.append(&mut s.jobs); s.jobs = jobs; }
-    if rang { bell(&mut m.vm); }
+    if rang { bell(&mut m.vm, 0); }
     next
 }
 pub fn register(n: &mut Nats) {

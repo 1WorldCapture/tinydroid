@@ -263,7 +263,7 @@ final class Adb {
             return fail("android.util.AndroidException: " + x);
         }
         // tests run in the process of the app: whoever signed them could do anything there
-        if (on != in && Apps.other(in.file, on)) {
+        if (!on.pkg.equals(in.pkg) && Apps.other(in.file, on)) {
             String x = "Permission Denial: starting instrumentation " + c + " from pid=" + android.os.Process.myPid() + ", uid=" + android.os.Process.myPid() + " not allowed because package " + in.pkg + " does not have a signature matching the target " + on.pkg;
             refused(form, x, x);
             throw new SecurityException(x);

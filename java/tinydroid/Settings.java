@@ -23,11 +23,14 @@ public abstract class Settings extends Binder implements IContentProvider {
     void init() {
         String[] d = { "global/airplane_mode_on", "0", "global/auto_time", "1", "global/auto_time_zone", "1", "global/device_provisioned", "1", "secure/user_setup_complete", "1", "global/adb_enabled", "0", "global/development_settings_enabled", "0",
             "global/window_animation_scale", "1", "global/transition_animation_scale", "1", "global/animator_duration_scale", "1", "system/screen_brightness", "128", "system/screen_brightness_mode", "0", "system/screen_off_timeout", "600000", "system/font_scale", "1.0",
-            "system/time_12_24", "24", "system/haptic_feedback_enabled", "0", "system/sound_effects_enabled", "0", "system/accelerometer_rotation", "0", "secure/default_input_method", "tinydroid/.Ime", "secure/enabled_input_methods", "tinydroid/.Ime", "system/show_password", "1", "system/vibrate_when_ringing", "0", "secure/install_non_market_apps", "1",
+            "system/haptic_feedback_enabled", "0", "system/sound_effects_enabled", "0", "system/accelerometer_rotation", "0", "secure/default_input_method", "tinydroid/.Ime", "secure/enabled_input_methods", "tinydroid/.Ime", "system/show_password", "1", "system/vibrate_when_ringing", "0", "system/ringtone", Bells.uri(0), "system/notification_sound", Bells.uri(1), "system/alarm_alert", Bells.uri(2), "secure/install_non_market_apps", "1",
             "global/http_proxy", "", "global/wifi_on", "1", "global/mobile_data", "0", "global/data_roaming", "0", "global/device_name", "Tinydroid", "secure/bluetooth_name", "Tinydroid",
             // each app has another one, and it stays: some games know their players by it
             "secure/android_id", Sys.id("android_id " + Pm.get().app.packageName).substring(0, 16) };
         for (int i = 0; i < d.length; i += 2) plain.put(d[i], d[i + 1]);
+        plain.put("system/system_locales", SystemProperties.get("tinydroid.locales"));
+        String h = SystemProperties.get("tinydroid.hours");
+        if (!h.isEmpty()) plain.put("system/time_12_24", h);
         v.putAll(plain);
         if (FILE.exists()) try {
             for (String l : Apps.read(FILE).split("\n")) { int i = l.indexOf('='); if (i > 0) v.put(l.substring(0, i), l.substring(i + 1).replace("\\n", "\n").replace("\\\\", "\\")); else if (l.startsWith("-")) v.remove(l.substring(1)); }
@@ -48,6 +51,7 @@ public abstract class Settings extends Binder implements IContentProvider {
             save();
         }
         if (at.equals("system/user_rotation")) try { Wm.user(x == null ? "0" : x); } catch (NumberFormatException e) { }
+        if (at.equals("system/time_12_24")) Boot.counts();
         // the names Android has for the rate of the screen
         if (at.equals("system/peak_refresh_rate") || at.equals("system/min_refresh_rate")) try { Setelan.fps(x == null ? 0 : Math.round(Float.parseFloat(x))); } catch (NumberFormatException e) { }
         try { ((IContentService) Services.get("content")).notifyChange(new Uri[] { Uri.parse("content://settings/" + at) }, null, false, 0, 0, Build.VERSION.SDK_INT, "android"); } catch (RemoteException e) { }

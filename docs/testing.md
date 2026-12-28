@@ -33,7 +33,7 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 
 | Script | What it checks |
 |---|---|
-| `P=quick tests/suite.sh` | the runtime from the inside, by an app that calls it (`tests/suite`), then web pages; `WEB=0` leaves those out |
+| `P=quick tests/suite.sh` | the runtime from the inside, by an app that calls it (`tests/suite`), then web pages, and an image that knows only English and Indonesian; `WEB=0` leaves those two out |
 | `P=quick tests/one.sh` | one device per computer: a second start, changes of the app while others try, a killed device, starts from other namespaces and from Docker, two tabs of a browser, and the Windows program under Wine if it is there |
 | `tests/adb.sh target/quick/tinydroid image` | the real `adb` against the device |
 | `P=quick tests/bagian.sh` | apps that consist of several APKs, in all kinds of archives |

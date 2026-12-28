@@ -14,6 +14,7 @@ pub fn off_as<R>(_: usize, f: impl FnOnce() -> R) -> R { f() }
 pub fn woken(_: &Vm, _: usize, _: bool) {}
 pub fn many() -> bool { false }
 pub fn alone() -> bool { true }
+pub fn still() -> bool { true }
 pub fn near() -> bool { true }
 pub fn idle() -> bool { false }
 pub fn called() -> bool { false }

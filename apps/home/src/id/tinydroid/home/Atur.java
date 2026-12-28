@@ -15,7 +15,7 @@ import tinydroid.Setelan;
 public class Atur extends Activity {
     private final List<Runnable> marks = new ArrayList<>();
     private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
-    private TextView text(String s, float sp, int color, String font) { TextView t = new TextView(this); t.setText(s); t.setTextSize(sp); t.setTextColor(color); t.setTypeface(Typeface.create(font, 0)); return t; }
+    private TextView text(String s, float sp, int color, String font) { TextView t = new TextView(this); t.setText(s); t.setTextSize(sp); t.setTextColor(color); t.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START); t.setTypeface(Typeface.create(font, 0)); return t; }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -64,6 +64,8 @@ public class Atur extends Activity {
         t = text("RAM browser itu tidak termasuk angka di bilah status: ditulis terpisah, misalnya 38 MB + web 140 MB.", 13, 0xff5b6b8a, "sans-serif");
         t.setPadding(dp(20), 0, dp(20), dp(8));
         l.addView(t);
+        section(l, "Perangkat");
+        row(l, "Bahasa dan waktu", "Bahasa, wilayah, zona waktu, dan format jam. Selama tidak dipilih, semuanya seperti komputer ini.", false, null, () -> startActivity(new android.content.Intent().setClassName("android", "tinydroid.Tempat")));
         section(l, "Bar atas");
         row(l, "Tampilkan FPS", "Berapa gambar yang benar-benar tampil dalam satu detik terakhir.", false, Setelan::meter, () -> Setelan.meter(!Setelan.meter()));
         // a device in a browser has no disk
@@ -103,8 +105,8 @@ public class Atur extends Activity {
                 if (on && !one) { p.setColor(-1); p.setStyle(Paint.Style.STROKE); g.drawLines(new float[] { x - k * .5f, y, x - k * .1f, y + k * .4f, x - k * .1f, y + k * .4f, x + k * .55f, y - k * .4f }, p); }
             }
         };
-        marks.add(m::invalidate);
-        r.addView(m, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        // a line that leads somewhere has nothing to mark
+        if (is != null) { marks.add(m::invalidate); r.addView(m, new LinearLayout.LayoutParams(dp(40), dp(40))); }
         r.setContentDescription(name);
         r.setOnClickListener(v -> { set.run(); for (Runnable q : marks) q.run(); });
         l.addView(r);

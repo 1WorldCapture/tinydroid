@@ -1,51 +1,9 @@
-//! Scripts that are more than one letter behind the other: those that run from right to left, and Arabic, whose
-//! letters change with their neighbours.
+//! Scripts that are more than one letter behind the other, and what fonts without features have for Arabic.
 
-/// Is there anything in a text that needs more than one glyph behind the other?
-pub fn special(t: &[u16]) -> bool { t.iter().any(|c| matches!(c, 0x590..=0x8ff | 0xfb1d..=0xfdff | 0xfe70..=0xfefc)) }
-/// Sits on the letter before it
-pub fn mark(c: u32) -> bool { matches!(crate::uchar::kind(c), 6 | 7) }
-/// Does it run from right to left by itself? Digits run from left to right in every script.
-fn way(c: u32) -> Option<bool> { match crate::uchar::way(c) { 1 | 2 => Some(true), 0 | 3 | 6 => Some(false), _ => None } }
-
-/// Pieces of a text that run in one direction, in the order in which they are seen: (from, to, right to left).
-/// `all`: somebody has cut the text already, and it all runs one way.
-pub fn pieces(c: &[(u32, usize)], all: Option<bool>) -> Vec<(usize, usize, bool)> {
-    if all == Some(true) { 
-        // numbers in it still run from left to right
-        return cut(c, true);
-    }
-    let first = c.iter().find_map(|x| match crate::uchar::way(x.0) { 1 | 2 => Some(true), 0 => Some(false), _ => None }) == Some(true);
-    cut(c, all.is_none() && first)
-}
-fn cut(c: &[(u32, usize)], base: bool) -> Vec<(usize, usize, bool)> {
-    // what has no direction of its own goes with its neighbours if they agree, and otherwise with the whole
-    let mut d: Vec<Option<bool>> = c.iter().map(|x| way(x.0)).collect();
-    for i in 1..d.len() { if mark(c[i].0) { d[i] = d[i - 1]; } }
-    let mut i = 0;
-    while i < d.len() {
-        if d[i].is_some() { i += 1; continue; }
-        let e = (i..d.len()).find(|k| d[*k].is_some()).unwrap_or(d.len());
-        let (a, b) = (if i > 0 { d[i - 1] } else { Some(base) }, if e < d.len() { d[e] } else { Some(base) });
-        let v = if a == b { a } else { Some(base) };
-        d[i..e].fill(v);
-        i = e;
-    }
-    let mut v: Vec<(usize, usize, bool)> = vec![];
-    for (i, x) in d.iter().enumerate() { let x = x.unwrap(); match v.last_mut() { Some(l) if l.2 == x => l.1 = i + 1, _ => v.push((i, i + 1, x)) } }
-    if base { v.reverse(); }
-    v
-}
-
-/// The shape of each letter: 0 alone, 1 at the end, 2 at the beginning, 3 in the middle
-pub fn forms(c: &[u32]) -> Vec<u8> {
-    let k: Vec<u8> = c.iter().map(|c| crate::uchar::joins(*c)).collect();
-    (0..c.len()).map(|i| {
-        if k[i] == 0 || k[i] == 3 { return 0; }
-        let before = (0..i).rev().find(|j| k[*j] != 3).map_or(false, |j| k[j] == 2);
-        let after = k[i] == 2 && (i + 1..c.len()).find(|j| k[*j] != 3).map_or(false, |j| k[j] != 0);
-        before as u8 | (after as u8) << 1
-    }).collect()
+/// Is there anything in a text that needs more than one glyph behind the other (scripts with rules, signs on letters), or runs from right to left?
+pub fn special(t: &[u16]) -> bool {
+    t.iter().any(|c| *c >= 0x300 && matches!(c, 0x300..=0x36f | 0x483..=0x489 | 0x590..=0x109f | 0x1100..=0x11ff | 0x1700..=0x18af | 0x1900..=0x1aff | 0x1b00..=0x1c7f | 0x1cd0..=0x1cff | 0x1dc0..=0x1dff | 0x200e | 0x200f | 0x202a..=0x202e | 0x2066..=0x2069 | 0x20d0..=0x20e2 | 0x20e4..=0x20f0 | 0x3099 | 0x309a | 0xa800..=0xaaff | 0xabc0..=0xabff | 0xd7b0..=0xd7ff
+        | 0xd802..=0xd807 | 0xd81a | 0xd81b | 0xd838 | 0xd83a | 0xd83b | 0xfb1d..=0xfdff | 0xfe20..=0xfe2f | 0xfe70..=0xfefc))
 }
 /// Letters that have characters of their own for their shapes: the first of them, and how many there are
 const SHAPES: &[(u16, u16, u8)] = &[
@@ -59,26 +17,9 @@ pub fn lam(alef: u32, form: u8) -> Option<u32> { let k = match alef { 0x622 => 0
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    fn c(s: &str) -> Vec<u32> { s.chars().map(|c| c as u32).collect() }
-    /// Needs a system image: TINYDROID_SYS=<image>
-    fn known() -> bool { std::env::var("TINYDROID_SYS").map_or(false, |p| { crate::uchar::open(Box::leak(std::fs::read(p + "/apex/com.android.i18n/etc/icu/icudt66l.dat").unwrap().into_boxed_slice())); true }) }
     #[test]
     fn arabic() {
-        if !known() { return; }
-        // "salam": seen at the beginning, lam in the middle, alef at the end, meem alone
-        assert_eq!(forms(&c("سلام")), [2, 3, 1, 0]);
-        assert_eq!(forms(&c("بَب")), [2, 0, 1]);
-        assert_eq!(shape(0x633, 2), Some(0xfeb3));
-        assert_eq!(lam(0x627, 3), Some(0xfefc));
-    }
-    #[test]
-    fn directions() {
-        if !known() { return; }
-        let p = |s: &str, a| pieces(&c(s).into_iter().map(|c| (c, 1)).collect::<Vec<_>>(), a);
-        assert_eq!(p("abc", None), [(0, 3, false)]);
-        assert_eq!(p("שלום 12", None), [(5, 7, false), (0, 5, true)]);
-        assert_eq!(p("a שלום b", None), [(0, 2, false), (2, 6, true), (6, 8, false)]);
-        assert_eq!(p("שלום", Some(true)), [(0, 4, true)]);
+        assert_eq!(super::shape(0x633, 2), Some(0xfeb3));
+        assert_eq!(super::lam(0x627, 3), Some(0xfefc));
     }
 }

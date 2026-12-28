@@ -25,6 +25,7 @@ impl Robot<'_> {
     pub fn touch(&mut self, action: i32, x: f32, y: f32) { self.0.touch(action, x, y) }
     pub fn key(&mut self, action: i32, code: i32) { self.0.key(action, code, 0) }
     pub fn text(&mut self, s: &str) { self.0.text(s) }
+    pub fn compose(&mut self, s: &str) { self.0.compose(s) }
     /// Ask the Java side for something about the views of the app
     pub fn tell(&mut self, class: &'static str, method: &'static str, s: &str) { self.0.tell(class, method, s) }
 }

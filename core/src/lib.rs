@@ -10,6 +10,7 @@ pub mod adb;
 pub mod answers;
 pub mod mem;
 pub mod moves;
+pub mod casing;
 pub mod certs;
 pub mod class;
 pub mod crypto;
@@ -60,6 +61,7 @@ pub mod vm;
 pub mod watch;
 pub mod links;
 pub mod zip;
+pub mod zone;
 use class::*;
 use heap::*;
 use vm::*;
@@ -71,6 +73,8 @@ pub struct Ext {
     pub proxies: Map<ClassId, u32>,
     pub nmem: Map<u64, usize>,
     pub files: vfs::Files,
+    /// The language of the device as ICU names it (natives/world.rs)
+    pub lang: String,
     pub app_uid: u32,
     /// Objects with a finalizer that could not be put into the list yet (natives/lang.rs)
     pub unlisted: Vec<u32>,

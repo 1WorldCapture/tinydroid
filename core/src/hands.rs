@@ -182,6 +182,13 @@ pub fn aside<R>(f: impl FnOnce() -> R) -> R {
 }
 /// For whoever has the lock, or is the only one: nobody else runs code of the app or a call of the system for it.
 pub fn alone() -> bool { (!many() || THERE.load(SeqCst) == IDLE.load(SeqCst)) && !helped() }
+/// The first hand has the lock and waits until the others have come out of the app's code, which they do after less than a ms, to take it. If this is true
+/// nobody runs code of the app or a call of the system for it before the lock is free again.
+pub fn still() -> bool {
+    let t = clock();
+    while many() && RUN.load(SeqCst) + AWAY.load(SeqCst) > 0 { if clock() - t > 50_000_000 { return false; } std::thread::yield_now(); }
+    true
+}
 /// The same without those who run code of the app. That hears about pages that are not there, the kernel does not.
 pub fn near() -> bool { !many() || AWAY.load(SeqCst) == 0 }
 /// The other way round: code of the program has touched memory that somebody has to see to first, and what he looks at belongs to whoever has the
@@ -476,7 +483,7 @@ fn turn(vm: &mut Vm, t: &'static mut Thread, k: u8, until: u64) {
         calls += 1;
         if calls & 15 == 0 { let now = vm.host.now(); if now - start > TURN || now >= until || k == FIRST && CALL.load(Relaxed) { break; } }
         let from = if told.on { ticks() } else { 0 };
-        let (s, used) = if many() { free(vm, || { RUN.fetch_add(1, SeqCst); let r = spent(0, || c.cpu.run(200_000)); RUN.fetch_sub(1, SeqCst); r }) } else { c.cpu.run(200_000) };
+        let (s, used) = if many() { RUN.fetch_add(1, SeqCst); free(vm, || { let r = spent(0, || c.cpu.run(200_000)); RUN.fetch_sub(1, SeqCst); r }) } else { c.cpu.run(200_000) };
         // somebody may have collected meanwhile, and called everybody an old one: what this one gets hold of from now on has to be looked at the next time
         t.fresh = true;
         if told.on { told.arm(t.id, from); }

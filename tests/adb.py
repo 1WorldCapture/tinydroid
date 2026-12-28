@@ -219,6 +219,10 @@ def instrument(d):
     # by somebody else
     no = f'Permission Denial: starting instrumentation ComponentInfo{{id.tinydroid.other/{T}}} from pid=\\d+, uid=\\d+ not allowed because package id.tinydroid.other does not have a signature matching the target {DEV}'.replace('{', '\\{').replace('}', '\\}')
     d.says('tests that somebody else has signed', 255, f'^INSTRUMENTATION_STATUS: Error={no}\nINSTRUMENTATION_STATUS: id=ActivityManagerService\nINSTRUMENTATION_STATUS_CODE: -1\n(.|\n)*^java.lang.SecurityException: {no}$', 'shell', f'am instrument -w -r id.tinydroid.other/{T}')
+    # nor by a way round `am instrument`
+    A = f'{d.dir}/way/data/app'; os.makedirs(A); shutil.copy(APK['dev'], A); shutil.copy(APK['other'], A); run = lambda o: (lambda r: r.stdout + r.stderr)(subprocess.run([*d.args[:3], '--data', f'{d.dir}/way', '--no-adb', '--open', o, '--script', 'wait 1500'], capture_output=True, text=True, timeout=60))
+    with d.away(): run(''); s = run(f'/data/app/dev.apk intent:#Intent;action=tinydroid.instrument;component=id.tinydroid.other/{T};end')
+    d.ok('tests that somebody else has signed, another way', 'I instrument: ' not in s and 'does not have a signature matching' in s and 'Dev: open' in s, s[-1500:])
     d.says('tests that are not there', 1, f'^INSTRUMENTATION_FAILED: {DEV}/{DEV}.None$|^android.util.AndroidException: INSTRUMENTATION_FAILED: {DEV}/{DEV}.None$', 'shell', f'am instrument -w {DEV}/.None')
 
 def shell(d):

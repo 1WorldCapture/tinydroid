@@ -40,11 +40,16 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     private boolean big() { ViewGroup.LayoutParams a = v.getLayoutParams(); float d = density(); return v.getWidth() >= 16 * d && (v.getHeight() >= 16 * d || free || a != null && a.height == -2); }
     private boolean window(boolean leaving) { return !leaving && !dead && v.isAttachedToWindow() && v.getWindowVisibility() == View.VISIBLE; }
     /** Somebody shows it only when it has loaded: it may take that long. */
-    private final Runnable hidden = () -> { if (!seen && want != null && window(false)) see(true); };
+    private final Runnable hidden = () -> { if (!seen && want != null && (window(false) || alone())) see(true); };
+    /** Something is to be printed */
+    private boolean printing;
+    /** It belongs to no window, and the app wants to hear when its own text is there: that is how one makes a page to print, or a picture of it */
+    private boolean alone() { return !dead && v.getParent() == null && !v.isAttachedToWindow() && (printing || want != null && c != null && (want.data != null || want.url.startsWith("file:"))); }
     private void look(boolean leaving) {
         boolean w = window(leaving);
         boolean x = w && v.isShown() && big() || !dead && Setelan.web().equals("selalu") && (want != null || n != 0);
         WebEngine.main.removeCallbacks(hidden);
+        if (!x && alone()) { if (!seen && want != null) WebEngine.main.postDelayed(hidden, 300); return; }
         // one that is there but tiny only counts visits
         if (!x && w && !v.isShown() && (want != null || n != 0)) { if (seen) return; if (want != null) WebEngine.main.postDelayed(hidden, 700); return; }
         see(x);
@@ -383,7 +388,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         fresh(() -> { progress(100); if (c != null) c.onPageFinished(v, u); if (!v.isShown() && !Setelan.web().equals("selalu")) WebEngine.main.postDelayed(gone, 10000); });
     }
     /** It was loaded where nobody sees it, and nobody has shown it since. */
-    private final Runnable gone = () -> { if (seen && !v.isShown() && want == null && progress == 100) see(false); };
+    private final Runnable gone = () -> { if (seen && !printing && !v.isShown() && want == null && progress == 100) see(false); };
     private void stopped() { if (!loading) soon(() -> { if (!loading) progress(100); }); }
     private void error(String u, String e, boolean main) {
         if (c == null) return;
@@ -714,6 +719,32 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
             place();
         });
     }
+    /** The page on paper, as the engine divides it */
+    public android.print.PrintDocumentAdapter createPrintDocumentAdapter(String name) {
+        return new android.print.PrintDocumentAdapter() {
+            private android.print.PrintAttributes how; private int tries;
+            @Override public void onStart() { printing = true; if (n == 0 && url != null && !broken) begin(); }
+            @Override public void onFinish() { printing = false; look(false); }
+            @Override public void onLayout(android.print.PrintAttributes was, android.print.PrintAttributes a, CancellationSignal c, LayoutResultCallback r, android.os.Bundle b) {
+                if (c != null && c.isCanceled()) { r.onLayoutCancelled(); return; }
+                how = a;
+                r.onLayoutFinished(new android.print.PrintDocumentInfo.Builder(name).setContentType(android.print.PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).setPageCount(android.print.PrintDocumentInfo.PAGE_COUNT_UNKNOWN).build(), !a.equals(was));
+            }
+            @Override public void onWrite(android.print.PageRange[] p, ParcelFileDescriptor to, CancellationSignal c, WriteResultCallback r) {
+                // the engine may have gone meanwhile, and loads the page again
+                if (n != 0 && how != null && (!ready || progress < 100) && !(c != null && c.isCanceled()) && tries++ < 60) { WebEngine.main.postDelayed(() -> onWrite(p, to, c, r), 250); return; }
+                if (n == 0 || how == null) { r.onWriteFailed("no page"); return; }
+                android.print.PrintAttributes.MediaSize s = how.getMediaSize(); android.print.PrintAttributes.Margins m = how.getMinMargins();
+                // thousandths of an inch here, inches there
+                say("Page.printToPDF", o("printBackground", true, "paperWidth", s.getWidthMils() / 1000., "paperHeight", s.getHeightMils() / 1000., "marginLeft", m.getLeftMils() / 1000., "marginTop", m.getTopMils() / 1000., "marginRight", m.getRightMils() / 1000., "marginBottom", m.getBottomMils() / 1000.), x -> {
+                    byte[] d = android.util.Base64.decode(x.optString("data"), 0);
+                    if (d.length == 0) { r.onWriteFailed(x.optString("error", "nothing")); return; }
+                    try (java.io.OutputStream f = new java.io.FileOutputStream(to.getFileDescriptor())) { f.write(d); } catch (java.io.IOException e) { r.onWriteFailed(e.toString()); return; }
+                    r.onWriteFinished(new android.print.PageRange[] { android.print.PageRange.ALL_PAGES });
+                });
+            }
+        };
+    }
     private final ViewTreeObserver.OnPreDrawListener before = () -> { place(); piece(); return true; };
 
     // ---- without an engine ----
@@ -783,10 +814,10 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         a.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN | (f[0].equals("multi") ? EditorInfo.IME_FLAG_NO_ENTER_ACTION : f.length > 1 && f[1].equals("next") ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_GO);
         return new BaseInputConnection(v, false) {
             private String half = "";
-            private void drop() { for (int i = 0; i < half.length(); i++) press(KeyEvent.KEYCODE_DEL); half = ""; }
-            public boolean commitText(CharSequence x, int k) { if (x.toString().startsWith(half)) type(x.toString().substring(half.length())); else { drop(); type(x.toString()); } half = ""; return true; }
-            public boolean setComposingText(CharSequence x, int k) { String y = x.toString(); if (y.startsWith(half)) type(y.substring(half.length())); else { drop(); type(y); } half = y; return true; }
-            public boolean finishComposingText() { half = ""; return true; }
+            // the page hears of both as from any keyboard for such a language
+            public boolean commitText(CharSequence x, int k) { if (half.isEmpty()) type(x.toString()); else say("Input.insertText", o("text", x.toString()), null); half = ""; return true; }
+            public boolean setComposingText(CharSequence x, int k) { half = x.toString(); say("Input.imeSetComposition", o("text", half, "selectionStart", half.length(), "selectionEnd", half.length()), null); return true; }
+            public boolean finishComposingText() { if (!half.isEmpty()) say("Input.insertText", o("text", half), null); half = ""; return true; }
             public boolean deleteSurroundingText(int b, int z) { for (int i = 0; i < b; i++) press(KeyEvent.KEYCODE_DEL); for (int i = 0; i < z; i++) press(KeyEvent.KEYCODE_FORWARD_DEL); return true; }
             public boolean performEditorAction(int k) { press(k == EditorInfo.IME_ACTION_NEXT ? KeyEvent.KEYCODE_TAB : KeyEvent.KEYCODE_ENTER); return true; }
             public boolean sendKeyEvent(KeyEvent e) { v.dispatchKeyEvent(e); return true; }

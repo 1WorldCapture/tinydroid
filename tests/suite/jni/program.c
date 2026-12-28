@@ -6,6 +6,8 @@ int snprintf(char *, u64, const char *, ...), strcmp(const char *, const char *)
 char *getcwd(char *, u64), *getenv(const char *);
 void *malloc(u64), free(void *), abort(void), __libc_init(void *, void *, int (*)(int, char **, char **), void *);
 static void *half(void *x) { long n = 0; for (long i = 0; i < 1000000; i++) n += i ^ (long)x; return (void *)n; }
+int timerfd_create(int, int), timerfd_settime(int, int, const long *, long *), raise(int), pclose(void *); void *popen(const char *, const char *), (*signal(int, void (*)(int)))(int); char *fgets(char *, int, void *);
+static volatile int rang; static void bell(int s) { rang = s; }
 // ---- one that starts others ----
 int fork(void), vfork(void), pipe(int *), pipe2(int *, int), dup2(int, int), close(int), execve(const char *, char *const *, char *const *), waitpid(int, int *, int), kill(int, int), access(const char *, int), chdir(const char *), getpid(void); void _exit(int); int *__errno(void); int system(const char *); u64 strlen(const char *);
 #define OK(x) do { k++; if (!(x)) return k; } while (0)
@@ -33,6 +35,12 @@ static int run(int n, char **a, char **e) {
     if (n > 1 && !strcmp(a[1], "salin")) { char *b = malloc(70000); long k, all = 0; while ((k = read(0, b, 70000)) > 0) { for (long i = 0; i < k; i++) b[i] ^= 1; for (long o = 0; o < k;) o += write(1, b + o, k - o); all += k; } free(b); char s[40]; write(2, s, snprintf(s, 40, "%ld", all)); return 0; }
     if (n > 1 && !strcmp(a[1], "jatuh")) abort();
     if (n > 1 && !strcmp(a[1], "tidur")) { write(1, "x", 1); for (;;) usleep(100000); }
+    // nothing is held back in it, a timer that is read wakes it up, and it can start itself
+    if (n > 1 && !strcmp(a[1], "lagi")) {
+        signal(10, bell); raise(10); if (rang != 10) return 1;
+        int f = timerfd_create(1, 0); long at[4] = { 0, 0, 0, 5000000 }, k = 0; timerfd_settime(f, 0, at, 0); if (read(f, &k, 8) != 8 || k != 1) return 2;
+        char s[300]; snprintf(s, 300, "%s x", a[0]); void *p = popen(s, "r"); if (!p || !fgets(s, 300, p) || s[0] != '2' || s[2] != 'x') return 3; return pclose(p) == 42 << 8 ? 5 : 4;
+    }
     // much on the error output, whoever reads that
     if (n > 1 && !strcmp(a[1], "ribut")) { char b[1000]; for (int i = 0; i < 1000; i++) b[i] = 'e'; for (int i = 0; i < 400; i++) write(2, b, 1000); write(1, "sudah", 5); return 7; }
     long t[2]; void *r[2]; for (long i = 0; i < 2; i++) pthread_create(t + i, 0, half, (void *)i); for (int i = 0; i < 2; i++) pthread_join(t[i], r + i);

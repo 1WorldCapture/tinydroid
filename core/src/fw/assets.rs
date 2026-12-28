@@ -266,9 +266,9 @@ pub fn register(n: &mut Nats) {
             let l = vm.str_get(a.r(4));
             for (i, p) in l.split('-').enumerate() {
                 let b = p.as_bytes();
-                match (i, b.len()) { (0, 2) => { c.lang = [b[0], b[1]]; } (0, 3) => { c.lang = pack3(b); } (_, 2) => c.country = [b[0], b[1]], (_, 4) => c.script = b.try_into().unwrap(), _ => {} }
+                match (i, b.len()) { (0, 2) => { c.lang = [b[0], b[1]]; } (0, 3) => { c.lang = pack3(b); } (_, 2) => c.country = [b[0], b[1]], (_, 3) if b.iter().all(|c| c.is_ascii_digit()) => c.country = super::res::digits(b.try_into().unwrap()), (_, 4) => c.script = b.try_into().unwrap(), _ => {} }
             }
-            if &c.lang == b"id" { c.lang = *b"in"; }
+            match &c.lang { b"id" => c.lang = *b"in", b"he" => c.lang = *b"iw", b"yi" => c.lang = *b"ji", _ => {} }
         }
         let m = am(a.j(0));
         if m.cfg != c { m.cfg = c; m.invalidate(); }
@@ -363,10 +363,11 @@ pub fn register(n: &mut Nats) {
         Ok(b.items.len().min(cap as usize) as u64)
     });
     n.n("nativeGetResourceIdentifier", |vm, a| {
-        let mut nm = vm.str_get(a.r(2));
+        let nm = vm.str_get(a.r(2));
+        let mut nm: String = nm.strip_prefix('@').unwrap_or(&nm).into();
         let mut ty = if a.r(3) == 0 { String::new() } else { vm.str_get(a.r(3)) };
         let mut pk = if a.r(4) == 0 { String::new() } else { vm.str_get(a.r(4)) };
-        if let Some((p, r)) = nm.clone().split_once(':') { pk = p.trim_start_matches('@').into(); nm = r.into(); }
+        if let Some((p, r)) = nm.clone().split_once(':') { pk = p.into(); nm = r.into(); }
         if let Some((t, r)) = nm.clone().split_once('/') { ty = t.into(); nm = r.into(); }
         Ok(am(a.j(0)).ident(&nm, &ty, &pk) as u64)
     });

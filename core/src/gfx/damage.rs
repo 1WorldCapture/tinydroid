@@ -145,7 +145,7 @@ pub fn marks(ops: &[Op]) -> Vec<Mark> {
             Op::ImageM(b, m, q) => { h.n(10).bmp(b).m(m); if let Some(q) = q { h.paint(q); } (at(m.map_rect(&Rect::new(0., 0., b.w as f32, b.h as f32)).grow(2.)), SOME) }
             Op::Text(r, x, y, q) => {
                 h.n(11).f(r.size).f(r.sx).f(r.skew).f(r.width).f(*x).f(*y).paint(q);
-                for g in &r.gs { h.n((g.g as u64) << 48 | (g.f as u64) << 40 | (g.y as u8 as u64) << 32 | g.x.to_bits() as u64); }
+                for g in &r.gs { h.n(g.key()); }
                 for f in &r.fonts { h.n((f.0.id as u64) << 2 | (f.1 as u64) << 1 | f.2 as u64); }
                 let s = r.size;
                 (at(out(Rect::new(x - s, y - s * 1.6, x + r.width.max(r.gs.last().map_or(0., |g| g.x)) + s * 1.6, y + s * 0.9), q)), SOME)

@@ -80,7 +80,7 @@ final class Pembaca {
             Gl.open(2); eq(asli(h, m, Gambar.pack(z, Bitmap.CompressFormat.PNG, 100), back), 0); Gl.close(); eq(b.get(4999), (byte) 42); eq(rgba(i.getPlanes()[0], 1, 0), GREEN); HardwareBuffer o = (HardwareBuffer) back[0]; eq(o.getWidth() + "x" + o.getHeight(), "16x8"); eq(Bitmap.wrapHardwareBuffer(o, null).copy(Bitmap.Config.ARGB_8888, false).getPixel(3, 4), 0xff308000); r.close();
         });
         if (Pembaca.class.getClassLoader().getResource("lib/arm64-v8a/libgambar.so") != null) s.test("a path that native code walks along", () -> {
-            System.loadLibrary("gambar"); android.graphics.Path p = new android.graphics.Path(); p.lineTo(9, 9); p.rewind(); p.moveTo(1, 2); p.lineTo(3, 4); p.quadTo(5, 6, 7, 8); p.cubicTo(9, 10, 11, 12, 13, 14); p.close(); eq(jalur(p), 0);
+            System.loadLibrary("gambar"); android.graphics.Path p = new android.graphics.Path(); p.lineTo(9, 9); eq(jalur(p) != 0, true); p.rewind(); p.moveTo(1, 2); p.lineTo(3, 4); p.quadTo(5, 6, 7, 8); p.cubicTo(9, 10, 11, 12, 13, 14); p.close(); eq(jalur(p), 0);
         });
         if (Pembaca.class.getClassLoader().getResource("lib/arm64-v8a/libhuruf.so") != null) s.test("fonts for native code", () -> {
             System.loadLibrary("huruf"); eq(huruf(Arrays.asList(new File("/system/fonts").list()).contains("NotoSansCJK-Regular.ttc")), 0);

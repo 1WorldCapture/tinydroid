@@ -3,6 +3,7 @@
 use crate::dex::{hash_bytes, rd16, rd32};
 use crate::vm::Vm;
 
+#[cfg_attr(test, derive(Default))]
 pub struct Zip { pub data: &'static [u8], pub cd: usize, pub count: u32, tab: Vec<u32>, order: Vec<u32>, pub path: String }
 #[derive(Clone, Copy)]
 pub struct Entry { pub name: &'static [u8], pub method: u16, pub flags: u16, pub crc: u32, pub csize: u32, pub size: u32, pub lho: u32, pub time: u32 }

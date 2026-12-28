@@ -71,11 +71,15 @@ pub fn context(vm: &mut Vm) -> Option<&'static mut Context> {
     let t = vm.t().id;
     let e = egl(vm);
     if let Some((h, c)) = e.hot { if h == t { return Some(unsafe { &mut *c }); } }
-    let c = e.cur.get(&t)?.ctx;
-    let c: *mut Context = &mut **e.ctxs.get_mut(&c)?;
+    let c = *e.cur.get(&t)?;
+    // as on a phone, a frame gets its memory when something is drawn into it, in the size that the window has by then: an app that asks for the size after the device was turned, and draws once, relies on that
+    if let Some(s) = e.surfs.get(&c.draw) { if surf(&s.rc).fresh() { fit(s); } }
+    let c: *mut Context = &mut **e.ctxs.get_mut(&c.ctx)?;
     e.hot = Some((t, c));
     Some(unsafe { &mut *c })
 }
+/// A window has another size now: whoever draws there finds out with the next call.
+pub fn resized(vm: &mut Vm) { egl(vm).hot = None; }
 /// Who draws, if somebody has set that: the line gl=gpu, gl=cpu or gl=auto (see tinydroid.Setelan). And do the pictures of the graphics card go into the window by themselves? langsung=0: no
 fn chosen(vm: &mut Vm) { let b = vm.ext.files.slurp("/data/system/setelan").unwrap_or_default(); for l in String::from_utf8_lossy(&b).lines() { if let Some(v) = l.strip_prefix("gl=") { host::setting(v.trim()); } if let Some(v) = l.strip_prefix("langsung=") { host::alone(v.trim() != "0"); } } }
 pub fn create_context(vm: &mut Vm, share: u64, ver: i32) -> u64 {
@@ -361,7 +365,7 @@ fn plan(vm: &mut Vm, m: u32) -> Rc<Plan> {
 pub fn library(vm: &mut Vm, m: u32, a: A) -> Option<NRes> {
     let d = vm.cls(vm.mth(m).class).desc().to_vec();
     if d.starts_with(b"Landroid/opengl/GLES") || &d[..] == b"Lcom/google/android/gles_jni/GLImpl;" { return Some(java(vm, m, a)); }
-    let ours = if &d[..] == b"Lcom/google/android/gles_jni/EGLImpl;" { "Ltinydroid/Egl10;" } else if d.starts_with(b"Landroid/opengl/EGL") { "Ltinydroid/Egl;" } else { return None };
+    let ours = if d.starts_with(b"Landroid/filterfw/core/") { "Ltinydroid/Effects;" } else if &d[..] == b"Lcom/google/android/gles_jni/EGLImpl;" { "Ltinydroid/Egl10;" } else if d.starts_with(b"Landroid/opengl/EGL") { "Ltinydroid/Egl;" } else { return None };
     let to = match vm.ext.fw.java.get(&m) { Some(t) => *t, None => {
         let n = String::from_utf8_lossy(vm.mname(m)).into_owned();
         // classes with statics share one class of ours

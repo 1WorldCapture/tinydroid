@@ -70,6 +70,7 @@ int Java_id_tinydroid_suite_Parts_program(void *env, void *cls) {
     extern int dladdr(const void *, void *); struct { const char *file; void *base; const char *sym; void *at; } i; OK(dladdr((void *)children, &i)); int k = strlen(i.file); for (; i.file[k - 1] != '/'; k--) { } for (int j = 0; j < k; j++) dir[j] = i.file[j]; for (int j = 0; j < 14; j++) dir[k + j] = "libprogram.so"[j];
     pipe(p); pipe(q); int pid = fork(); if (pid == 0) { dup2(p[0], 0); dup2(q[1], 1); close(p[0]); close(p[1]); close(q[0]); close(q[1]); char *av[] = { dir, "salin", 0 }; execve(dir, av, environ); _exit(127); }
     close(p[0]); close(q[1]); write(p[1], "halo", 4); close(p[1]); OK(all(q[0], b, sizeof b) == 4 && !memcmp(b, "i`mn", 4)); close(q[0]); OK(waitpid(pid, &s, 0) == pid && s == 0);
+    pid = fork(); if (pid == 0) { char *av[] = { dir, "lagi", 0 }; execve(dir, av, environ); _exit(127); } OK(waitpid(pid, &s, 0) == pid && s == 5 << 8);
     return n;
 }
 int Java_id_tinydroid_suite_Parts_terminal(void *env, void *cls) {

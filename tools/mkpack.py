@@ -3,7 +3,7 @@
 
   mkpack.py <image dir> <tinydroid.dex> <class index> <out dir> [--known <dir>] [name=app.apk ...]
 
-Writes system.pack, extra.pack (rarely used code) and one pack per app, plus
+Writes system.pack, extra.pack (rarely used code, and other languages) and one pack per app, plus
 packs.json. `--known` is /data/system/apps of a device that has seen the apps.
 
 Every file is cut into 32 KiB blocks that are compressed one by one, so any
@@ -15,7 +15,7 @@ B = 32 << 10
 src, own, idx, out = sys.argv[1:5]
 rest = sys.argv[5:]; known = None
 if rest[:1] == ['--known']: known = rest[1]; rest = rest[2:]
-COLD = ('classes3.dex', 'classes4.dex', 'classes5.dex', 'classes6.dex')
+COLD = ('classes3.dex', 'classes4.dex', 'classes5.dex', 'classes6.dex', 'world66l.dat', 'words.arsc')
 ent = []
 for r, ds, fs in os.walk(src):
     for f in fs + [d for d in ds if os.path.islink(os.path.join(r, d))]:

@@ -5,7 +5,6 @@ use super::reflect;
 use crate::class::*;
 use crate::dex::*;
 use crate::heap::*;
-use crate::interp::*;
 use crate::vm::*;
 
 const NPE: &str = "Ljava/lang/NullPointerException;";
@@ -14,10 +13,9 @@ const UNSUPPORTED: &str = "Ljava/lang/UnsupportedOperationException;";
 const FRAME: &str = "Ldalvik/system/EmulatedStackFrame;";
 fn err<T>(c: &'static str, s: impl Into<String>) -> Result<T, Trap> { Err(Trap::New(c, s.into())) }
 
-/// The kinds of handles, the numbers of java.lang.invoke.MethodHandle
+/// The kinds of handles, the numbers of java.lang.invoke.MethodHandle. 2 is a method that runs as it is named: a private one, or a constructor
 const VIRTUAL: u32 = 0;
 const SUPER: u32 = 1;
-const DIRECT: u32 = 2;
 const STATIC: u32 = 3;
 const INTERFACE: u32 = 4;
 const TRANSFORM: u32 = 5;
@@ -83,7 +81,8 @@ fn conv(vm: &mut Vm, from: ClassId, to: ClassId, v: u64) -> NRes {
 // ---- frames for handles written in Java: references in one array, everything else in 4 or 8 bytes of another, what comes back behind the arguments ----
 fn frame(vm: &mut Vm, callee: &Sig, args: &[u64], types: [Ref; 2]) -> Ref {
     let (mut nr, mut nb) = (0, 0);
-    for p in callee.ps.iter().chain([&callee.ret]) { match letter(vm, *p) { b'L' => nr += 1, b'V' => {} _ => nb += if wide(vm, *p) { 8 } else { 4 } } }
+    // (an answer that is nothing has 4 bytes, too, as in ART: the platform's code copies them)
+    for p in callee.ps.iter().chain([&callee.ret]) { match letter(vm, *p) { b'L' => nr += 1, _ => nb += if wide(vm, *p) { 8 } else { 4 } } }
     let (c, o, b) = (vm.boot(FRAME), vm.boot("[Ljava/lang/Object;"), vm.boot("[B"));
     let (refs, bytes) = (vm.heap.new_arr(o, nr), vm.heap.new_arr(b, nb));
     let (mut r, mut at) = (0, 8);

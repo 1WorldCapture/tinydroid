@@ -379,6 +379,8 @@ pub fn register(n: &mut Nats) {
         Ok(vm.threads.iter().flatten().any(|t| t.id != me && t.id != main && !t.dead && !t.held && (matches!(t.wait, Wait::None | Wait::Job) || t.wake_at <= now)) as u64)
     });
     n.n("loud", |vm, _| { vm.ext.fw.audio.again(); Ok(0) });
+    n.n("spoken", |vm, a| { let l = crate::natives::world::spoken(crate::natives::bundle::data(vm), &vm.str_get(a.r(0))); Ok(vm.str_new(&l) as u64) });
+    n.n("hours", |vm, a| { super::sysui::hours(vm, a.i(0), a.z(1)); Ok(0) });
     n.n("pulse", |vm, a| { vm.ext.fw.pulse.set(a.u(0), a.z(2)); if std::mem::replace(&mut vm.ext.fw.ui.meter, a.z(1)) != a.z(1) { super::sysui::damage_bar(vm); } vm.ext.fw.ui.at = 0; Ok(0) });
     n.n("stats", |vm, _| { let v = [vm.insns as i64, vm.ext.fw.frames as i64, vm.ext.fw.draw_ops as i64]; Ok(vm.arr_longs(&v) as u64) });
     n.n("host", |vm, a| {
@@ -386,6 +388,7 @@ pub fn register(n: &mut Nats) {
         let (k, v) = s.split_once(' ').unwrap_or((&s, ""));
         match k {
             "bar" => { let b = v.parse().unwrap_or(1); if vm.ext.fw.ui.bar != b { vm.ext.fw.ui.bar = b; vm.ext.fw.ui.at = 0; super::sysui::damage_bar(vm); } }
+            "notes" => { vm.ext.fw.ui.notes = v.parse().unwrap_or(0); super::sysui::damage_bar(vm); }
             "toast" => { let (ms, t) = v.split_once(' ').unwrap_or(("2000", v)); let ms = ms.parse().unwrap_or(2000); let t = t.to_string(); super::sysui::toast(vm, &t, ms); }
             // the windows have their new size: show them
             "seen" => { let w = &mut vm.ext.fw.screen.wait; *w = (*w).min(1); }

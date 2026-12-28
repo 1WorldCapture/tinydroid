@@ -10,7 +10,7 @@ mkdir -p $T/c $T/d
 javac -nowarn -encoding UTF-8 --release 8 -cp $P${3:+:$3} -d $T/c $(find $D/src $([ -d $T/gen ] && echo $T/gen) -name "*.java") > $T/javac 2>&1 || { grep -v "^Note\|^warning\|warnings$" $T/javac; rm -rf $T; exit 1; }
 grep -v "^Note\|^warning\|warnings$" $T/javac || true
 (cd $T/c && jar cf0 $T/c.jar .)
-java -cp $B/lib/d8.jar com.android.tools.r8.D8 --release --min-api 23 --lib $P ${3:+--classpath $3} --output $T/d $T/c.jar
+java -cp $B/lib/d8.jar com.android.tools.r8.D8 --release --min-api $(sed -n 's/.*minSdkVersion="\([0-9]*\)".*/\1/p' $D/AndroidManifest.xml | head -1) --lib $P ${3:+--classpath $3} --output $T/d $T/c.jar
 # what needs instructions that d8 has no way around for older versions of Android
 if [ -d $D/src28 ]; then
     mkdir -p $T/c28 $T/d28

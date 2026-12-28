@@ -70,10 +70,12 @@ extern "C" {
     fn sqlite3_busy_handler(db: sq, f: Option<unsafe extern "C" fn(*mut c_void, c_int) -> c_int>, a: *mut c_void) -> c_int;
     fn sqlite3_db_readonly(db: sq, name: *const c_char) -> c_int;
     fn sqlite3_sql(st: sq) -> *const c_char;
+    fn sqlite3_test_control(op: c_int, ...) -> c_int;
 }
 // ---- files ----
 static mut FILES: *mut Files = std::ptr::null_mut();
 static mut HOST: *mut Box<dyn Host> = std::ptr::null_mut();
+static mut VM: *mut Vm = std::ptr::null_mut();
 fn fs() -> &'static mut Box<dyn Fs> { unsafe { &mut (*FILES).fs } }
 /// Lock state of a database: readers, and who holds the reserved, pending and exclusive locks.
 #[derive(Default, Clone, Copy)]
@@ -130,6 +132,12 @@ unsafe extern "C" fn x_access(_: *mut Vfs, n: *const c_char, k: c_int, o: *mut c
 unsafe extern "C" fn x_full(_: *mut Vfs, n: *const c_char, l: c_int, o: *mut c_char) -> c_int { let p = norm(&path(n)); if p.len() + 1 > l as usize { return 14; } std::ptr::copy_nonoverlapping(p.as_ptr(), o as *mut u8, p.len()); *o.add(p.len()) = 0; 0 }
 unsafe extern "C" fn x_random(_: *mut Vfs, n: c_int, o: *mut u8) -> c_int { (*HOST).random(std::slice::from_raw_parts_mut(o, n as usize)); n }
 unsafe extern "C" fn x_sleep(_: *mut Vfs, us: c_int) -> c_int { us }
+/// What `localtime` answers: the clock on the wall where the device is, which need not be where the computer is
+unsafe extern "C" fn wall(t: *const i64, o: *mut c_int) -> c_int {
+    let d = crate::zone::date(*t + crate::zone::offset(&mut *VM, *t));
+    for (i, v) in [d[5], d[4], d[3], d[2], d[1] - 1, d[0] - 1900].into_iter().enumerate() { *o.add(i) = v as c_int; }
+    0
+}
 unsafe extern "C" fn x_time(_: *mut Vfs, t: *mut f64) -> c_int { *t = (*HOST).wall_ms() as f64 / 86_400_000. + 2_440_587.5; 0 }
 #[allow(static_mut_refs)]
 unsafe extern "C" fn f_close(f: *mut File) -> c_int {
@@ -243,14 +251,8 @@ mod c {
     #[no_mangle] unsafe extern "C" fn memchr(a: *const u8, c: c_int, n: usize) -> *const u8 { for i in 0..n { if *a.add(i) == c as u8 { return a.add(i); } } std::ptr::null() }
     #[no_mangle] unsafe extern "C" fn atoi(a: *const u8) -> c_int { CStr::from_ptr(a as _).to_str().ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0) }
     #[no_mangle] extern "C" fn time(p: *mut i64) -> i64 { let t = unsafe { (*HOST).wall_ms() } / 1000; if !p.is_null() { unsafe { *p = t; } } t }
-    #[no_mangle] unsafe extern "C" fn localtime(t: *const i64) -> *mut [c_int; 9] {
-        static mut T: [c_int; 9] = [0; 9];
-        let s = *t + 7 * 3600; let d = s.div_euclid(86400); let r = s.rem_euclid(86400);
-        let z = d + 719_468; let era = z.div_euclid(146_097); let doe = z.rem_euclid(146_097); let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365; let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); let mp = (5 * doy + 2) / 153;
-        let day = doy - (153 * mp + 2) / 5 + 1; let m = if mp < 10 { mp + 3 } else { mp - 9 }; let y = yoe + era * 400 + (m <= 2) as i64;
-        T = [(r % 60) as c_int, (r / 60 % 60) as c_int, (r / 3600) as c_int, day as c_int, m as c_int - 1, y as c_int - 1900, (d + 4).rem_euclid(7) as c_int, 0, 0];
-        &raw mut T
-    }
+    // `wall` is there for this
+    #[no_mangle] extern "C" fn localtime(_: *const i64) -> *mut c_int { std::ptr::null_mut() }
     #[no_mangle] extern "C" fn isdigit(c: c_int) -> c_int { (c as u8).is_ascii_digit() as c_int }
     #[no_mangle] extern "C" fn isalnum(c: c_int) -> c_int { (c as u8).is_ascii_alphanumeric() as c_int }
     #[no_mangle] extern "C" fn isalpha(c: c_int) -> c_int { (c as u8).is_ascii_alphabetic() as c_int }
@@ -470,7 +472,8 @@ pub fn register(n: &mut Nats) {
     n.class("Landroid/database/sqlite/SQLiteConnection;");
     n.n("nativeOpen", |vm, a| {
         // (path, flags, label, trace, profile, lookaside size, lookaside count)
-        unsafe { FILES = &mut vm.ext.files; HOST = &mut vm.host; }
+        // 18, 2: it asks this function instead of the one of C
+        unsafe { FILES = &mut vm.ext.files; HOST = &mut vm.host; VM = vm; sqlite3_test_control(18, 2, wall as *const c_void); }
         let p = vm.str_get(a.r(0));
         let fl = a.u(1);
         let f = if fl & 0x1000_0000 != 0 { 6 } else if fl & 1 != 0 { 1 } else { 2 };

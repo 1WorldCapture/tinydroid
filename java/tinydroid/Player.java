@@ -115,9 +115,11 @@ public final class Player implements Runnable {
         @Override long size() throws IOException { return s.getSize(); }
         @Override void close() { try { s.close(); if (copy != null) Os.close(copy); } catch (IOException | ErrnoException e) { } }
     }
+    static final int BELL = 11025;
+    static byte[] bell(boolean ring) { return new Bell(ring).d; }
     /** The sound that the settings name for calls, alarms and notifications: there is no file, so it is counted out. A WAVE file with one channel. */
     private static final class Bell extends MediaDataSource {
-        private static final int RATE = 11025, HEAD = 44;
+        private static final int RATE = BELL, HEAD = 44;
         private final byte[] d;
         Bell(boolean ring) {
             int n = ring ? RATE * 2 : RATE * 2 / 3, each = RATE / 3;

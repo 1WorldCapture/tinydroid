@@ -209,7 +209,7 @@ extern "system" {
     pub fn SetStdHandle(k: u32, h: H) -> i32;
     pub fn GetProcessId(h: H) -> u32;
     pub fn SetHandleInformation(h: H, mask: u32, f: u32) -> i32;
-    pub fn GetTimeZoneInformation(t: *mut i32) -> u32;
+    pub fn GetDynamicTimeZoneInformation(t: *mut u16) -> u32;
     pub fn GetLocalTime(t: *mut [u16; 8]);
     pub fn CreateToolhelp32Snapshot(what: u32, pid: u32) -> H;
     pub fn Process32FirstW(s: H, e: *mut Program) -> i32;
@@ -224,8 +224,8 @@ extern "system" {
     pub fn ResumeThread(t: H) -> u32;
     pub fn GetThreadContext(t: H, c: *mut Context) -> i32;
     pub fn CreateProcessW(n: *const u16, line: *mut u16, pa: usize, ta: usize, inherit: i32, flags: u32, env: usize, dir: *const u16, s: *const Startup, o: *mut Started) -> i32;
-    pub fn GetUserDefaultUILanguage() -> u16;
-    pub fn GetUserDefaultLangID() -> u16;
+    pub fn GetUserPreferredUILanguages(flags: u32, n: *mut u32, b: *mut u16, len: *mut u32) -> i32;
+    pub fn GetLocaleInfoEx(locale: *const u16, what: u32, b: *mut u16, len: i32) -> i32;
     pub fn SetUnhandledExceptionFilter(f: unsafe extern "system" fn(*mut Ptrs) -> i32) -> usize;
     pub fn SetPriorityClass(p: H, c: u32) -> i32;
     pub fn SetThreadExecutionState(f: u32) -> u32;

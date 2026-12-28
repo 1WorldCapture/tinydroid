@@ -42,7 +42,7 @@ button,.file{font:inherit;font-weight:600;min-height:44px;padding:9px 18px;borde
 .keys button{background:none;border:0;padding:0}
 .keys button:hover{background:#262d3b}
 .keys svg{width:22px;height:22px;fill:none;stroke:#e4e8f0;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
-#type{position:absolute;left:0;bottom:0;width:100%;height:44px;opacity:0;pointer-events:none;border:0;padding:0;font-size:16px}
+#type{position:fixed;left:0;bottom:0;width:240px;height:44px;opacity:0;pointer-events:none;border:0;padding:0;font-size:16px}
 .phone:fullscreen{--w:min(100vw,calc((100vh - 76px)*.5625));display:grid;place-content:center;border-radius:0;width:100vw;height:100vh}
 .phone.lie:fullscreen{--w:min(100vw,calc((100vh - 76px)*1.7778))}.phone:fullscreen .glass{border-radius:0}
 .note{position:absolute;left:12px;right:12px;bottom:12px;background:#fff;color:var(--ink);border-radius:10px;padding:12px 14px;font-size:15px;line-height:1.4}
@@ -117,11 +117,14 @@ const tell = html => { $('note').innerHTML = html; $('note').hidden = false; cle
 const esc = s => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const logline = s => { lines.push(s); if (lines.length > 400 && !/trace=/.test(location.search)) lines.splice(0, 100); if ($('log').closest('details').open) $('log').textContent = lines.join('\n'); };
 $('log').closest('details').ontoggle = () => $('log').textContent = lines.join('\n');
+let last = '', typing = false, half = false;
 const event = (e, m) => {
   logline(e.slice(0, 1500));
   const [k, ...r] = e.split(' '), v = r.join(' ');
-  if (k === 'drawn') { drawn = true; $('wait').hidden = true; }
-  else if (k === 'keyboard') { if (v === '1') { $('type').value = last = ''; $('type').focus({ preventScroll: true }); } else if (document.activeElement === $('type')) screen_.focus({ preventScroll: true }); }
+  if (k === 'typing') { typing = v === '1'; half = false; $('type').value = last = ''; if ([$('type'), screen_].includes(document.activeElement)) { $('type').blur(); (typing ? $('type') : screen_).focus({ preventScroll: true }); } }
+  else if (k === 'caret') place(v.split(' ').map(Number));
+  else if (k === 'drawn') { drawn = true; $('wait').hidden = true; }
+  else if (k === 'keyboard') { if (v === '1') { $('type').value = last = ''; $('type').focus({ preventScroll: true }); } else if (!typing && document.activeElement === $('type')) screen_.focus({ preventScroll: true }); }
   else if (k === 'pick') $('apk').click();
   else if (k === 'url') { if (/^https?:/.test(v)) tell(`The app wants to open <a href="${esc(v)}" target="_blank" rel="noopener">${esc(v.slice(0, 90))}</a>`); }
   else if (k === 'crash') { tell(`The app has stopped: ${esc(v.split('\n')[0].slice(0, 160))}`); }
@@ -164,8 +167,11 @@ fetch('packs.json').then(r => r.ok ? r.json() : Promise.reject('packs.json is mi
 
 // ---- fingers, keys, files ----
 const pos = e => { const r = screen_.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * SW, y: (e.clientY - r.top) / r.height * SH }; };
+let tapped = { x: 0, y: 0 };   // where one writes in a view that is not a field for text, such as a web page
+const place = ([l, t, r, b]) => { if (b - t > SH / 7) [l, t, b] = [tapped.x, tapped.y - 20, tapped.y + 20]; const q = screen_.getBoundingClientRect(), s = $('type').style; s.left = q.left + l / SW * q.width + 'px'; s.top = q.top + t / SH * q.height + 'px'; s.bottom = 'auto'; s.height = Math.max(8, (b - t) / SH * q.height) + 'px'; };
 let down = false;
-screen_.onpointerdown = e => { if (!e.isPrimary || e.button) return; listen(); down = true; screen_.setPointerCapture(e.pointerId); send({ t: 'touch', a: 0, ...pos(e) }); };
+screen_.onmousedown = e => { if (typing) e.preventDefault(); };
+screen_.onpointerdown = e => { if (!e.isPrimary || e.button) return; if (half) { $('type').blur(); $('type').focus({ preventScroll: true }); } listen(); down = true; tapped = pos(e); screen_.setPointerCapture(e.pointerId); send({ t: 'touch', a: 0, ...pos(e) }); };
 screen_.onpointermove = e => { if (down && e.isPrimary) send({ t: 'touch', a: 2, ...pos(e) }); };
 screen_.onpointerup = e => { if (down && e.isPrimary) { down = false; send({ t: 'touch', a: 1, ...pos(e) }); } };
 screen_.onpointercancel = e => { if (down) { down = false; send({ t: 'touch', a: 3, ...pos(e) }); } };
@@ -184,8 +190,12 @@ const onkey = e => {
   else if (e.key.length === 1 && e.target !== $('type')) { e.preventDefault(); send({ t: 'text', s: e.key }); }
 };
 screen_.addEventListener('keydown', onkey); $('type').addEventListener('keydown', onkey);
-let last = '';
-$('type').addEventListener('input', () => {   // works for every keyboard: compare with what was there
+// input methods work on a word in this field, which nobody sees; it lies where the caret is, and their lists open there
+$('type').addEventListener('compositionstart', () => { half = true; send({ t: 'compose', s: '' }); });
+$('type').addEventListener('compositionupdate', e => { if (half) send({ t: 'compose', s: e.data }); });
+$('type').addEventListener('compositionend', e => { if (!half) return; half = false; send({ t: e.data ? 'text' : 'compose', s: e.data }); $('type').value = last = ''; });
+$('type').addEventListener('input', e => {   // works for every keyboard: compare with what was there
+  if (half || e.isComposing) return;
   const v = $('type').value; let i = 0;
   while (i < v.length && i < last.length && v[i] === last[i]) i++;
   for (let k = last.length; k > i; k--) key(67);

@@ -5,6 +5,7 @@ import android.os.Bundle;
 import android.os.Parcel;
 import android.os.ParcelFileDescriptor;
 import java.io.*;
+import java.lang.invoke.*;
 import java.net.*;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
@@ -16,10 +17,18 @@ class Lain {
     static void eq(Object a, Object b) { Suite.eq(a, b); }
     static void eq(String[] a, Object none, String... b) { Suite.eq(Arrays.toString(a), Arrays.toString(b)); }
     /** Runs a program: exit code, output, complaints */
+    @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME) @interface Judul { String value(); }
+    static void berjudul(int a, @Judul("nama") String b, @Judul("besar") long c) { }
     static String[] run(String... a) throws Exception { Process p = Runtime.getRuntime().exec(a); p.getOutputStream().close(); String o = new String(Suite.all(p.getInputStream())), e = new String(Suite.all(p.getErrorStream())); return new String[] { "" + p.waitFor(), o, e }; }
     /** Two that take the same intent, and say who they are */
     public static class Satu extends android.app.Activity { int me() { return 11; } @Override protected void onCreate(android.os.Bundle b) { super.onCreate(b); setResult(me() + getIntent().getIntExtra("n", 0)); finish(); } }
     public static class Dua extends Satu { @Override int me() { return 12; } }
+    static class Handled { int n; static long all = 7; static String text = "old"; @Override public String toString() { return "own"; } MethodHandle above() throws Exception { return MethodHandles.lookup().findSpecial(Object.class, "toString", MethodType.methodType(String.class), Handled.class); } }
+    interface Greeter { String name(); default String greet(String s, int n) { return s + " " + name() + " " + n; } }
+    interface Of { MethodHandle of(Object h, String name) throws Exception; }
+    /** Whoever calls a handle may get anything thrown at him */
+    interface Any { void run() throws Throwable; }
+    static void any(Suite s, String name, Any a) { s.test(name, () -> { try { a.run(); } catch (Exception | Error e) { throw e; } catch (Throwable e) { throw new AssertionError(e); } }); }
     static void all(Suite s) {
         s.test("method handles", () -> { java.lang.reflect.Constructor<?> c = Class.forName("id.tinydroid.suite.Gagang").getDeclaredConstructor(); c.setAccessible(true); ((Runnable) c.newInstance()).run(); });
         s.test("mail, clock and calendar", () -> {
@@ -44,6 +53,97 @@ class Lain {
             s.startActivity(new android.content.Intent(s, Buku.Minta.class).putExtra("i", i)); Touch.tap(s, "Yang satu"); eq(Buku.Minta.got.poll(8, java.util.concurrent.TimeUnit.SECONDS), "9 111"); Buku.until(s, s::hasWindowFocus);
             // or nobody
             s.startActivity(new android.content.Intent(s, Buku.Minta.class).putExtra("i", i)); Buku.until(s, () -> Touch.windows().stream().anyMatch(v -> v.hasWindowFocus() && v.getContext().getPackageName().equals("android") || v.hasWindowFocus() && String.valueOf(v.getContext()).contains("Share"))); new android.app.Instrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); eq(Buku.Minta.got.poll(8, java.util.concurrent.TimeUnit.SECONDS), "9 0"); Buku.until(s, s::hasWindowFocus);
+        });
+        s.test("what is installed, the home screen and the downloads", () -> {
+            android.content.pm.PackageManager p = s.getPackageManager();
+            // whoever lists what is installed makes a File of each of these
+            for (android.content.pm.ApplicationInfo a : p.getInstalledApplications(0)) for (String x : new String[] { a.sourceDir, a.publicSourceDir, a.nativeLibraryDir, a.dataDir, a.processName }) if (x == null) throw new AssertionError(a.packageName + " has something missing");
+            eq(new File(p.getApplicationInfo("android", 0).sourceDir).exists(), true);
+            android.content.pm.ResolveInfo h = p.resolveActivity(new android.content.Intent("android.intent.action.MAIN").addCategory("android.intent.category.HOME"), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY); eq(h.activityInfo.packageName, "id.tinydroid.home");
+            s.startActivity(new android.content.Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)); Buku.until(s, () -> Touch.windows().stream().anyMatch(v -> v.hasWindowFocus() && Touch.see(v).contains("Unduhan")));
+            new android.app.Instrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK); Buku.until(s, s::hasWindowFocus);
+        });
+        s.test("notifications", () -> {
+            android.app.NotificationManager n = s.getSystemService(android.app.NotificationManager.class); n.createNotificationChannel(new android.app.NotificationChannel("lain", "Lain", android.app.NotificationManager.IMPORTANCE_LOW)); n.cancelAll();
+            java.util.function.Function<String, android.app.Notification.Builder> of = t -> new android.app.Notification.Builder(s, "lain").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(t);
+            n.notify(5, of.apply("a").build()); n.notify("tag", 5, of.apply("b").build()); n.notify(5, of.apply("c").build()); n.notify(6, new android.app.Notification.Builder(s, "nobody").setSmallIcon(android.R.drawable.ic_dialog_info).build());
+            android.service.notification.StatusBarNotification[] l = n.getActiveNotifications(); eq(l.length, 2); eq(l[0].getNotification().extras.getString("android.title"), "c"); eq(l[1].getTag(), "tag");
+            n.cancel(5); eq(n.getActiveNotifications().length, 1); n.cancelAll(); eq(n.getActiveNotifications().length, 0);
+            n.notify(7, of.apply("d").setTimeoutAfter(50).build()); eq(n.getActiveNotifications().length, 1); Buku.until(s, () -> n.getActiveNotifications().length == 0);
+        });
+        s.test("the task, and who starts", () -> {
+            android.app.ActivityManager m = s.getSystemService(android.app.ActivityManager.class); eq(m.getAppTasks().size(), 1); eq(m.getAppTasks().get(0).getTaskInfo().baseActivity.getPackageName(), s.getPackageName());
+            android.content.pm.LauncherApps a = s.getSystemService(android.content.pm.LauncherApps.class); List<android.content.pm.LauncherActivityInfo> l = a.getActivityList(s.getPackageName(), android.os.Process.myUserHandle()); eq(l.get(0).getComponentName(), s.getPackageManager().getLaunchIntentForPackage(s.getPackageName()).getComponent());
+        });
+        s.test("printing", () -> {
+            android.print.PrintManager p = s.getSystemService(android.print.PrintManager.class); String[] saw = { "" }; File d = new File("/sdcard/Download/suite print.pdf"); d.delete();
+            android.print.PrintDocumentAdapter a = new android.print.PrintDocumentAdapter() {
+                android.print.PrintAttributes how;
+                @Override public void onStart() { saw[0] += "start "; }
+                @Override public void onLayout(android.print.PrintAttributes was, android.print.PrintAttributes n, android.os.CancellationSignal c, LayoutResultCallback r, Bundle b) { how = n; saw[0] += n.getMediaSize().getId() + " "; r.onLayoutFinished(new android.print.PrintDocumentInfo.Builder("suite print").setPageCount(1).build(), true); }
+                @Override public void onWrite(android.print.PageRange[] g, ParcelFileDescriptor f, android.os.CancellationSignal c, WriteResultCallback r) {
+                    android.print.pdf.PrintedPdfDocument x = new android.print.pdf.PrintedPdfDocument(s, how); android.graphics.pdf.PdfDocument.Page q = x.startPage(0); q.getCanvas().drawText("Suite", 50, 60, new android.graphics.Paint()); x.finishPage(q);
+                    try { x.writeTo(new FileOutputStream(f.getFileDescriptor())); } catch (IOException e) { r.onWriteFailed("" + e); return; } saw[0] += "write "; r.onWriteFinished(g);
+                }
+                @Override public void onFinish() { saw[0] += "finish"; }
+            };
+            android.print.PrintJob[] j = { null, null }; s.runOnUiThread(() -> j[0] = p.print("Suite", a, null)); Touch.tap(s, "Simpan PDF"); Buku.until(s, () -> saw[0].endsWith("finish")); eq(saw[0], "start ISO_A4 write finish"); eq(j[0].isCompleted(), true); eq(j[0].getInfo().getLabel(), "Suite");
+            try (FileInputStream f = new FileInputStream(d)) { eq(new String(Suite.all(f), 0, 5), "%PDF-"); } d.delete(); Buku.until(s, s::hasWindowFocus);
+            // and nobody wants it after all
+            saw[0] = ""; s.runOnUiThread(() -> j[1] = p.print("Suite", a, null)); Touch.tap(s, "Batal"); Buku.until(s, () -> j[1] != null && j[1].isCancelled()); eq(d.exists(), false); eq(p.getPrintJobs().size(), 2); Buku.until(s, s::hasWindowFocus);
+        });
+        s.test("services that a phone always has", () -> {
+            for (String n : new String[] { "crossprofileapps", "file_integrity", "blob_store", "ipsec", "slice", "restrictions", "print", "hardware_properties" }) if (s.getSystemService(n) == null) throw new AssertionError("no " + n);
+            android.content.pm.CrossProfileApps c = s.getSystemService(android.content.pm.CrossProfileApps.class); eq(c.getTargetUserProfiles().size(), 0); eq(c.canInteractAcrossProfiles(), false); eq(s.getSystemService(android.os.UserManager.class).isManagedProfile(), false);
+            eq(Arrays.toString(s.getPackageManager().currentToCanonicalPackageNames(new String[] { "a.b", "c" })), "[a.b, c]");
+            eq(Arrays.toString(s.getSystemService(android.os.Vibrator.class).areEffectsSupported(0, 1)), "[2, 2]"); eq(s.getSystemService(android.os.Vibrator.class).arePrimitivesSupported(1, 2, 3).length, 3);
+            eq(s.getSystemService(android.content.RestrictionsManager.class).getApplicationRestrictions().isEmpty(), true);
+        });
+        // every picture that a theme names is there, also in the themes of the first phones
+        s.test("old themes", () -> {
+            Throwable[] bad = { null }; java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+            s.runOnUiThread(() -> { try { for (int t : new int[] { android.R.style.Theme, android.R.style.Theme_Light, android.R.style.Theme_Holo, android.R.style.Theme_Holo_Light, android.R.style.Theme_Material }) {
+                android.view.ContextThemeWrapper c = new android.view.ContextThemeWrapper(s, t); new android.widget.CheckBox(c); new android.widget.RadioButton(c); new android.widget.Switch(c); new android.widget.Spinner(c); new android.widget.EditText(c); new android.widget.SeekBar(c); new android.widget.RatingBar(c); new android.widget.NumberPicker(c); new android.widget.SearchView(c); new android.widget.QuickContactBadge(c); new android.widget.AutoCompleteTextView(c); new android.widget.ToggleButton(c); new android.widget.DatePicker(c); new android.widget.CalendarView(c);
+            } } catch (Throwable e) { bad[0] = e; } l.countDown(); });
+            l.await(); if (bad[0] != null) throw new AssertionError(bad[0]);
+        });
+        // (those of our own classes are in src28)
+        any(s, "method handles of the platform", () -> {
+            MethodHandles.Lookup l = MethodHandles.lookup();
+            MethodHandle cat = l.findVirtual(String.class, "concat", MethodType.methodType(String.class, String.class)), max = l.findStatic(Math.class, "max", MethodType.methodType(long.class, long.class, long.class));
+            eq((String) cat.invokeExact("a", "b"), "ab"); eq((Object) cat.invoke((Object) "c", (Object) "d"), "cd"); eq((long) max.invokeExact(3L, 1L << 40), 1L << 40); eq((double) max.invoke(3, (short) 4), 4.0); eq(max.invokeWithArguments(5L, 6L), 6L);
+            try { Object o = max.invokeExact(3L, 4L); eq(o, "nothing"); } catch (WrongMethodTypeException e) { }
+            try { Object o = max.invoke("x", 4L); eq(o, "nothing"); } catch (ClassCastException | WrongMethodTypeException e) { }
+            try { max.invoke(1L); eq(1, 2); } catch (WrongMethodTypeException e) { }
+            try { l.findStatic(Integer.class, "parseInt", MethodType.methodType(int.class, String.class)).invoke("no"); eq(1, 2); } catch (NumberFormatException e) { }
+            // fields, constructors, a method of the class above
+            Handled h = new Handled(); l.findSetter(Handled.class, "n", int.class).invokeExact(h, 41); eq((int) l.findGetter(Handled.class, "n", int.class).invokeExact(h), 41); eq((long) l.findStaticGetter(Handled.class, "all", long.class).invokeExact(), 7L);
+            eq(((StringBuilder) l.findConstructor(StringBuilder.class, MethodType.methodType(void.class, String.class)).invokeExact("xy")).reverse().toString(), "yx");
+            eq(h.toString(), "own"); eq(((String) h.above().invoke(h)).startsWith("id.tinydroid.suite.Lain$Handled@"), true);
+            // the ones that change others
+            eq((String) cat.bindTo("1").invokeExact("2"), "12"); eq((String) MethodHandles.insertArguments(cat, 1, "z").invoke("y"), "yz"); eq((String) MethodHandles.filterReturnValue(cat, l.findVirtual(String.class, "toUpperCase", MethodType.methodType(String.class))).invokeExact("a", "b"), "AB");
+            eq((String) MethodHandles.dropArguments(cat, 1, int.class, double.class).invokeExact("a", 9, 2.5, "b"), "ab"); eq((String) MethodHandles.permuteArguments(cat, cat.type(), 1, 0).invokeExact("a", "b"), "ba");
+            eq((String) MethodHandles.guardWithTest(l.findVirtual(String.class, "isEmpty", MethodType.methodType(boolean.class)).asType(MethodType.methodType(boolean.class, String.class)), cat, MethodHandles.dropArguments(cat.bindTo("full "), 1, String.class)).invoke("q", "r"), "full q");
+            MethodHandle f = l.findStatic(String.class, "format", MethodType.methodType(String.class, String.class, Object[].class)); eq((String) f.invoke("%s-%d", "a", 5), "a-5"); eq((String) f.asSpreader(Object[].class, 1).invoke("%s", new Object[] { new Object[] { "k" } }), "k"); eq((Object) f.invokeWithArguments("%s%s", new Object[] { 1, 2 }), "12");
+            eq((String) MethodHandles.catchException(l.findVirtual(String.class, "substring", MethodType.methodType(String.class, int.class)), StringIndexOutOfBoundsException.class, MethodHandles.dropArguments(MethodHandles.constant(String.class, "short"), 0, StringIndexOutOfBoundsException.class)).invoke("ab", 5), "short");
+            eq((byte) MethodHandles.arrayElementGetter(byte[].class).invokeExact(new byte[] { 1, -2 }, 1), (byte) -2);
+            // what a handle stands for
+            MethodHandleInfo i = l.revealDirect(cat); eq(i.getName(), "concat"); eq(i.getReferenceKind(), MethodHandleInfo.REF_invokeVirtual); eq(i.reflectAs(java.lang.reflect.Method.class, l), String.class.getMethod("concat", String.class));
+            // a default method behind a Proxy
+            Greeter g = (Greeter) java.lang.reflect.Proxy.newProxyInstance(s.getClassLoader(), new Class<?>[] { Greeter.class }, (p, m, a) -> { if (!m.isDefault()) return "somebody"; java.lang.reflect.Constructor<MethodHandles.Lookup> c = MethodHandles.Lookup.class.getDeclaredConstructor(Class.class, int.class); c.setAccessible(true); return c.newInstance(Greeter.class, -1).unreflectSpecial(m, Greeter.class).bindTo(p).invokeWithArguments(a); });
+            eq(g.greet("hello", 2), "hello somebody 2");
+        });
+        any(s, "variable handles behind method handles", () -> {
+            // (they are there, but not in the libraries that this is compiled with: they answer through handles of their methods)
+            Class<?> v = Class.forName("java.lang.invoke.VarHandle"), k = Class.forName("java.lang.invoke.VarHandle$AccessMode"); java.lang.reflect.Method of = v.getMethod("toMethodHandle", k), by = k.getMethod("valueFromMethodName", String.class); MethodHandles.Lookup l = MethodHandles.lookup();
+            Object n = MethodHandles.Lookup.class.getMethod("findVarHandle", Class.class, String.class, Class.class).invoke(l, Handled.class, "n", int.class), t = MethodHandles.Lookup.class.getMethod("findStaticVarHandle", Class.class, String.class, Class.class).invoke(l, Handled.class, "text", String.class);
+            Object e = MethodHandles.class.getMethod("arrayElementVarHandle", Class.class).invoke(null, long[].class), o = MethodHandles.class.getMethod("byteArrayViewVarHandle", Class.class, java.nio.ByteOrder.class).invoke(null, int[].class, java.nio.ByteOrder.BIG_ENDIAN);
+            Of f = (h, name) -> (MethodHandle) of.invoke(h, by.invoke(null, name)); Handled h = new Handled();
+            f.of(n, "set").invoke(h, 5); eq((int) f.of(n, "getVolatile").invoke(h), 5); eq((boolean) f.of(n, "compareAndSet").invoke(h, 4, 6), false); eq((boolean) f.of(n, "compareAndSet").invoke(h, 5, 6), true); eq((int) f.of(n, "getAndAdd").invoke(h, 10), 6); eq((int) f.of(n, "getAndBitwiseXor").invoke(h, 1), 16); eq(h.n, 17);
+            eq((Object) f.of(t, "compareAndExchange").invoke("other", "new"), "old"); eq((Object) f.of(t, "getAndSet").invoke("new"), "old"); eq(Handled.text, "new"); Handled.text = "old";
+            long[] a = { 1, 2 }; eq((long) f.of(e, "getAndAdd").invoke(a, 1, 1L << 33), 2L); eq(a[1], (1L << 33) + 2); try { f.of(e, "get").invoke(a, 2); eq(1, 2); } catch (ArrayIndexOutOfBoundsException x) { }
+            byte[] b = new byte[8]; f.of(o, "set").invoke(b, 1, 0x01020304); eq(b[1] + " " + b[4], "1 4"); eq((int) f.of(o, "getAndAdd").invoke(b, 4, 1), 0x04000000); eq(b[7], (byte) 1);
+            try { f.of(n, "set").invoke(null, 5); eq(1, 2); } catch (NullPointerException x) { }
         });
         s.test("exec", () -> {
             eq(run("getprop", "ro.build.version.sdk")[1], "30\n"); eq(run("/system/bin/sh", "-c", "echo a b; echo c >&2; exit 3"), null, "3", "a b\n", "c\n");
@@ -107,6 +207,10 @@ class Lain {
             for (String[] w : new String[][] { { "epoch,uid", " *[0-9]{10}\\.[0-9]{3} " + u + " +4321 +[0-9]+ I Bentuk  : satu" }, { "brief uid", "I/Bentuk  \\(" + u + ": 4321\\): satu" }, { "year,usec,zone", "20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9:]{8}\\.[0-9]{6} [+-][0-9]{4} +4321 .*: satu" } }) {
                 String[] r = run("logcat", "-d", "-v", w[0], "-s", "Bentuk"); String[] l = r[1].split("\n"); eq(l[l.length - 1].matches(w[1]) ? "" : l[l.length - 1], "");
             }
+        });
+        s.test("what is written at a parameter", () -> {
+            java.lang.reflect.Parameter[] p = Lain.class.getDeclaredMethod("berjudul", int.class, String.class, long.class).getParameters();
+            eq(p[0].getAnnotation(Judul.class), null); eq(p[1].getAnnotation(Judul.class).value(), "nama"); eq(p[1].isAnnotationPresent(Judul.class), true); eq(p[2].getAnnotation(Judul.class).value(), "besar"); eq(p[2].getAnnotation(Deprecated.class), null); eq(p[1].getAnnotations().length, 1); eq(p[1].getType(), String.class);
         });
         s.test("addresses", () -> {
             InetAddress a = InetAddress.getByName("2001:db8::1:0:5"); eq(a.getHostAddress(), "2001:db8::1:0:5"); eq(a.toString(), "/2001:db8::1:0:5"); eq(a.getHostName(), "2001:db8::1:0:5"); eq(new InetSocketAddress(a, 80).toString(), "2001:db8::1:0:5/2001:db8::1:0:5:80"); eq(Inet6Address.getByAddress(null, new byte[] { (byte) 0xfe, (byte) 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 }, 1).getHostAddress(), "fe80::1%lo");

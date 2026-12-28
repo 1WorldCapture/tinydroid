@@ -44,6 +44,14 @@ public final class Ask extends Activity {
     static final String CHOOSER = "android.accounts.ChooseTypeAndAccountActivity";
     private static final String TYPES = "allowableAccountTypes";
 
+    /** What a phone has a page of its own for in the settings: the page, the permission that the app has to name for it, the operation, what it is */
+    private static final Object[][] SPECIAL = {
+        { "android.settings.USAGE_ACCESS_SETTINGS", "PACKAGE_USAGE_STATS", AppOpsManager.OP_GET_USAGE_STATS, "melihat aplikasi mana yang dipakai dan kapan" },
+        { "android.settings.action.MANAGE_OVERLAY_PERMISSION", "SYSTEM_ALERT_WINDOW", AppOpsManager.OP_SYSTEM_ALERT_WINDOW, "tampil di atas aplikasi lain" },
+        { "android.settings.action.MANAGE_WRITE_SETTINGS", "WRITE_SETTINGS", AppOpsManager.OP_WRITE_SETTINGS, "mengubah setelan perangkat ini" },
+        { "android.settings.MANAGE_UNKNOWN_APP_SOURCES", "REQUEST_INSTALL_PACKAGES", AppOpsManager.OP_REQUEST_INSTALL_PACKAGES, "memasang aplikasi lain" },
+    };
+    private static Object[] special(Intent i) { for (Object[] s : SPECIAL) if (s[0].equals(i.getAction()) && Pm.get().app != null && Pm.get().app.requestedPermissions.contains("android.permission." + s[1])) return s; return null; }
     /** MediaProjectionManager.createScreenCaptureIntent */
     static final String RECORD = "com.android.systemui.media.MediaProjectionPermissionActivity";
 
@@ -62,7 +70,7 @@ public final class Ask extends Activity {
     }
     static boolean takes(Intent i) {
         String a = String.valueOf(i.getAction());
-        if (Roles.known(role(i)) || a.equals(KEYS) || a.equals(CERT) || a.equals(RING)) return true;
+        if (Roles.known(role(i)) || a.equals(KEYS) || a.equals(CERT) || a.equals(RING) || special(i) != null) return true;
         if (a.equals(MORE)) return !kinds(i).isEmpty();
         // the pages of the app itself
         android.content.pm.PackageParser.Package p = Pm.get().app;
@@ -80,7 +88,9 @@ public final class Ask extends Activity {
         if (b == null) waits = getIntent().getParcelableExtra(AccountManager.KEY_ACCOUNT_MANAGER_RESPONSE); else before = b.getParcelableArrayList("before");
         Intent i = getIntent();
         String a = String.valueOf(i.getAction()), r = role(i);
+        Object[] s = special(i);
         if (r != null) role(r);
+        else if (s != null) special(s);
         else if (a.equals(Vpn.ASK)) vpn();
         else if (a.equals(RECORD)) say("Tidak bisa merekam layar", label() + " ingin merekam atau membagikan layar. Perangkat ini belum bisa melakukannya.");
         else if (a.equals(KEYS)) keys();
@@ -105,6 +115,10 @@ public final class Ask extends Activity {
         String old = Roles.holder(r), what = r.equals(Roles.SMS) ? "SMS" : "telepon";
         Browse.show(box().setTitle("Jadikan " + label() + " aplikasi " + what + " utama?").setMessage("Aplikasi ini akan bisa memakai SMS, kontak, dan riwayat panggilan di perangkat ini." + (old == null ? "" : " Sekarang: " + old + "."))
             .setPositiveButton("Ya", (x, w) -> { Roles.give(r, Pm.get().app.packageName); setResult(RESULT_OK); finish(); }).setNegativeButton("Batal", (x, w) -> finish()).setOnCancelListener(x -> finish()));
+    }
+    private void special(Object[] s) {
+        String p = Pm.get().app.packageName; int op = (Integer) s[2];
+        Browse.show(box().setMessage("Izinkan " + label() + " " + s[3] + "?").setPositiveButton("Izinkan", (x, w) -> { Ops.get().mode(op, p, AppOpsManager.MODE_ALLOWED); finish(); }).setNegativeButton("Tolak", (x, w) -> { Ops.get().mode(op, p, AppOpsManager.MODE_ERRORED); finish(); }).setOnCancelListener(x -> finish()));
     }
     /** VpnService.prepare: nothing works without this yes, and an app that had it before loses it. */
     private void vpn() {

@@ -111,9 +111,43 @@ public final class Boot {
 
     private static Configuration cfg;
     private static int seq;
-    /** The language of the device. This is one process, so `Locale.getDefault` is what the app has chosen for itself from some moment on: taken from there, the device seemed to speak another
+    /** The languages of the device. This is one process, so `Locale.getDefault` is what the app has chosen for itself from some moment on: taken from there, the device seemed to speak another
      *  language as soon as it was turned, and activities that do not deal with that were made anew, which ends a game. */
-    private static final Locale LOCALE = Locale.getDefault();
+    private static android.os.LocaleList locales = android.os.LocaleList.forLanguageTags(android.os.SystemProperties.get("tinydroid.locales"));
+    static Locale locale() { return locales.get(0); }
+    /** The device speaks another language from now on. `tags`: languages, the best one first, with commas between them */
+    static void speaks(String tags) {
+        android.os.LocaleList l = android.os.LocaleList.forLanguageTags(Sys.spoken(tags));
+        if (l.equals(locales)) return;
+        locales = l;
+        android.os.SystemProperties.set("persist.sys.locale", l.get(0).toLanguageTag());
+        android.os.SystemProperties.set("tinydroid.locales", l.toLanguageTags());
+        Settings.get().put("system", "system_locales", l.toLanguageTags());
+        Atm.get().follow(true);
+        clock();
+        Am.get().news(new android.content.Intent(android.content.Intent.ACTION_LOCALE_CHANGED));
+    }
+    /** And stands in another time zone. */
+    static void stands(String zone) {
+        if (zone.equals(android.os.SystemProperties.get("persist.sys.timezone"))) return;
+        android.os.SystemProperties.set("persist.sys.timezone", zone);
+        try { if (Am.get().app != null) Am.get().app.updateTimeZone(); } catch (android.os.RemoteException e) { }
+        clock();
+        Am.get().news(new android.content.Intent(android.content.Intent.ACTION_TIMEZONE_CHANGED).putExtra("time-zone", zone).putExtra("android.intent.extra.TIMEZONE", zone));
+    }
+    /** "12", "24" or null. As long as nobody has changed a setting the table of them can wait until the app asks for one. */
+    static String hours() {
+        if (new java.io.File("/data/system/settings").exists()) return Settings.get().get("system", "time_12_24");
+        String h = android.os.SystemProperties.get("tinydroid.hours");
+        return h.isEmpty() ? null : h;
+    }
+    /** Hours up to 12 or up to 24: what was chosen, or else what the language has. Returns 0 and 1 for that and 2 for nothing chosen, as Android does. */
+    static int clock() { String s = hours(); int n = "24".equals(s) ? 24 : "12".equals(s) ? 12 : 0; Sys.hours(n, config().getLayoutDirection() == android.view.View.LAYOUT_DIRECTION_RTL); return n == 24 ? 1 : n == 12 ? 0 : 2; }
+    static void counts() {
+        int n = clock();
+        try { if (Am.get().app != null) Am.get().app.updateTimePrefs(n); } catch (android.os.RemoteException e) { }
+        Am.get().news(new android.content.Intent(android.content.Intent.ACTION_TIME_CHANGED).putExtra("android.intent.extra.TIME_PREF_24_HOUR_FORMAT", n));
+    }
     /** The device is held another way: the next one who asks gets a new one. */
     static void turned() { cfg = null; }
     static Configuration config() {
@@ -136,7 +170,7 @@ public final class Boot {
         c.hardKeyboardHidden = Configuration.HARDKEYBOARDHIDDEN_YES;
         c.navigation = Configuration.NAVIGATION_NONAV;
         c.uiMode = Configuration.UI_MODE_TYPE_NORMAL | Configuration.UI_MODE_NIGHT_NO;
-        c.setLocale(LOCALE);
+        c.setLocales(locales);
         c.windowConfiguration.setBounds(new Rect(0, 0, d[0], d[1]));
         c.windowConfiguration.setAppBounds(new Rect(0, 0, d[0], d[1]));
         c.windowConfiguration.setWindowingMode(1);

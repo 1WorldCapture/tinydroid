@@ -212,6 +212,13 @@ impl Mask {
         fill(polys, even_odd, &r, &mut |y, x, c| { let o = (y - r.t) as usize * w + (x - r.l) as usize; d[o..o + c.len()].copy_from_slice(c); });
         Mask { r, d }
     }
+    /// What it leaves uncovered of `c`
+    pub fn rest(&self, c: &IRect) -> Mask {
+        let w = c.w() as usize;
+        let mut d = vec![255u8; w * c.h() as usize];
+        for y in self.r.t..self.r.b { for x in self.r.l..self.r.r { d[(y - c.t) as usize * w + (x - c.l) as usize] = 255 - self.at(x, y); } }
+        Mask { r: *c, d }
+    }
     #[inline]
     pub fn at(&self, x: i32, y: i32) -> u8 { if x < self.r.l || x >= self.r.r || y < self.r.t || y >= self.r.b { 0 } else { self.d[(y - self.r.t) as usize * self.r.w() as usize + (x - self.r.l) as usize] } }
 }

@@ -43,7 +43,7 @@ public class Pick extends Browse {
             as = new EditText(this);
             as.setSingleLine(); as.setTextSize(16); as.setTextColor(INK); as.setHint("Nama berkas"); as.setText(b != null ? b.getString("as") : n == null ? "" : n);
             foot.addView(as, new LinearLayout.LayoutParams(0, -2, 1));
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(40)); p.leftMargin = dp(12);
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(40)); p.setMarginStart(dp(12));
             foot.addView(button("Simpan", BLUE, -1, this::save), p);
         } else if (tree) foot.addView(button("Pakai folder ini", BLUE, -1, () -> give(dir)), new LinearLayout.LayoutParams(-1, dp(44)));
         bar();

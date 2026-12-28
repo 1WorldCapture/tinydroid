@@ -63,7 +63,7 @@ public final class Share extends Activity {
         i.setImageBitmap(b);
         l.addView(i, new LinearLayout.LayoutParams(dp(40), dp(40)));
         LinearLayout c = new LinearLayout(this);
-        c.setOrientation(LinearLayout.VERTICAL); c.setPadding(dp(16), 0, 0, 0);
+        c.setOrientation(LinearLayout.VERTICAL); c.setPaddingRelative(dp(16), 0, 0, 0);
         c.addView(text(s, 16, Browse.INK, "sans-serif"));
         if (sub != null) c.addView(text(sub, 13, Browse.SOFT, "sans-serif"));
         l.addView(c, new LinearLayout.LayoutParams(0, -2, 1));
