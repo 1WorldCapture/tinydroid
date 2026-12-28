@@ -65,9 +65,10 @@ pub fn register(n: &mut Nats) {
     n.n("unlink0", |vm, a| { let t = vm.t().id; vm.ext.files.fs.patience(t); let r = vm.ext.files.fs.remove(&cstr(a.j(0)), Some(false)); ux!(vm, r); Ok(0) });
     n.n("rename0", |vm, a| { let t = vm.t().id; vm.ext.files.fs.patience(t); let r = vm.ext.files.fs.rename(&cstr(a.j(0)), &cstr(a.j(2))); ux!(vm, r); Ok(0) });
     n.n("readlink0", |vm, a| { let p = cstr(a.j(0)); let r = match crate::a64::proc::proc_link(vm, &p) { Some(s) => Ok(s), None => vm.ext.files.fs.readlink(&p) }; let s = ux!(vm, r); Ok(vm.arr_bytes(s.as_bytes()) as u64) });
-    n.n("realpath0", |vm, a| { let p = cstr(a.j(0)); let r = stat_path(vm, &p, true); ux!(vm, r); Ok(vm.arr_bytes(norm(&p).as_bytes()) as u64) });
+    n.n("realpath0", |vm, a| { let p = cstr(a.j(0)); let r = stat_path(vm, &p, true); ux!(vm, r); let p = vm.ext.files.real(&p); Ok(vm.arr_bytes(p.as_bytes()) as u64) });
     n.n("utimes0", |vm, a| { let r = vm.ext.files.fs.set_mtime(&cstr(a.j(0)), a.j(4) / 1000); ux!(vm, r); Ok(0) });
-    for k in ["link0", "symlink0", "mknod0"] { n.n(k, |vm, _| fail(vm, 1)); }
+    n.n("symlink0", |vm, a| { let r = vm.ext.files.fs.symlink(&cstr(a.j(0)), &cstr(a.j(2))); ux!(vm, r); Ok(0) });
+    for k in ["link0", "mknod0"] { n.n(k, |vm, _| fail(vm, 1)); }
     for k in ["chmod0", "chown0", "lchown0", "fchmod", "fchown", "futimes", "fclose"] { n.n(k, |_, _| Ok(0)); }
     n.n("opendir0", |vm, a| { let r = vm.ext.files.list(&cstr(a.j(0))); let mut v = ux!(vm, r); v.reverse(); Ok(crate::handle(v)) });
     n.n("readdir", |vm, a| { let v = unsafe { &mut *(a.j(0) as usize as *mut Vec<String>) }; Ok(match v.pop() { Some(s) => vm.arr_bytes(s.as_bytes()) as u64, None => 0 }) });

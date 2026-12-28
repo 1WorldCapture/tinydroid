@@ -58,6 +58,7 @@ pub mod uchar;
 pub mod vfs;
 pub mod vm;
 pub mod watch;
+pub mod links;
 pub mod zip;
 use class::*;
 use heap::*;

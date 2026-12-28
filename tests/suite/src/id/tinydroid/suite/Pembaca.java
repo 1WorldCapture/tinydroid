@@ -17,6 +17,7 @@ import static id.tinydroid.suite.Suite.eq;
 final class Pembaca {
     static native int kotak(Bitmap b);
     static native int jalur(android.graphics.Path p);
+    static native int huruf(boolean asian);
     static native int asli(HardwareBuffer h, SharedMemory m, byte[] png, Object[] back);
     static native int video(Surface s, int w, int h, int n, int format);
     static final int RED = 0xffff0000, GREEN = 0xff00ff00, BLUE = 0xff0000ff;
@@ -80,6 +81,9 @@ final class Pembaca {
         });
         if (Pembaca.class.getClassLoader().getResource("lib/arm64-v8a/libgambar.so") != null) s.test("a path that native code walks along", () -> {
             System.loadLibrary("gambar"); android.graphics.Path p = new android.graphics.Path(); p.lineTo(9, 9); p.rewind(); p.moveTo(1, 2); p.lineTo(3, 4); p.quadTo(5, 6, 7, 8); p.cubicTo(9, 10, 11, 12, 13, 14); p.close(); eq(jalur(p), 0);
+        });
+        if (Pembaca.class.getClassLoader().getResource("lib/arm64-v8a/libhuruf.so") != null) s.test("fonts for native code", () -> {
+            System.loadLibrary("huruf"); eq(huruf(Arrays.asList(new File("/system/fonts").list()).contains("NotoSansCJK-Regular.ttc")), 0);
         });
         if (Pembaca.class.getClassLoader().getResource("lib/arm64-v8a/libgambar.so") != null) s.test("the buffer of a bitmap", () -> {
             System.loadLibrary("gambar"); Bitmap b = Bitmap.createBitmap(4, 2, Bitmap.Config.ARGB_8888); b.setPixel(1, 0, RED); eq(kotak(b), -1); eq(b.getPixel(1, 0), RED); eq(kotak(b.copy(Bitmap.Config.HARDWARE, false)), 0);

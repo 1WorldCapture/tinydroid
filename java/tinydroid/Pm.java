@@ -84,7 +84,9 @@ public abstract class Pm extends IPackageManager.Stub {
             i.sourceDir = a.sourceDir; i.publicSourceDir = a.publicSourceDir; i.splitNames = p.splitNames; i.splitSourceDirs = a.splitSourceDirs; i.splitPublicSourceDirs = a.splitPublicSourceDirs;
             i.dataDir = a.dataDir; i.deviceProtectedDataDir = a.deviceProtectedDataDir; i.credentialProtectedDataDir = a.credentialProtectedDataDir; i.primaryCpuAbi = a.primaryCpuAbi; i.nativeLibraryDir = a.nativeLibraryDir;
         }
-        for (String s : Bundles.parts(path)) Sys.libs(s, a.nativeLibraryDir);
+        // libraries that the app wants to stay in its archive are nowhere else: what loads one of them by both names would have it twice
+        boolean stay = (a.flags & ApplicationInfo.FLAG_EXTRACT_NATIVE_LIBS) == 0;
+        for (String s : Bundles.parts(path)) Sys.libs(s, a.nativeLibraryDir, !stay ? null : s.length() > path.length() ? a.sourceDir.substring(0, a.sourceDir.lastIndexOf('/')) + s.substring(path.length()) : a.sourceDir);
         pkgs.put(p.packageName, p);
         return p;
     }
@@ -109,16 +111,19 @@ public abstract class Pm extends IPackageManager.Stub {
         ApplicationInfo a = app.applicationInfo;
         if (a.category == ApplicationInfo.CATEGORY_GAME || (a.flags & ApplicationInfo.FLAG_IS_GAME) != 0) return true;
         if (a.category != ApplicationInfo.CATEGORY_UNDEFINED) return false;
-        for (String e : ENGINES) if (new File(a.nativeLibraryDir, "lib" + e + ".so").exists()) return true;
+        for (String e : ENGINES) if (has("lib" + e + ".so")) return true;
         return false;
     }
     /** Made with a toolkit that draws whole apps with OpenGL: that they do so says nothing about what they are. */
     boolean toolkit() {
-        String[] l = new File(app.applicationInfo.nativeLibraryDir).list();
-        if (l != null) for (String n : l) if (n.equals("libflutter.so") || n.startsWith("libQt5Core") || n.startsWith("libQt6Core")) return true;
+        for (String n : made()) if (n.equals("libflutter.so") || n.startsWith("libQt5Core") || n.startsWith("libQt6Core")) return true;
         return false;
     }
-    boolean unity() { return new File(app.applicationInfo.nativeLibraryDir, "libunity.so").exists(); }
+    boolean unity() { return has("libunity.so"); }
+    private String[] made;
+    /** The libraries that it brings, in its archives */
+    private String[] made() { if (made == null) { ApplicationInfo a = app.applicationInfo; made = Sys.libs(a.splitSourceDirs == null ? a.sourceDir : a.sourceDir + ":" + String.join(":", a.splitSourceDirs)); } return made; }
+    private boolean has(String lib) { for (String n : made()) if (n.equals(lib)) return true; return false; }
     /** Others see it if they are stores and the like, which ask for that, or so old that nobody had to ask. */
     boolean sees() { return app != null && (app.applicationInfo.targetSdkVersion < 30 || app.requestedPermissions.contains("android.permission.QUERY_ALL_PACKAGES") || home()); }
     /** Something happened to this app. */

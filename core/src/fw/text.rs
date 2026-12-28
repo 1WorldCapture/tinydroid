@@ -47,6 +47,27 @@ fn varied(vm: &mut Vm, f: Rc<Font>, axes: &Axes) -> Rc<Font> {
         None => f,
     }
 }
+/// Fonts of this computer under the names that Android 11 has for them: script, file, language. The image does not have them, but toolkits that draw their text themselves
+/// (Qt, Godot, Skia) look into /system/fonts and fonts.xml.
+pub const LENT: &[(&str, &str, &str)] = &[
+    ("arabic", "NotoNaskhArabic-Regular.ttf", "und-Arab"), ("ethiopic", "NotoSansEthiopic-Regular.ttf", "und-Ethi"), ("hebrew", "NotoSansHebrew-Regular.ttf", "und-Hebr"), ("thai", "NotoSansThai-Regular.ttf", "und-Thai"),
+    ("devanagari", "NotoSansDevanagari-Regular.otf", "und-Deva"), ("gujarati", "NotoSansGujarati-Regular.ttf", "und-Gujr"), ("gurmukhi", "NotoSansGurmukhi-Regular.ttf", "und-Guru"), ("tamil", "NotoSansTamil-Regular.otf", "und-Taml"),
+    ("malayalam", "NotoSansMalayalam-Regular.otf", "und-Mlym"), ("bengali", "NotoSansBengali-Regular.otf", "und-Beng"), ("telugu", "NotoSansTelugu-Regular.ttf", "und-Telu"), ("kannada", "NotoSansKannada-Regular.ttf", "und-Knda"),
+    ("oriya", "NotoSansOriya-Regular.ttf", "und-Orya"), ("sinhala", "NotoSansSinhala-Regular.otf", "und-Sinh"), ("khmer", "NotoSansKhmer-VF.ttf", "und-Khmr"), ("lao", "NotoSansLao-Regular.ttf", "und-Laoo"), ("myanmar", "NotoSansMyanmar-Regular.otf", "und-Mymr"),
+    ("han", "NotoSansCJK-Regular.ttc", "zh-Hans"), ("kana", "NotoSansCJKjp-Regular.otf", "ja"), ("hangul", "NotoSansCJKkr-Regular.otf", "ko"), ("emoji", "NotoColorEmoji.ttf", "und-Zsye"),
+];
+/// Those of them that are there: file, which font of it, language. Japanese and Korean may lie in the file for Chinese.
+pub fn lent(vm: &mut Vm) -> Vec<(&'static str, usize, &'static str)> {
+    let han = vm.host.font("han").map(|f| f.0.as_ptr());
+    LENT.iter().filter_map(|(s, n, l)| { let (d, i) = vm.host.font(s)?; Some((if Some(d.as_ptr()) == han { "NotoSansCJK-Regular.ttc" } else { *n }, i, *l)) }).collect()
+}
+pub const XML: &str = "/system/etc/fonts.xml";
+/// The list of all fonts for native code. The platform's own code reads the one of the image and asks for the others when a text needs them.
+pub fn xml(vm: &mut Vm) -> Option<Vec<u8>> {
+    let s = String::from_utf8(vm.ext.files.slurp(XML)?).ok()?;
+    let more: String = lent(vm).iter().map(|(n, i, l)| format!("    <family lang=\"{l}\">\n        <font weight=\"400\" style=\"normal\"{}>{n}</font>\n    </family>\n", if *i > 0 { format!(" index=\"{i}\"") } else { String::new() })).collect();
+    Some(s.replace("</familyset>", &(more + "</familyset>")).into_bytes())
+}
 pub fn shape(vm: &mut Vm, t: &[u16], p: &Paint, adv: Option<&mut Vec<f32>>) -> Run { shape_as(vm, t, p, adv, None) }
 /// `dir`: does all of it run from right to left? None: look for yourself.
 fn shape_as(vm: &mut Vm, t: &[u16], p: &Paint, adv: Option<&mut Vec<f32>>, dir: Option<bool>) -> Run {
@@ -56,9 +77,9 @@ fn shape_as(vm: &mut Vm, t: &[u16], p: &Paint, adv: Option<&mut Vec<f32>>, dir: 
         let v = vm as *mut Vm;
         vm.ext.fw.shaper.load = Some(Box::new(move |p, script| unsafe {
             let vm = &mut *v;
-            if !p.is_empty() { if let Some(f) = open(vm, p, 0, None, None) { return Some(f); } }
-            let (d, i) = if script.is_empty() { None } else { vm.host.font(script) }?;
-            font(vm, d, i, script, None, None)
+            // (under the name that Android has for it, too, but then nobody says which font of a collection it is)
+            if !script.is_empty() { if let Some((d, i)) = vm.host.font(script) { return font(vm, d, i, script, None, None); } }
+            if p.is_empty() { None } else { open(vm, p, 0, None, None) }
         }));
     }
     let s = &mut vm.ext.fw.shaper as *mut Shaper;

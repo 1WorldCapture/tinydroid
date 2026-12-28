@@ -16,6 +16,9 @@ class Asli {
     static native int tengah();
     static native int buka();
     static native int warisan();
+    static native int pintu();
+    static native int rumah(String dir);
+    static native int pautan(String dir);
     static native int surat(int what);
     static native int susulan(int[] a, int[] b, int n);
     static native int susulanAkhir(int[] a);
@@ -43,6 +46,9 @@ class Asli {
         });
         s.test("files that are opened while signals come", () -> { s.getFilesDir(); Suite.eq(buka(), 4); });
         s.test("locks with priority inheritance", () -> { for (int k = 0; k < 2; k++) Suite.eq(warisan(), 7); });
+        s.test("a futex with a second word", () -> { for (int k = 0; k < 3; k++) Suite.eq(pintu(), 4); });
+        s.test("local sockets with a path in native code", () -> Suite.eq(rumah(s.getFilesDir().getPath()), 10));
+        s.test("symbolic links in native code", () -> { new java.io.File(s.getFilesDir(), "tali").mkdirs(); for (int k = 0; k < 2; k++) Suite.eq(pautan(s.getFilesDir() + "/tali"), 9); });
         s.test("a pipe wakes somebody on another processor", () -> {
             surat(0); String late = ""; long t = System.nanoTime();
             // this thread is never at rest, so nobody looks around for others who might have something to do
@@ -93,6 +99,13 @@ class Asli {
             Process h = Runtime.getRuntime().exec(new String[] { "sh", "-c", "echo halo | " + prog + " salin; " + prog + " a | wc -c" }); Suite.eq(new java.io.BufferedReader(new java.io.InputStreamReader(h.getInputStream())).readLine(), "i`mn\u000b16"); h.waitFor();
             // one that goes on and on, and nobody reads any more: it ends, too
             long now = android.os.SystemClock.uptimeMillis(); Process z = Runtime.getRuntime().exec(new String[] { "sh", "-c", "cat /dev/zero | " + prog + " salin | head -c 3 | wc -c" }); Suite.eq(new java.io.BufferedReader(new java.io.InputStreamReader(z.getInputStream())).readLine().trim(), "3"); Suite.eq(z.waitFor(), 0); Suite.eq(android.os.SystemClock.uptimeMillis() - now < 5000, true);
+        });
+        s.test("programs that start others", () -> {
+            String d = s.getApplicationInfo().nativeLibraryDir; Process p = new ProcessBuilder(d + "/libprogram.so", "induk", d + "/libasli.so").directory(s.getFilesDir()).start();
+            String l = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream())).readLine(); Suite.eq(p.waitFor(), 0); Suite.eq(l, "dari cangkang");
+            // a script that is not for the shell
+            java.io.File f = new java.io.File(s.getFilesDir(), "naskah"); try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) { o.write(("#!" + d + "/libprogram.so satu\nexit 3\n").getBytes()); }
+            Process q = new ProcessBuilder(f.getPath(), "dua").start(); Suite.eq(new java.io.BufferedReader(new java.io.InputStreamReader(q.getInputStream())).readLine().startsWith("4[satu][" + f.getPath() + "][dua]"), true); Suite.eq(q.waitFor(), 42); f.delete();
         });
         s.test("programs of an app, and nobody listens", () -> {
             String prog = s.getApplicationInfo().nativeLibraryDir + "/libprogram.so";

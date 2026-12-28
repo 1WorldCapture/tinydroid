@@ -224,7 +224,10 @@ public final class Apps {
             return null;
         }
     }
-    static void rm(File f) { File[] l = f.listFiles(); if (l != null) for (File x : l) rm(x); f.delete(); }
+    static void rm(File f) {
+        // what a link leads to stays
+        try { if (android.system.OsConstants.S_ISLNK(android.system.Os.lstat(f.getPath()).st_mode)) { f.delete(); return; } } catch (android.system.ErrnoException e) { return; }
+        File[] l = f.listFiles(); if (l != null) for (File x : l) rm(x); f.delete(); }
     /** Forget everything an app has stored. */
     public static void clear(App a) { rm(new File("/data/user/0/" + a.pkg)); rm(new File("/data/user_de/0/" + a.pkg)); rm(state(a.pkg)); }
     /** What is known about a file is not true any more. */

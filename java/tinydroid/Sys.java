@@ -46,8 +46,10 @@ public final class Sys {
     public static native long[] stats();
     /** Body of every thread that native code creates. */
     static native void nativeThread();
-    /** Make the native libraries of an APK appear in a directory; returns how many. */
-    static native int libs(String apk, String dir);
+    /** Make the native libraries of an APK appear in a directory. With a name for the APK they stay where they are if they can be mapped there, and are found under that name. */
+    static native void libs(String apk, String dir, String stay);
+    /** The names of the libraries in these APKs, with a colon between them. */
+    static native String[] libs(String apks);
     /** Who signed an APK: {{scheme}, certificate, ...}, or null. */
     static native byte[][] certs(String apk);
     /** Which app this process is for, and its APK */

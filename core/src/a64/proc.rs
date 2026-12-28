@@ -245,7 +245,10 @@ pub fn start(vm: &mut Vm) -> Result<(), String> {
     vm.proc().ready = true;
     vm.proc().cwd = "/".into();
     hle::install(vm);
-    let ld = format!("LD_LIBRARY_PATH=/data/app/{0}-1/lib/arm64:/data/app-lib/{0}:/apex/com.android.conscrypt/lib64", vm.ext.fw.pkg);
+    let mut ld = format!("LD_LIBRARY_PATH=/data/app/{0}-1/lib/arm64:/data/app-lib/{0}", vm.ext.fw.pkg);
+    let own = format!("/data/app/{}-1/", vm.ext.fw.pkg);
+    for d in vm.ext.fw.inside.iter().filter(|d| d.starts_with(&own)) { ld += ":"; ld += d; }
+    ld += ":/apex/com.android.conscrypt/lib64";
     let envs: Vec<String> = std::iter::once(ld.as_str()).chain(ENV).map(|s| s.to_string()).collect();
     let (cpu, _) = image(vm, "/system/bin/tinydroid", &["/system/bin/tinydroid".into()], &envs, None)?;
     vm.ext.files.synth.insert("/proc/self/exe".into(), std::rc::Rc::new(vec![]));
@@ -692,7 +695,23 @@ fn futex(vm: &mut Vm, c: &mut Ctx, a: &[u64; 6]) -> NRes {
             c.pend = Pend::Futex(false);
             Err(Trap::Block(Wait::Futex(addr)))
         }
-        1 | 10 | 5 => Ok(wake_futex(vm, addr, val)),
+        // who waits for some bits only is not told apart from the others: everybody looks again
+        10 if a[5] as u32 != u32::MAX => Ok(wake_futex(vm, addr, u32::MAX)),
+        1 | 10 => Ok(wake_futex(vm, addr, val)),
+        5 => {
+            // a second word is changed on the way, and who waits for that one is woken if it was as it is said here: the semaphores of Qt
+            let (to, how) = (a[4], a[5] as u32);
+            if to & 3 != 0 { return Ok(-22i64 as u64); }
+            if to == 0 { return Ok(-14i64 as u64); }
+            let (x, y) = ((how << 8) as i32 >> 20, (how << 20) as i32 >> 20);
+            let x = if how >> 31 != 0 { 1i32.wrapping_shl(x as u32) } else { x };
+            let new = |v: i32| Some(match how >> 28 & 7 { 0 => x, 1 => v.wrapping_add(x), 2 => v | x, 3 => v & !x, 4 => v ^ x, _ => return None });
+            let (w, all) = (unsafe { &*(to as usize as *const std::sync::atomic::AtomicI32) }, std::sync::atomic::Ordering::SeqCst);
+            let Ok(was) = w.fetch_update(all, all, new) else { return Ok(ENOSYS as u64) };
+            let more = match how >> 24 & 15 { 0 => was == y, 1 => was != y, 2 => was < y, 3 => was <= y, 4 => was > y, 5 => was >= y, _ => return Ok(ENOSYS as u64) };
+            let n = wake_futex(vm, addr, val);
+            Ok(n + if more { wake_futex(vm, to, a[3] as u32) } else { 0 })
+        }
         3 | 4 => {
             if op == 4 && r32(addr) != a[5] as u32 { return Ok(-11i64 as u64); }
             let n = wake_futex(vm, addr, val);
@@ -886,6 +905,7 @@ fn open_at(vm: &mut Vm, path: &str, flags: i32, mode: u32) -> Result<i32, i32> {
         if path == "/proc/self/task" || path == "/proc/self/fd" { return Ok(vm.ext.files.add(OpenFile { kind: FKind::Dir, pos: 0, flags, path: path.into() })); }
         return match proc_file(vm, path) { Some(b) => Ok(vm.ext.files.add(OpenFile { kind: FKind::Bytes(std::rc::Rc::new(b)), pos: 0, flags, path: path.into() })), None => Err(2) };
     }
+    if path == crate::fw::text::XML && flags & 3 == 0 { if let Some(b) = crate::fw::text::xml(vm) { return Ok(vm.ext.files.add(OpenFile { kind: FKind::Bytes(std::rc::Rc::new(b)), pos: 0, flags, path: path.into() })); } }
     if let Some(n) = path.strip_prefix("/system/lib64/") {
         // sockets go to the host, there is no netd to ask
         if n == "libnetd_client.so" { return Err(2); }
@@ -1037,6 +1057,7 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         // only files and pipes: devices are for root
         33 => { let p = path_at(vm, fd, a[1]); match a[2] as u32 & 0o170000 { 0o010000 => e(soon!(vm.ext.files.mkfifo(&p, a[2] as u32 & 0o777)).map(|_| 0)), 0 | S_REG => match soon!(open_path(vm, &p, 0o301, a[2] as u32 & 0o777)) { Ok(f) => { let _ = close(vm, f); 0 } Err(x) => -(x as i64) }, _ => -1 } }
         34 => { let p = path_at(vm, fd, a[1]); e(soon!(vm.ext.files.fs.mkdir(&p)).map(|_| 0)) }
+        36 => { let (to, p) = (unsafe { cstr(a[0]) }, path_at(vm, a[1] as i32, a[2])); e(vm.ext.files.fs.symlink(&to, &p).map(|_| 0)) }
         35 => { let p = path_at(vm, fd, a[1]); e(soon!(vm.ext.files.fs.remove(&p, Some(a[2] & 0x200 != 0))).map(|_| 0)) }
         // (RENAME_NOREPLACE; what else there is, no file system has to know)
         276 if a[4] & !1 != 0 => -22,
@@ -1226,7 +1247,7 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         90 => { if a[1] != 0 { sl(a[1], 24).fill(0); } 0 }
         117 => 0,
         198 if a[0] == 1 => vm.ext.files.unix(a[1] as i32 & O_NONBLOCK | 2) as i64,
-        200 if un(a[1], a[2]).is_some() => match vm.ext.files.unix_bind(fd, &un(a[1], a[2]).unwrap()) { Ok(()) => 0, Err(x) => -(x as i64) },
+        200 if un(vm, a[1], a[2]).is_some() => { let n = un(vm, a[1], a[2]).unwrap(); e(vm.ext.files.unix_bind(fd, &n).map(|_| 0)) }
         198 => match vm.host.net_socket(a[0] as i32, a[1] as i32 & 15) { Ok(h) => vm.ext.files.add(OpenFile { kind: FKind::Net(h), pos: 0, flags: a[1] as i32 & O_NONBLOCK | 2, path: String::new() }) as i64, Err(x) => -(x as i64) },
         200 | 201 if net_of(vm, fd).is_none() => 0,
         200 => match get_addr(a[1], a[2]) { Some((ip, p)) => e(bind(vm, fd, &ip, p).map(|_| 0)), None => -22 },
@@ -1241,6 +1262,14 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         208 => if opt(a[1], a[2]) { 0 } else { -92 },
         210 => match (vm.ext.files.get(fd), net_of(vm, fd)) { (Err(x), _) => -(x as i64), (_, Some(h)) => { vm.host.net_shut(h, a[1] as i32); 0 } (Ok(f), _) => { let r = f.borrow_mut().shut(a[1] as i32); crate::natives::io::wake_io(vm); r } },
         203 => return connect(vm, c, fd, a[1], a[2]),
+        204 | 205 if vm.ext.files.unix_end(fd, nr == 205).is_some() => {
+            let n = vm.ext.files.unix_end(fd, nr == 205).unwrap();
+            let mut b = vec![1, 0];
+            b.extend(&n);
+            if n.first().is_some_and(|c| *c != 0) { b.push(0); }
+            if a[1] != 0 && a[2] != 0 { let k = b.len().min(r32(a[2]) as usize); sl(a[1], k as u64).copy_from_slice(&b[..k]); w32(a[2], b.len() as u32); }
+            0
+        }
         204 | 205 => match end_of(vm, fd, nr == 205) { Ok(n) => { put_addr(a[1], a[2], &n); 0 } Err(_) if nr == 205 => -107, Err(_) => { put_addr(a[1], a[2], &(vec![0; 4], 0)); 0 } },
         206 => {
             let to = get_addr(a[4], a[5]);
@@ -1290,7 +1319,7 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
             match crate::fw::proxy::read(vm, a[1] as i32, &[(b.as_mut_ptr(), b.len())], off, c.pend == Pend::None) { Ok(Some(k)) => { if let Some(o) = off { w64(a[2], o + k as u64); } let r = e(vm.ext.files.write_whole(fd, &b[..k]).map(|n| n as u64)); crate::natives::io::wake_io(vm); r } Ok(None) => return block_fd(vm, c, u64::MAX, &[a[1] as i32]), Err(x) => -(x as i64) }
         }
         71 => { let n = a[3].min(1 << 20); let mut b = vec![0u8; n as usize]; let off = if a[2] != 0 { Some(r64(a[2])) } else { None }; match vm.ext.files.read(a[1] as i32, &mut b, off, &mut |_| {}) { Ok(Some(k)) => { if let Some(o) = off { w64(a[2], o + k as u64); } e(vm.ext.files.write_whole(fd, &b[..k]).map(|n| n as u64)) } Ok(None) => -11, Err(x) => -(x as i64) } }
-        260 => return super::child::wait4(vm, c, &a), 95 => return super::child::waitid(vm, c, &a), 36 | 37 => -1, 291 => ENOSYS, 281 | 221 => -13,
+        260 => return super::child::wait4(vm, c, &a), 95 => return super::child::waitid(vm, c, &a), 37 => -1, 291 => ENOSYS, 281 | 221 => -13,
         45 => { let p = path_at(vm, -100, a[0]); match soon!(open_path(vm, &p, 1, 0)) { Ok(f) => { let r = syscall(vm, c, 46, [f as u64, a[1], 0, 0, 0, 0]); let _ = close(vm, f); return r; } Err(x) => -(x as i64) } } 157 => 4321, 241 => ENOSYS, 277 => -22, 434..=450 => ENOSYS,
         _ => { vm.log(5, "native", &format!("syscall {nr} is not implemented")); ENOSYS }
     };
@@ -1379,13 +1408,15 @@ fn recv(vm: &mut Vm, c: &mut Ctx, fd: i32, p: u64, n: u64, from: (u64, u64), fla
 trait ThenRead { fn then_read(self, vm: &mut Vm, c: &mut Ctx, fd: i32, p: u64, n: u64) -> NRes; }
 impl ThenRead for () { fn then_read(self, vm: &mut Vm, c: &mut Ctx, fd: i32, p: u64, n: u64) -> NRes { match vm.ext.files.read(fd, sl(p, n), None, &mut |_| {}) { Ok(Some(k)) => Ok(k as u64), Ok(None) => { if vm.ext.files.get(fd).map_or(true, |f| f.borrow().flags & O_NONBLOCK != 0) { Ok(-11i64 as u64) } else { block_read(vm, c, fd) } } Err(x) => Ok(-(x as i64) as u64) } } }
 /// The name in a struct sockaddr_un; one that starts with 0 has no file.
-fn un(p: u64, n: u64) -> Option<Vec<u8>> {
+fn un(vm: &mut Vm, p: u64, n: u64) -> Option<Vec<u8>> {
     if p == 0 || n < 3 || unsafe { *(p as usize as *const u16) } != 1 { return None; }
     let b = sl(p + 2, n - 2);
-    Some(if b[0] == 0 { b.to_vec() } else { b[..b.iter().position(|c| *c == 0).unwrap_or(b.len())].to_vec() })
+    if b[0] == 0 { return Some(b.to_vec()); }
+    let b = &b[..b.iter().position(|c| *c == 0).unwrap_or(b.len())];
+    Some(if b[0] == b'/' { b.to_vec() } else { [vm.proc().cwd.as_bytes(), b"/", b].concat() })
 }
 fn connect(vm: &mut Vm, c: &mut Ctx, fd: i32, p: u64, _n: u64) -> NRes {
-    if let Some(n) = un(p, _n) { let r = vm.ext.files.unix_connect(fd, &n); crate::natives::io::wake_io(vm); return Ok(match r { Ok(()) => 0, Err(x) => -(x as i64) } as u64); }
+    if let Some(n) = un(vm, p, _n) { let r = vm.ext.files.unix_connect(fd, &n); crate::natives::io::wake_io(vm); return Ok(match r { Ok(()) => 0, Err(x) => -(x as i64) } as u64); }
     let f = match vm.ext.files.get(fd) { Ok(f) => f, Err(x) => return Ok(-(x as i64) as u64) };
     let (h, nb) = { let f = f.borrow(); (match f.kind { FKind::Net(h) => h, FKind::Chan(..) if f.path.starts_with("tcp ") => return Ok(-106i64 as u64), _ => return Ok(-111i64 as u64) }, f.flags & O_NONBLOCK != 0) };
     let (ip, port) = match get_addr(p, _n) { Some(a) => a, None => return Ok(-111i64 as u64) };

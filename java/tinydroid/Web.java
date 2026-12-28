@@ -30,6 +30,26 @@ public abstract class Web implements WebViewFactoryProvider {
     public TracingController getTracingController() { if (tr == null) tr = Sys.implement(TracingController.class); return tr; }
     public ClassLoader getWebViewClassLoader() { return Web.class.getClassLoader(); }
 
+    /** What draws web pages, as a package: apps want to know its version before they make a page. */
+    abstract static class Update extends IWebViewUpdateService.Stub {
+        static final String NAME = "com.android.webview";
+        public android.content.pm.PackageInfo getCurrentWebViewPackage() {
+            android.content.pm.PackageInfo p = new android.content.pm.PackageInfo();
+            android.content.pm.ApplicationInfo a = p.applicationInfo = new android.content.pm.ApplicationInfo();
+            a.packageName = p.packageName = NAME; a.processName = NAME; a.nonLocalizedLabel = "Android System WebView"; a.enabled = true; a.uid = android.os.Process.SYSTEM_UID;
+            a.flags = android.content.pm.ApplicationInfo.FLAG_SYSTEM | android.content.pm.ApplicationInfo.FLAG_INSTALLED | android.content.pm.ApplicationInfo.FLAG_HAS_CODE;
+            a.minSdkVersion = 21; a.targetSdkVersion = Build.VERSION.SDK_INT;
+            p.versionName = WebEngine.version();
+            // the way Chromium counts: 138.0.7204.63 is 720406300
+            String[] v = p.versionName.split("\\.");
+            try { p.setLongVersionCode(Long.parseLong(v[2]) * 100000 + Long.parseLong(v[3]) * 100); } catch (RuntimeException e) { }
+            return p;
+        }
+        public String getCurrentWebViewPackageName() { return NAME; }
+        public WebViewProviderInfo[] getAllWebViewPackages() { return new WebViewProviderInfo[] { new WebViewProviderInfo(NAME, "Android System WebView", true, true, null) }; }
+        public WebViewProviderInfo[] getValidWebViewPackages() { return getAllWebViewPackages(); }
+        public WebViewProviderResponse waitForAndGetProvider() { return new WebViewProviderResponse(getCurrentWebViewPackage(), WebViewFactory.LIBLOAD_SUCCESS); }
+    }
     abstract static class St implements Statics {
         public String getDefaultUserAgent(Context c) { return agent(); }
         public String findAddress(String s) { return null; }
@@ -60,7 +80,8 @@ public abstract class Web implements WebViewFactoryProvider {
         /** JavaScript, files of the device, windows of their own */
         boolean js, files, many;
         private boolean dom, wide, over, zooms = true, built, shows = true, open, content = true, images = true, noimg, noload, hand = true, fromfile, all, data, form = true, off;
-        String agent() { return agent == null ? Web.agent() : agent; }
+        /** Whoever only added a word to our name may have done so before the engine ran for the first time: then the version in it was a guess. */
+        String agent() { return agent == null ? Web.agent() : agent.replace("Chrome/" + WebEngine.GUESS + " ", "Chrome/" + WebEngine.version() + " "); }
         public String getUserAgentString() { return agent(); }
         public void setUserAgentString(String s) { agent = s == null || s.isEmpty() ? null : s; page.agent(); }
         public boolean getJavaScriptEnabled() { return js; }

@@ -49,6 +49,13 @@ fn wstr16(vm: &Vm, p: &mut Parcel, s: Ref) {
 }
 /// Marks a descriptor in the data of a parcel
 const FILE: u32 = 0x6664_2a85;
+/// The ARM64 libraries of an APK
+fn libs(z: &crate::zip::Zip) -> impl Iterator<Item = (String, crate::zip::Entry)> + '_ {
+    (0..z.count).filter_map(|i| { let e = crate::zip::Entry::at(z.nth(i)); let f = String::from_utf8_lossy(e.name.strip_prefix(b"lib/arm64-v8a/")?).into_owned(); if f.is_empty() { None } else { Some((f, e)) } })
+}
+fn appear(vm: &mut Vm, z: &crate::zip::Zip, all: Vec<(String, crate::zip::Entry)>, d: &str) { for (f, e) in all { vm.ext.files.lazy.insert(format!("{d}/{f}"), crate::vfs::Lazy { data: z.raw(&e), deflated: e.method != 0, size: e.size as u64, from: (z.path.clone(), z.offset(&e) as u64) }); } }
+/// The same in the process of a program: it sees the libraries that the app sees.
+pub fn show(vm: &mut Vm, zip: &str, d: &str) { if let Some(z) = crate::zip::Zip::open(vm, zip) { let all = libs(&z).collect(); appear(vm, &z, all, d); } }
 /// Live objects lie in the data by their numbers: give those of one kind others.
 fn renumber(d: &mut [u8], kind: u32, f: &mut dyn FnMut(u32) -> Option<u32>) {
     let mut i = 0;
@@ -406,16 +413,19 @@ pub fn register(n: &mut Nats) {
         for x in v { r.push(vm.arr_bytes(&x)); }
         Ok(vm.arr_refs(c, &r) as u64)
     });
-    n.n("libs", |vm, a| {
+    n.n("libs(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V", |vm, a| {
         // make the archive's libraries appear in a directory
         let (zip, d) = (vm.str_get(a.r(0)), vm.str_get(a.r(1)));
         let z = match crate::zip::Zip::open(vm, &zip) { Some(z) => z, None => return Ok(0) };
-        let mut n = 0;
-        for i in 0..z.count {
-            let e = crate::zip::Entry::at(z.nth(i));
-            if let Some(f) = e.name.strip_prefix(b"lib/arm64-v8a/") { if !f.is_empty() { vm.ext.files.lazy.insert(format!("{d}/{}", String::from_utf8_lossy(f)), crate::vfs::Lazy { data: z.raw(&e), deflated: e.method != 0, size: e.size as u64, from: (zip.clone(), z.offset(&e) as u64) }); n += 1; } }
-        }
-        Ok(n)
+        let all: Vec<_> = libs(&z).collect();
+        if a.r(2) != 0 && !all.is_empty() && all.iter().all(|(_, e)| e.method == 0 && z.offset(e) % 4096 == 0) { let p = vm.str_get(a.r(2)); vm.ext.fw.inside.push(format!("{p}!/lib/arm64-v8a")); return Ok(0); }
+        appear(vm, &z, all, &d);
+        Ok(0)
+    });
+    n.n("libs(Ljava/lang/String;)[Ljava/lang/String;", |vm, a| {
+        let p = vm.str_get(a.r(0));
+        let l: Vec<String> = p.split(':').filter_map(|p| crate::zip::Zip::open(vm, p)).flat_map(|z| libs(&z).map(|l| l.0).collect::<Vec<_>>()).collect();
+        Ok(vm.arr_strs(&l) as u64)
     });
     // what has changed in the shared storage since the last question
     n.n("stirred", |vm, _| {

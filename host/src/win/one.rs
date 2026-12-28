@@ -76,19 +76,28 @@ pub fn look() -> bool {
         mine
     }
 }
-/// Has the device started this process, with this same program?
+/// Has the device started this process, with this same program? Or has a program of an app that it has started: those may start others, too, and all of them up to the device are this
+/// same program.
 pub fn child() -> bool {
     unsafe {
         let me = GetCurrentProcessId();
         let l = CreateToolhelp32Snapshot(2, 0);
         if l == BAD { return false; }
-        let (mut e, mut parent): (Program, u32) = (std::mem::zeroed(), 0);
+        let (mut e, mut all): (Program, Vec<(u32, u32)>) = (std::mem::zeroed(), vec![]);
         e.size = std::mem::size_of::<Program>() as u32;
         let mut more = Process32FirstW(l, &mut e);
-        while more != 0 { if e.pid == me { parent = e.parent; } more = Process32NextW(l, &mut e); }
+        while more != 0 { all.push((e.pid, e.parent)); more = Process32NextW(l, &mut e); }
         CloseHandle(l);
         let file = |p: u32| { let h = OpenProcess(0x1000, 0, p); let (mut b, mut n) = (vec![0u16; 32768], 32768); let ok = QueryFullProcessImageNameW(h, 0, b.as_mut_ptr(), &mut n) != 0; if h != 0 { CloseHandle(h); } ok.then(|| b[..n as usize].to_vec()) };
-        parent != 0 && named(parent) && file(me).is_some_and(|f| file(parent) == Some(f))
+        let Some(f) = file(me) else { return false };
+        let mut p = me;
+        // (a number may be somebody else's by now, so that they lead round in circles)
+        for _ in 0..all.len() {
+            p = all.iter().find(|x| x.0 == p).map_or(0, |x| x.1);
+            if p == 0 || file(p).as_ref() != Some(&f) { return false; }
+            if named(p) { return true; }
+        }
+        false
     }
 }
 

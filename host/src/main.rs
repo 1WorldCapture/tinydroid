@@ -350,22 +350,24 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     if let Ok(k) = std::env::var("TINYDROID_WROTE") { disk::resume(&k); }
     // the settings of the device can say so, too
     if chosen(&o.data, "aman=1") { disk::SAFE.store(true, std::sync::atomic::Ordering::Relaxed); }
-    if o.program {
-        return prog::be(|| {
-            let host = Box::new(H { data: o.data.clone(), shelf: None, t0: std::time::Instant::now(), seen: Default::default(), /* its output is that of the program */ quiet: 8, net: net::Net::new(o.cfg.net, o.proxy.clone()), sound: Default::default(), view: View::Nowhere, fonts: Default::default() });
-            let mut fs = os::fs::HostFs::new(&o.sys, &o.data);
-            if !o.share.is_empty() { let _ = fs.share(&o.share); }
-            let mut m = Machine::new(host, Box::new(fs), &boot(&o.sys, &o.dex)?, &o.cfg)?;
-            stress(&mut m, &o.data);
-            Ok(m)
-        });
-    }
+    // (a program may start others)
     let _ = prog::WITH.set({
         let mut v: Vec<String> = [("--sys", &o.sys), ("--data", &o.data), ("--dex", &o.dex), ("--share", &o.share), ("--locale", &o.cfg.locale)].into_iter().filter(|x| !x.1.is_empty()).flat_map(|x| [x.0.to_string(), x.1.clone()]).collect();
         if let Some(p) = &o.proxy { v.extend(["--proxy".into(), p.clone()]); }
         if o.cfg.net { v.push("--net".into()); }
         v
     });
+    if o.program {
+        return prog::be(|lent| {
+            let host = Box::new(H { data: o.data.clone(), shelf: None, t0: std::time::Instant::now(), seen: Default::default(), /* its output is that of the program */ quiet: 8, net: net::Net::new(o.cfg.net, o.proxy.clone()), sound: Default::default(), view: View::Nowhere, fonts: Default::default() });
+            let mut fs = os::fs::HostFs::new(&o.sys, &o.data);
+            if !o.share.is_empty() { let _ = fs.share(&o.share); }
+            for x in lent.chunks(2) { fs.bind(&x[0], &x[1]); }
+            let mut m = Machine::new(host, Box::new(fs), &boot(&o.sys, &o.dex)?, &o.cfg)?;
+            stress(&mut m, &o.data);
+            Ok(m)
+        });
+    }
     #[cfg(windows)]
     if o.window { window_first(&mut o)?; }
     if let Some(v) = own::WAS.get() { eprintln!("the image was of version {v}, now it is of {}", env!("CARGO_PKG_VERSION")); }
@@ -398,7 +400,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
         let v = parts::lend(a, n);
         // an archive was unpacked by the first process, those that follow have the app
         if o.open.is_some() && parts::archive(a.as_ref()) { return String::new(); }
-        for (g, h) in &v { if let (Some((d, _)), false) = (g.rsplit_once('/'), g.starts_with("/data/")) { let _ = std::fs::create_dir_all(format!("{}{d}", o.data)); } fs.bind(g, h); }
+        for (g, h) in &v { if let (Some((d, _)), false) = (g.rsplit_once('/'), g.starts_with("/data/")) { let _ = std::fs::create_dir_all(format!("{}{d}", o.data)); } prog::lend(g, h); fs.bind(g, h); }
         lent.push(v[0].0.rsplit('/').next().unwrap_or("").to_string());
         v[0].0.clone()
     };

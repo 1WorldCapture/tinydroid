@@ -86,8 +86,8 @@ pub fn register(n: &mut Nats) {
     n.n("sendfile", |vm, a| { let (to, from) = (fd_int(vm, a.r(1)), fd_int(vm, a.r(2))); let at = slot(vm, a.r(3)); let k = pass(vm, "sendfile", from, at, to, a.j(4).max(0) as u64)?; if let Some(p) = at { vm.set_field(a.r(3), "value", p + k); } Ok(k) });
     // (from, offset, to, offset, count, flags)
     n.n("splice", |vm, a| { let (from, to) = (fd_int(vm, a.r(1)), fd_int(vm, a.r(3))); let at = slot(vm, a.r(2)); let k = pass(vm, "splice", from, at, to, a.j(5).max(0) as u64)?; if let Some(p) = at { vm.set_field(a.r(2), "value", p + k); } Ok(k) });
+    n.n("symlink", |vm, a| { let (to, p) = (vm.str_get(a.r(1)), vm.str_get(a.r(2))); match vm.ext.files.fs.symlink(&to, &p) { Ok(()) => Ok(0), Err(e) => errno(vm, "symlink", e) } });
     // better no than a yes that is not true
-    n.n("symlink", |vm, _| errno(vm, "symlink", EPERM));
     n.n("link", |vm, _| errno(vm, "link", EPERM));
     n.n("mkfifo", |vm, a| { let p = vm.str_get(a.r(1)); match vm.ext.files.mkfifo(&p, a.i(2) as u32 & 0o777) { Ok(()) => Ok(0), Err(e) => errno(vm, "mkfifo", e) } });
     n.n("mincore", |vm, _| errno(vm, "mincore", ENOSYS));

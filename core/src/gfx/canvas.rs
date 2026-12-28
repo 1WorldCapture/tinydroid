@@ -1453,6 +1453,27 @@ mod tests {
         let (u, t) = (draw(of(p.clone()), 0.), draw(of(p), -90.));
         assert!(at(&u, 104, 104) > 250 && at(&u, 203, 150) < 240 && at(&t, 104, 196) > 250 && at(&t, 203, 150) < 240, "{} {} {} {}", at(&u, 104, 104), at(&u, 203, 150), at(&t, 104, 196), at(&t, 203, 150));
     }
+    /// Something that says how it looks with a path (Android 11 has no other way for corners of its own): a path that is a round rectangle after all casts the same shadow
+    /// as one, and none of the others casts that of a box.
+    #[test]
+    fn shadow_of_a_round_path() {
+        let draw = |o: Outline| {
+            let mut n = Node::new("path");
+            (n.l, n.t, n.r, n.b, n.elev, n.valid) = (20, 20, 120, 80, 8., true);
+            n.outline = o;
+            let mut px = vec![!0u32; 140 * 110];
+            let all = IRect::new(0, 0, 140, 110);
+            Ren::new(Target { p: px.as_mut_ptr() as *mut u8, w: 140, h: 110, stride: 140 * 4, fmt: Fmt::Rgba }, all).shadow(&n);
+            px
+        };
+        let r = Rect::new(0., 0., 100., 60.);
+        let path = |rad: [(f32, f32); 4], cw: bool| { let mut p = Path::default(); p.rrect(&r, &rad, cw); Outline::Path(Rc::new(p), 1.) };
+        // (but for the points on its edge, where one of them is cut out with a mask)
+        for (k, cw) in [(0., true), (16., true), (16., false), (30., true)] { let (a, b) = (draw(path([(k, k); 4], cw)), draw(Outline::Round(IRect::new(0, 0, 100, 60), k, 1.))); let far = a.iter().zip(&b).map(|(a, b)| ((a & 255) as i32 - (b & 255) as i32).abs()).max().unwrap(); assert!(far < 16, "{k}: {far}"); }
+        let (a, b) = (draw(path([(30., 30.); 4], true)), draw(path([(30., 30.), (30., 30.), (30., 30.), (28., 28.)], true)));
+        let at = |p: &Vec<u32>, x: usize, y: usize| (p[y * 140 + x] & 255) as i32;
+        for (x, y) in [(22, 22), (117, 22), (117, 77), (70, 84), (15, 50)] { assert!((at(&a, x, y) - at(&b, x, y)).abs() < 14, "{x} {y}: {} {}", at(&a, x, y), at(&b, x, y)); }
+    }
     /// Worked out for fewer points a soft shape looks as if it had been worked out for all, also in parts and somewhere else.
     #[test]
     fn soft_shapes() {

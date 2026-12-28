@@ -30,7 +30,7 @@ public final class Services {
         "storagestats", "android.app.usage.IStorageStatsManager", "telephony.registry", "com.android.internal.telephony.ITelephonyRegistry",
         "textclassification", "", "textservices", "com.android.internal.textservice.ITextServicesManager", "trust", "android.app.trust.ITrustManager",
         "uri_grants", "android.app.IUriGrantsManager", "user", "android.os.IUserManager",
-        "vibrator", "android.os.IVibratorService", "wallpaper", "android.app.IWallpaperManager", "webviewupdate", "android.webkit.IWebViewUpdateService",
+        "vibrator", "android.os.IVibratorService", "wallpaper", "android.app.IWallpaperManager",
         "euicc", "", "fingerprint", "", "consumer_ir", "android.hardware.IConsumerIrService", "simphonebook", "", "wifiscanner", "", "wifip2p", "", "device_identifiers", "android.os.IDeviceIdentifiersPolicyService", "incremental", "", "system_config", "", "network_score", "", "midi", "", "companiondevice", "", "persistent_data_block", "", "slice", "", "tethering", "", "vrmanager", "", "stats", "", "statscompanion", "", "gpu", "", "carrier_config", "com.android.internal.telephony.ICarrierConfigLoader", "imms", "", "ircs", "", "telephony_ims", "",
     };
 
@@ -90,6 +90,7 @@ public final class Services {
             case "usagestats": return Sys.implement(Small.Usage.class);
             case "autofill": return Sys.implement(Small.Fill.class);
             case "account": return Accounts.get();
+            case "webviewupdate": return Sys.implement(Web.Update.class);
         }
         for (int i = 0; i < AUTO.length; i += 2) {
             if (!AUTO[i].equals(name)) continue;

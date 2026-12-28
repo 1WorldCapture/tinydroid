@@ -85,10 +85,14 @@ pub fn claim() -> Claim {
 pub fn keep() { let d = DOOR.load(Ordering::Relaxed); if named(d) { super::inherit(d); } }
 /// Is it still there, or here again? It can go away by mistake once, not twice.
 pub fn look() -> bool { static LOST: AtomicBool = AtomicBool::new(false); mine() || !LOST.swap(true, Ordering::Relaxed) && matches!(claim(), Claim::New | Claim::Heir) }
-/// Has the device started this process, with this same program? A device whose apps have started many of them at once needs a moment for all who ask.
+/// Has the device started this process, with this same program? Or has a program of an app that it has started: those may start others, too, and all of them up to the device are this
+/// same program. A device whose apps have started many of them at once needs a moment for all who ask.
 pub fn child() -> bool {
     use std::os::unix::fs::MetadataExt;
-    let p = std::os::unix::process::parent_id();
     let file = |p: &str| std::fs::metadata(format!("/proc/{p}/exe")).map(|m| (m.dev(), m.ino())).ok();
-    file("self").is_some_and(|f| file(&p.to_string()) == Some(f)) && (0..100).any(|k| { if k > 0 { std::thread::sleep(Duration::from_millis(10)); } who() == Ok(p as i32) })
+    // (behind its name, in which anything may stand)
+    let parent = |p: i32| std::fs::read_to_string(format!("/proc/{p}/stat")).ok()?.rsplit_once(") ")?.1.split(' ').nth(1)?.parse::<i32>().ok();
+    let Some(me) = file("self") else { return false };
+    let up: Vec<i32> = std::iter::successors(Some(std::os::unix::process::parent_id() as i32), |p| parent(*p)).take_while(|p| file(&p.to_string()) == Some(me)).collect();
+    !up.is_empty() && (0..100).any(|k| { if k > 0 { std::thread::sleep(Duration::from_millis(10)); } who().is_ok_and(|p| up.contains(&p)) })
 }

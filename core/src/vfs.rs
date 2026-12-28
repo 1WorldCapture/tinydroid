@@ -1,5 +1,6 @@
 //! File descriptors and an in-memory file system. The real storage sits
 //! behind the `Fs` trait: a directory tree natively, `MemFs` in the browser.
+use crate::links::{Links, ELOOP, O_NOFOLLOW};
 use crate::watch::{self, Ear, Watch};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
@@ -30,6 +31,8 @@ pub const O_NONBLOCK: i32 = 0o4000;
 pub const S_DIR: u32 = 0o040000;
 pub const S_REG: u32 = 0o100000;
 pub const S_LNK: u32 = 0o120000;
+const S_PIPE: u32 = 0o010000;
+const S_SOCK: u32 = 0o140000;
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Stat { pub mode: u32, pub size: u64, pub mtime: i64, pub ino: u64, pub nlink: u32 }
@@ -62,6 +65,11 @@ pub trait Fs {
     fn rename(&mut self, a: &str, b: &str) -> Result<(), i32>;
     fn set_mtime(&mut self, _p: &str, _ms: i64) -> Result<(), i32> { Ok(()) }
     fn readlink(&mut self, _p: &str) -> Result<String, i32> { Err(EINVAL) }
+    fn symlink(&mut self, _to: &str, _p: &str) -> Result<(), i32> { Err(EPERM) }
+    /// This path without links in it (see links.rs); `last`: also if it is one itself. None: it has none.
+    fn way(&self, _p: &str, _last: bool) -> Result<Option<String>, i32> { Ok(None) }
+    /// Another process may have made links.
+    fn links(&mut self) {}
     fn map(&mut self, h: u32, off: u64, len: usize, write: bool, shared: bool) -> Result<*mut u8, i32>;
     fn unmap(&mut self, p: *mut u8, len: usize);
     // the memory calls of native code; addresses are real
@@ -116,15 +124,24 @@ pub trait Fs {
 /// An app finds its own files where every phone has them, /data/app/<package>-1/base.apk, wherever they lie here.
 /// Folders above such a name are there because it is.
 /// Everything that happens to files comes by here, so this is also the place that tells of it (see `watch.rs`).
-pub struct Named { fs: Box<dyn Fs>, of: Vec<(String, String)>, /* open files that are a part of another one: handle, from, bytes, number */ parts: Vec<(u32, u64, u64, u64)>, pub watch: Rc<Watch> }
+pub struct Named { fs: Box<dyn Fs>, links: Links, of: Vec<(String, String)>, /* open files that are a part of another one: handle, from, bytes, number */ parts: Vec<(u32, u64, u64, u64)>, pub watch: Rc<Watch> }
 impl Named {
-    pub fn new(fs: Box<dyn Fs>) -> Named { Named { fs, of: vec![], parts: vec![], watch: Default::default() } }
+    pub fn new(mut fs: Box<dyn Fs>) -> Named { let mut links = Links::default(); links.read(&mut *fs); Named { fs, links, of: vec![], parts: vec![], watch: Default::default() } }
+    /// Where it leads, and whether it is a link itself; `last`: then that counts, too. Whoever goes through a link has to be let in on both sides (`Watch::barred`).
+    fn go<'a>(&self, p: &'a str, last: bool, list: bool, write: bool) -> Result<(std::borrow::Cow<'a, str>, bool), i32> {
+        let Some(q) = self.way(p, last)? else { return if self.watch.barred(p, list, write) { Err(EACCES) } else { Ok((p.into(), false)) } };
+        if self.watch.barred(&q, list, write) { return Err(EACCES); }
+        let is = self.links.get(&q).is_some();
+        Ok((q.into(), is))
+    }
+    #[cfg(test)]
+    pub fn again(&mut self) -> Vec<String> { let mut l = Links::default(); l.read(&mut *self.fs); l.all() }
     /// Where in the file under it is this place, and how much is there from it on?
     #[inline(always)]
     fn real(&self, h: u32, off: u64) -> (u64, u64) { if self.parts.is_empty() { return (off, u64::MAX); } self.parts.iter().find(|p| p.0 == h).map_or((off, u64::MAX), |p| (p.1.saturating_add(off), p.2.saturating_sub(off))) }
     fn at<'a>(&self, p: &'a str) -> std::borrow::Cow<'a, str> {
-        // two names for one folder, as on a phone
-        if let Some(r) = p.strip_prefix("/data/data") { if r.is_empty() || r.starts_with('/') { return format!("/data/user/0{r}").into(); } }
+        // the storage of apps has two names, and some apps have the old one written into them
+        if p.contains("/data/data") { let q = norm(p); if let Some(r) = q.strip_prefix("/data/data") { if r.is_empty() || r.starts_with('/') { return format!("/data/user/0{r}").into(); } } }
         if self.of.is_empty() || !p.contains("/data/app/") { return p.into(); }
         let q = norm(p);
         for (n, t) in &self.of { if let Some(r) = q.strip_prefix(&n[..]) { if r.is_empty() || r.starts_with('/') { return format!("{t}{r}").into(); } } }
@@ -152,6 +169,10 @@ impl Named {
 }
 impl Named {
     fn open_(&mut self, p: &str, flags: i32, mode: u32) -> Result<u32, i32> {
+        let (whole, new) = (flags & O_NOFOLLOW == 0, flags & (O_CREAT | O_EXCL) == O_CREAT | O_EXCL);
+        let (p, link) = self.go(p, whole && !new, false, flags & (3 | O_CREAT | O_TRUNC) != 0)?;
+        if link { return Err(if new { EEXIST } else { ELOOP }); }
+        let p = &*p;
         if !self.below(p).is_empty() { return Err(EISDIR); }
         let q = self.at(p);
         let c = if flags & (3 | O_CREAT | O_TRUNC) != 0 || self.watch.on() { self.watch.of(&q) } else { None };
@@ -162,8 +183,12 @@ impl Named {
         self.watch.opened(h, c, &q, flags & 3 != 0, new, flags & O_TRUNC != 0);
         Ok(h)
     }
-    fn mkdir_(&mut self, p: &str) -> Result<(), i32> { if !self.below(p).is_empty() { return Err(EEXIST); } let q = self.at(p); self.fs.mkdir(&q)?; if let Some(c) = self.watch.of(&q) { self.watch.folder(&c); } Ok(()) }
+    fn mkdir_(&mut self, p: &str) -> Result<(), i32> { let (p, link) = self.go(p, false, false, true)?; let p = &*p; if link { return Err(EEXIST); } if !self.below(p).is_empty() { return Err(EEXIST); } let q = self.at(p); self.fs.mkdir(&q)?; if let Some(c) = self.watch.of(&q) { self.watch.folder(&c); } Ok(()) }
     fn remove_(&mut self, p: &str, dir: Option<bool>) -> Result<(), i32> {
+        let (p, link) = self.go(p, false, false, true)?;
+        let p = &*p;
+        if link { return if dir == Some(true) { Err(ENOTDIR) } else { self.links.remove(&mut *self.fs, p) }; }
+        if !self.links.none() && dir != Some(false) && self.links.any_in(p) { return Err(ENOTEMPTY); }
         let q = self.at(p);
         let c = self.watch.of(&q);
         let d = dir.unwrap_or_else(|| c.is_some() && self.dir(&q));
@@ -172,6 +197,17 @@ impl Named {
         Ok(())
     }
     fn rename_(&mut self, a: &str, b: &str) -> Result<(), i32> {
+        let ((a, link), (b, over)) = (self.go(a, false, false, true)?, self.go(b, false, false, true)?);
+        if self.links.none() { return self.shift(&a, &b); }
+        if a == b { return Ok(()); }
+        if link { if !over { if self.dir(&self.at(&b).into_owned()) { return Err(EISDIR); } match self.remove_(&b, Some(false)) { Ok(()) | Err(ENOENT) => {} e => return e } } } else {
+            if self.links.any_in(&b) { return Err(ENOTEMPTY); }
+            if over && self.dir(&self.at(&a).into_owned()) { return Err(ENOTDIR); }
+            self.shift(&a, &b)?;
+        }
+        self.links.moved(&mut *self.fs, &a, &b)
+    }
+    fn shift(&mut self, a: &str, b: &str) -> Result<(), i32> {
         let (a, b) = (self.at(a), self.at(b));
         if self.watch.of(&a).is_none() && self.watch.of(&b).is_none() { return self.fs.rename(&a, &b); }
         let (d, over) = (self.dir(&a), self.fs.stat(&b, false).is_ok());
@@ -182,18 +218,34 @@ impl Named {
 }
 impl Fs for Named {
     // who could have come back later was told so, or it is over
-    fn open(&mut self, p: &str, flags: i32, mode: u32) -> Result<u32, i32> { if self.watch.barred(p, false, flags & (3 | O_CREAT | O_TRUNC) != 0) { return Err(EACCES); } let r = self.open_(p, flags, mode); self.fs.hasty(); r }
+    fn open(&mut self, p: &str, flags: i32, mode: u32) -> Result<u32, i32> { let r = self.open_(p, flags, mode); self.fs.hasty(); r }
     fn stat(&mut self, p: &str, follow: bool) -> Result<Stat, i32> {
-        if self.watch.barred(p, false, false) { return Err(EACCES); }
+        let (p, link) = self.go(p, follow, false, false)?;
+        let p = &*p;
+        if link { return self.links.stat(p).ok_or(ENOENT); }
         if !self.below(p).is_empty() { return Ok(Stat { mode: S_DIR | 0o771, size: 4096, mtime: 0, ino: p.bytes().fold(1 << 49, |h: u64, c| h.wrapping_mul(31).wrapping_add(c as u64) & 0xffff_ffff | 1 << 49), nlink: 2 }); }
         let q = self.at(p); self.fs.stat(&q, follow)
     }
-    fn list(&mut self, p: &str) -> Result<Vec<String>, i32> { if self.watch.barred(p, true, false) { return Err(EACCES); } let mut v = self.below(p); let q = self.at(p); match self.fs.list(&q) { Ok(l) => { v.retain(|x| !l.contains(x)); v.extend(l); Ok(v) } Err(e) if v.is_empty() => Err(e), Err(_) => Ok(v) } }
-    fn mkdir(&mut self, p: &str) -> Result<(), i32> { if self.watch.barred(p, false, true) { return Err(EACCES); } let r = self.mkdir_(p); self.fs.hasty(); r }
-    fn remove(&mut self, p: &str, dir: Option<bool>) -> Result<(), i32> { if self.watch.barred(p, false, true) { return Err(EACCES); } let r = self.remove_(p, dir); self.fs.hasty(); r }
-    fn rename(&mut self, a: &str, b: &str) -> Result<(), i32> { if self.watch.barred(a, false, true) || self.watch.barred(b, false, true) { return Err(EACCES); } let r = self.rename_(a, b); self.fs.hasty(); r }
-    fn set_mtime(&mut self, p: &str, ms: i64) -> Result<(), i32> { if self.watch.barred(p, false, true) { return Err(EACCES); } let q = self.at(p); self.fs.set_mtime(&q, ms)?; if let Some(c) = self.watch.of(&q) { self.watch.dated(&c); } Ok(()) }
-    fn readlink(&mut self, p: &str) -> Result<String, i32> { if self.watch.barred(p, false, false) { return Err(EACCES); } let q = self.at(p); self.fs.readlink(&q) }
+    fn list(&mut self, p: &str) -> Result<Vec<String>, i32> { let p = self.go(p, true, true, false)?.0; let p = &*p; let mut v = self.below(p); let q = self.at(p); match self.fs.list(&q) { Ok(l) => { v.retain(|x| !l.contains(x)); v.extend(l); if !self.links.none() { v.extend(self.links.list(p)); } Ok(v) } Err(e) if v.is_empty() => Err(e), Err(_) => Ok(v) } }
+    fn mkdir(&mut self, p: &str) -> Result<(), i32> { let r = self.mkdir_(p); self.fs.hasty(); r }
+    fn remove(&mut self, p: &str, dir: Option<bool>) -> Result<(), i32> { let r = self.remove_(p, dir); self.fs.hasty(); r }
+    fn rename(&mut self, a: &str, b: &str) -> Result<(), i32> { let r = self.rename_(a, b); self.fs.hasty(); r }
+    fn set_mtime(&mut self, p: &str, ms: i64) -> Result<(), i32> { let p = self.go(p, true, false, true)?.0; let q = self.at(&p); self.fs.set_mtime(&q, ms)?; if let Some(c) = self.watch.of(&q) { self.watch.dated(&c); } Ok(()) }
+    fn readlink(&mut self, p: &str) -> Result<String, i32> { let p = self.go(p, false, false, false)?.0; if let Some(t) = self.links.get(&p) { return Ok(t.into()); } let q = self.at(&p); self.fs.readlink(&q) }
+    fn symlink(&mut self, to: &str, p: &str) -> Result<(), i32> {
+        if to.is_empty() { return Err(ENOENT); }
+        // (not `go`: without any link it does not make one name out of all that a place has)
+        if self.watch.barred(p, false, true) { return Err(EACCES); }
+        let p = self.links.way(p, false)?;
+        // (shared storage has none on a phone either)
+        if !p.starts_with("/data/") { return Err(EPERM); }
+        if self.stat(&p, false).is_ok() { return Err(EEXIST); }
+        let d = p.rsplit_once('/').map_or("", |x| x.0);
+        if self.stat(d, true)?.mode & 0o170000 != S_DIR { return Err(ENOTDIR); }
+        self.links.add(&mut *self.fs, &p, to)
+    }
+    fn way(&self, p: &str, last: bool) -> Result<Option<String>, i32> { if self.links.none() { return Ok(None); } if self.watch.barred(p, false, false) { return Err(EACCES); } self.links.way(p, last).map(Some) }
+    fn links(&mut self) { self.links.read(&mut *self.fs); }
     fn names(&self) -> Vec<String> { self.of.iter().flat_map(|x| [x.0.clone(), x.1.clone()]).collect() }
     fn name(&mut self, name: &str, at: &str) { self.of.retain(|x| x.0 != name); self.of.push((name.into(), at.into())); self.of.sort_by_key(|x| std::cmp::Reverse(x.0.len())); }
     // the rest knows no paths
@@ -510,7 +562,7 @@ impl Fs for MemFs {
 
 /// Connections to a local socket that have not been accepted yet, each with the names of its ends (`Ends`).
 #[derive(Default)]
-pub struct Door { wait: RefCell<VecDeque<(FKind, String)>> }
+pub struct Door { wait: RefCell<VecDeque<(FKind, String)>>, name: RefCell<Vec<u8>> }
 /// An address of the internet and a port
 pub type At = ([u8; 4], u16);
 /// The address of the device in its network
@@ -523,8 +575,12 @@ impl Door { pub fn waiting(&self) -> bool { !self.wait.borrow().is_empty() } }
 type Queue = Rc<RefCell<VecDeque<u8>>>;
 /// A pipe with a name, while somebody has it open. `owed` stands for the other end that open(2) would have waited for: whoever opens it takes that place.
 struct Pipe { q: std::rc::Weak<RefCell<VecDeque<u8>>>, reads: bool, owed: Option<Queue> }
+/// The same for a local socket with a path
+const SOCK: &[u8] = b"\0tinydroid:socket:5e0b7c2914ad37\0";
 /// What lies on the disk for a pipe with a name: not every host has pipes, and the next process has to find it, too.
 const PIPE: &[u8] = b"\0tinydroid:fifo:7c1e9a54d2b80f36\0";
+// (`mark` reads as many bytes for one as for the other)
+const _: () = assert!(SOCK.len() == PIPE.len());
 /// What an epoll descriptor watches. An edge is a change of what is ready, or readiness after the descriptor was used.
 pub struct Polled { pub fd: i32, pub of: std::rc::Weak<RefCell<OpenFile>>, pub ev: u32, pub data: u64, pub seen: u32, pub used: u64 }
 pub enum FKind {
@@ -616,19 +672,47 @@ impl Files {
     // ---- local sockets: there is one process, so they are two queues and a name ----
     pub fn unix(&mut self, flags: i32) -> i32 { self.add(OpenFile { kind: FKind::Unix(Default::default()), pos: 0, flags, path: String::new() }) }
     fn door(&self, fd: i32) -> Result<Rc<Door>, i32> { match &self.get(fd)?.borrow().kind { FKind::Unix(d) => Ok(d.clone()), _ => Err(EINVAL) } }
+    /// Names that do not begin with a zero are paths. Those of services lie in a folder that apps do not see.
+    fn unix_path(&self, name: &[u8]) -> Option<String> { if name.first().is_none_or(|c| *c == 0) || name.starts_with(b"/dev/") { None } else { Some(String::from_utf8_lossy(name).into_owned()) } }
     pub fn unix_bind(&mut self, fd: i32, name: &[u8]) -> Result<(), i32> {
         let d = self.door(fd)?;
-        if self.unix.get(name).and_then(|w| w.upgrade()).is_some() { return Err(98); }
-        self.unix.insert(name.to_vec(), Rc::downgrade(&d));
+        if !d.name.borrow().is_empty() { return Err(EINVAL); }
+        let mut key = name.to_vec();
+        // one with a path is a file as long as nobody removes it, also when the socket is long gone
+        if let Some(p) = self.unix_path(name) {
+            let h = match self.fs.open(&p, O_CREAT | O_EXCL | 1, 0o600) { Err(EEXIST | EISDIR) => return Err(98), r => r? };
+            let r = self.fs.write(h, 0, SOCK);
+            self.fs.close(h);
+            r?;
+            key = self.real(&p).into_bytes();
+        } else if self.unix.get(name).and_then(|w| w.upgrade()).is_some() { return Err(98); }
+        self.unix.insert(key, Rc::downgrade(&d));
+        *d.name.borrow_mut() = name.to_vec();
         Ok(())
     }
     pub fn unix_connect(&mut self, fd: i32, name: &[u8]) -> Result<(), i32> {
         self.door(fd)?;
-        let d = self.unix.get(name).and_then(|w| w.upgrade()).ok_or(111)?;
+        let key = match self.unix_path(name) { Some(p) => { self.stat(&p, true)?; self.real(&p).into_bytes() } None => name.to_vec() };
+        let d = self.unix.get(&key).and_then(|w| w.upgrade()).ok_or(111)?;
         let (x, y): (Rc<RefCell<VecDeque<u8>>>, Rc<RefCell<VecDeque<u8>>>) = Default::default();
-        d.wait.borrow_mut().push_back((FKind::Chan(Some(x.clone()), Some(y.clone())), String::new()));
-        self.get(fd)?.borrow_mut().kind = FKind::Chan(Some(y), Some(x));
+        let name = String::from_utf8_lossy(&d.name.borrow()).into_owned();
+        d.wait.borrow_mut().push_back((FKind::Chan(Some(x.clone()), Some(y.clone())), format!("unix 0{name}")));
+        let f = self.get(fd)?;
+        let mut f = f.borrow_mut();
+        f.kind = FKind::Chan(Some(y), Some(x));
+        f.path = format!("unix 1{name}");
         Ok(())
+    }
+    /// The name of a local socket or of its other side, empty if it has none. None: it is something else.
+    pub fn unix_end(&self, fd: i32, peer: bool) -> Option<Vec<u8>> {
+        let f = self.get(fd).ok()?;
+        let f = f.borrow();
+        if f.path.starts_with("tcp ") { return None; }
+        match &f.kind {
+            FKind::Unix(d) => Some(d.name.borrow().clone()),
+            FKind::Chan(..) => Some(f.path.strip_prefix(if peer { "unix 1" } else { "unix 0" }).unwrap_or("").into()),
+            _ => None,
+        }
     }
     /// Ok(None): nobody is there yet
     pub fn unix_accept(&mut self, fd: i32, flags: i32) -> Result<Option<i32>, i32> {
@@ -728,6 +812,8 @@ impl Files {
     }
     /// What lies in a folder, with the libraries that are still only in their archive: they are there for whoever asks for one of them by its name, too
     pub fn list(&mut self, p: &str) -> Result<Vec<String>, i32> {
+        let way = self.fs.way(p, true)?;
+        let p = way.as_deref().unwrap_or(p);
         let r = self.fs.list(p);
         if self.lazy.is_empty() { return r; }
         let d = norm(p) + "/";
@@ -758,12 +844,20 @@ impl Files {
         loop { match inf.run(&l.data[i..], &mut buf) { Ok((c, n, done)) => { i += c; let _ = self.fs.write(h, o, &buf[..n]); o += n as u64; if i > gone + PIECE || done { self.fs.forget(&l.data[gone..i]); gone = i; } if done || (c == 0 && n == 0) { break; } } Err(_) => break } }
         self.fs.close(h);
     }
+    /// The archives whose libraries are seen somewhere, and where: two each
+    pub fn archives(&self) -> Vec<String> {
+        let mut v: Vec<(&str, &str)> = self.lazy.iter().filter_map(|(p, l)| Some((&l.from.0[..], p.rsplit_once('/')?.0))).collect();
+        v.sort();
+        v.dedup();
+        v.into_iter().flat_map(|(z, d)| [z.to_string(), d.to_string()]).collect()
+    }
     /// The libraries that a program names, and those that they name, are written out: another process does not see what is only in an archive
     pub fn unpack_for(&mut self, prog: &str, dirs: &[String]) {
         let (mut todo, mut seen) = (vec![prog.to_string()], std::collections::HashSet::new());
         while let Some(p) = todo.pop() {
             if !seen.insert(p.clone()) || seen.len() > 200 { continue; }
-            self.extract(&norm(&p));
+            let real = self.fs.way(&p, true).ok().flatten().unwrap_or_else(|| norm(&p));
+            self.extract(&real);
             if let Ok(h) = self.open(&p, 0, 0) { let _ = self.close(h); }
             for n in self.map_file(&p).map(needed).unwrap_or_default() {
                 for d in dirs { let q = norm(&format!("{d}/{n}")); if self.stat(&q, true).is_ok() { todo.push(q); break; } }
@@ -777,13 +871,14 @@ impl Files {
         if s.is_empty() { None } else { Some(s) }
     }
     // ---- pipes with a name ----
-    fn is_pipe(&mut self, path: &str, s: &Stat) -> bool {
-        if s.size != PIPE.len() as u64 || s.mode & 0o170000 != S_REG { return false; }
+    /// Is this file a pipe or a local socket? Then what `stat` says of it, else 0.
+    fn mark(&mut self, path: &str, s: &Stat) -> u32 {
+        if s.size != PIPE.len() as u64 || s.mode & 0o170000 != S_REG { return 0; }
         let mut b = [0; PIPE.len()];
-        let h = match self.fs.open(path, 0, 0) { Ok(h) => h, Err(_) => return false };
+        let h = match self.fs.open(path, 0, 0) { Ok(h) => h, Err(_) => return 0 };
         let r = self.fs.read(h, 0, &mut b);
         self.fs.close(h);
-        r == Ok(PIPE.len()) && b == PIPE
+        if r != Ok(PIPE.len()) { 0 } else if b == PIPE { S_PIPE } else if b == SOCK { S_SOCK } else { 0 }
     }
     pub fn mkfifo(&mut self, path: &str, mode: u32) -> Result<(), i32> {
         let h = match self.fs.open(path, O_CREAT | O_EXCL | 1, mode) { Err(EISDIR) => return Err(EEXIST), r => r? };
@@ -807,6 +902,9 @@ impl Files {
     }
     pub fn open(&mut self, path: &str, flags: i32, mode: u32) -> Result<i32, i32> {
         if let Some(p) = self.behind(path) { return self.open(&p, flags & !0o300, mode); }
+        // (one that has to be new, or no link, is left for the storage to refuse)
+        let way = self.fs.way(path, flags & O_NOFOLLOW == 0 && flags & (O_CREAT | O_EXCL) != O_CREAT | O_EXCL)?;
+        let path = way.as_deref().unwrap_or(path);
         if !self.lazy.is_empty() {
             let p = norm(path);
             if flags & (3 | O_CREAT | O_TRUNC) == 0 { if let Some(h) = self.within(&p) { return Ok(self.add(OpenFile { kind: FKind::File(h), pos: 0, flags, path: path.to_string() })); } }
@@ -821,12 +919,12 @@ impl Files {
             p => {
                 if let Some(b) = self.synth.get(p) { FKind::Bytes(b.clone()) }
                 else {
-                    let flags = if flags & O_TRUNC != 0 && self.fs.stat(path, true).is_ok_and(|s| self.is_pipe(path, &s)) { flags & !O_TRUNC } else { flags };
+                    let flags = if flags & O_TRUNC != 0 && self.fs.stat(path, true).is_ok_and(|s| self.mark(path, &s) != 0) { flags & !O_TRUNC } else { flags };
                     // only for this one: what was opened on the way here did not know how to come back
                     if let Some(t) = self.patient.take() { self.fs.patience(t); }
                     match self.fs.open(path, flags, mode) {
                         Ok(h) => match self.fs.fstat(h) {
-                            Ok(s) if s.size == PIPE.len() as u64 && self.is_pipe(path, &s) => { self.fs.close(h); self.open_pipe(s.ino, flags)? }
+                            Ok(s) if s.size == PIPE.len() as u64 && self.mark(path, &s) != 0 => { self.fs.close(h); if self.mark(path, &s) == S_SOCK { return Err(ENXIO); } self.open_pipe(s.ino, flags)? }
                             _ => FKind::File(h),
                         },
                         // a folder is something that is there already, too
@@ -1001,15 +1099,20 @@ impl Files {
         Ok(())
     }
     pub fn fsync(&mut self, fd: i32) { if let Ok(f) = self.get(fd) { if let FKind::File(h) = f.borrow().kind { self.fs.fsync(h); } } }
+    /// The path of a file without links in it
+    pub fn real(&self, p: &str) -> String { self.fs.way(p, true).ok().flatten().unwrap_or_else(|| norm(p)) }
     pub fn stat(&mut self, p: &str, follow: bool) -> Result<Stat, i32> {
         if let Some(p) = self.behind(p) { return if follow { self.stat(&p, true) } else { Ok(Stat { mode: 0o120777, size: 64, mtime: 0, ino: 6, nlink: 1 }) }; }
+        let way = self.fs.way(p, follow)?;
+        let p = way.as_deref().unwrap_or(p);
         if p.starts_with("/dev/") { return Ok(Stat { mode: 0o020666, size: 0, mtime: 0, ino: 5, nlink: 1 }); }
         if let Some(b) = self.synth.get(p) { return Ok(Stat { mode: S_REG | 0o444, size: b.len() as u64, mtime: 0, ino: Rc::as_ptr(b) as *const u8 as u64 >> 3, nlink: 1 }); }
         // (with detours in its name, too, as `open` finds it)
         let q = if self.lazy.is_empty() || !p.contains("/.") && !p.contains("//") { std::borrow::Cow::Borrowed(p) } else { norm(p).into() };
         if let Some(l) = self.lazy.get(&*q) { return Ok(Stat { mode: S_REG | 0o755, size: l.size, mtime: 0, ino: l.data.as_ptr() as u64, nlink: 1 }); }
         let mut s = self.fs.stat(p, follow)?;
-        if self.is_pipe(p, &s) { s.mode = s.mode & 0o7777 | 0o010000; s.size = 0; }
+        let k = self.mark(p, &s);
+        if k != 0 { s.mode = s.mode & 0o7777 | k; s.size = 0; }
         Ok(s)
     }
     pub fn fstat(&mut self, fd: i32) -> Result<Stat, i32> {
@@ -1041,6 +1144,8 @@ impl Files {
     }
     /// Readable whole file (configuration, small things).
     pub fn slurp(&mut self, p: &str) -> Option<Vec<u8>> {
+        let way = self.fs.way(p, true).ok()?;
+        let p = way.as_deref().unwrap_or(p);
         if let Some(b) = self.synth.get(p) { return Some(b.to_vec()); }
         let h = match self.within(p) { Some(h) => h, None => self.fs.open(p, 0, 0).ok()? };
         let n = self.fs.fstat(h).map(|s| s.size).unwrap_or(0);
@@ -1052,6 +1157,8 @@ impl Files {
     }
     /// Map a whole file read-only for the lifetime of the process.
     pub fn map_file(&mut self, p: &str) -> Option<&'static [u8]> {
+        let way = self.fs.way(p, true).ok()?;
+        let p = way.as_deref().unwrap_or(p);
         // one of ours: it stays
         if let Some(b) = self.synth.get(p) { let b: &'static Rc<Vec<u8>> = Box::leak(Box::new(b.clone())); return Some(b); }
         let h = match self.within(p) { Some(h) => h, None => self.fs.open(p, 0, 0).ok()? };
@@ -1198,6 +1305,7 @@ mod tests {
         // the name is taken before anybody listens, and nobody can be reached until then
         assert_eq!((ip, port >= 32768, f.tcp_bind(t, (ip, port)), f.tcp_connect(c, &ip, port)), ([127, 0, 0, 1], true, Err(98), None));
         assert_eq!((f.tcp_listen(s), f.tcp_listen(s), f.unix_accept(s, 0)), (Ok(Some(7)), Ok(None), Ok(None)));
+        assert_eq!((f.unix_end(s, false), f.tcp_end(s, false).is_some()), (None, true));
         assert_eq!((f.tcp_bind(t, (ip, port)), f.tcp_connect(c, &[8, 8, 8, 8], port), f.tcp_connect(c, &ip, port + 1), f.tcp_connect(c, &ip, port)), (Err(98), None, None, Some(9)));
         let a = f.unix_accept(s, 0).unwrap().unwrap();
         assert_eq!((f.tcp_end(a, false), f.tcp_end(c, true), f.tcp_end(a, true)), (Some((ip, port)), Some((ip, port)), f.tcp_end(c, false)));
