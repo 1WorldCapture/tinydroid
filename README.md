@@ -10,18 +10,9 @@
 
 **The same app on the same Android™ 11: 2,962 MB of RAM in Android Studio's emulator, 6 MB in Tinydroid.**
 
-Strictly speaking, Tinydroid is not an emulator but a compatibility layer, like [Wine](https://www.winehq.org). Wine runs Windows programs without Windows, and Tinydroid runs Android apps without a phone: when an app asks Android for a window, a file or a sound, Tinydroid answers, with what your computer has. No phone is imitated, no kernel boots, and there is nothing to switch on in the BIOS.
+Tinydroid runs Android apps without running a phone. There is no emulated computer, no kernel to boot and nothing to switch on in the BIOS. Start it, drag an APK into the window, and use the app.
 
-Start it, drag an APK into the window, and use the app.
-
-<p align="center">
-  <img src="assets/screens/home.png" alt="The home screen with nine apps, 3 MB of RAM in use" width="24%">
-  <img src="assets/screens/markor.png" alt="A document open in Markor" width="24%">
-  <img src="assets/screens/calendar.png" alt="Fossify Calendar" width="24%">
-  <img src="assets/screens/mail.png" alt="K-9 Mail" width="24%">
-</p>
-
-The apps are from [F-Droid](https://f-droid.org). The number at the top of each screen is the memory of the whole device.
+So it is not an emulator. It is a compatibility layer, like [Wine](https://www.winehq.org), but for Android apps.
 
 | [Markor](https://f-droid.org/packages/net.gsantner.markor/) open on Android 11 | Android Studio's emulator | Tinydroid |
 |---|---|---|
@@ -55,7 +46,7 @@ Android Studio, Gradle, Flutter and React Native find the device like any other.
 
 ## How it fits into 50 MB
 
-An emulator runs a whole phone: a kernel, its drivers, some hundred processes. Tinydroid leaves the phone away and keeps what apps see of it.
+Emulators run a whole phone: a kernel, its drivers, some hundred processes. Tinydroid leaves the phone away and keeps what apps see of it.
 
 - **One process.** The framework of AOSP 11 runs on an own virtual machine for DEX code with a JIT, next to the app.
 - **ARM64 libraries** are translated to x86-64 while they run. There is no guest kernel: their system calls are answered by Tinydroid.
