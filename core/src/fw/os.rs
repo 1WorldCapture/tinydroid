@@ -199,6 +199,13 @@ pub fn end(vm: &mut Vm, code: i32, kill: bool) -> NRes {
     Err(Trap::call(m, &[kill as u32]).then(|_, st, r| if r.map_or(true, |x| x as u32 & 1 != 0) { Err(Trap::Exit(st[0] as i32)) } else { Ok(0) }, &[code as u32], 0))
 }
 
+/// kill(2): programs that the app has started, and this process. Is there one of this number?
+pub fn kill(vm: &mut Vm, pid: i32, sig: i32) -> Result<bool, Trap> {
+    if crate::adb::exec::kill(vm, pid, sig).is_some() { return Ok(true); }
+    if pid == 4321 && matches!(sig, 9 | 15) { end(vm, 128 + sig, true)?; }
+    Ok(pid == 4321)
+}
+
 /// Number of a user or group that Android has a name for, else -1.
 fn user(n: &str) -> i32 {
     if let Some(a) = n.strip_prefix("u0_a").and_then(|x| x.parse::<i32>().ok()) { return 10000 + a; }
@@ -542,8 +549,7 @@ pub fn register(n: &mut Nats) {
     n.class("Landroid/os/Trace;");
     for s in ["nativeGetEnabledTags", "nativeSetAppTracingAllowed", "nativeSetTracingEnabled", "nativeTraceBegin", "nativeTraceEnd", "nativeTraceCounter", "nativeAsyncTraceBegin", "nativeAsyncTraceEnd"] { n.n(s, |_, _| Ok(0)); }
     n.class("Landroid/os/Process;");
-    // (pid, signal): only this process can be hit
-    for s in ["sendSignal", "sendSignalQuiet"] { n.n(s, |vm, a| if a.i(0) == 4321 && matches!(a.i(1), 9 | 15) { end(vm, 128 + a.i(1), true) } else { Ok(0) }); }
+    for s in ["sendSignal", "sendSignalQuiet"] { n.n(s, |vm, a| kill(vm, a.i(0), a.i(1)).map(|_| 0)); }
     for s in ["setCanSelfBackground", "setThreadGroup", "setThreadGroupAndCpuset", "setProcessGroup", "setThreadScheduler", "getThreadScheduler", "setArgV0", "getProcessGroup", "killProcessGroup", "getPids", "setSwappiness", "enableFreezer", "setProcessFrozen"] { n.n(s, |_, _| Ok(0)); }
     n.n("setThreadPriority(I)V", |vm, a| { vm.t().nice = a.i(0).clamp(-20, 19); Ok(0) });
     n.n("setThreadPriority(II)V", |vm, a| { let v = a.i(1).clamp(-20, 19); match vm.by_tid(a.i(0)) { Some(t) => t.nice = v, None if a.i(0) < 0 => return err("Ljava/lang/IllegalArgumentException;", format!("Given thread {} does not exist", a.i(0))), None => {} } Ok(0) });

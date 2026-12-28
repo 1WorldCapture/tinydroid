@@ -44,6 +44,17 @@ class Simpan {
             }
             eq((Os.lstat(c.getPath()).st_mode & OsConstants.S_IFMT) == OsConstants.S_IFDIR, true);
         });
+        s.test("settings of java.util.prefs, in a folder that the app names", () -> {
+            // where Java would keep them by itself nobody can write, as on a phone
+            eq(new File("/.java/.userPrefs").mkdirs(), false); eq(new File("/.java").exists(), false);
+            for (Object[] k : new Object[][] { { "/baru", OsConstants.EROFS }, { "/data", OsConstants.EEXIST } }) try { Os.mkdir((String) k[0], 0700); eq(1, 2); } catch (android.system.ErrnoException e) { eq(e.errno, k[1]); }
+            File d = new File(s.getFilesDir(), "setelan"); System.setProperty("java.util.prefs.userRoot", d.getPath());
+            java.util.prefs.Preferences p = java.util.prefs.Preferences.userRoot().node("satu/dua"); p.put("a", "é😀"); p.putInt("b", 7); p.flush();
+            File x = new File(d, ".java/.userPrefs/satu/dua/prefs.xml"); String t = new String(read(x), "UTF-8"); eq(t.contains("key=\"b\" value=\"7\""), true);
+            // somebody else has changed the file
+            Suite.write(x, t.replace("value=\"7\"", "value=\"8\"")); eq(x.setLastModified(System.currentTimeMillis() + 60_000), true); p.sync(); eq(p.getInt("b", 0), 8); eq(p.get("a", ""), "é😀");
+            p.removeNode(); java.util.prefs.Preferences.userRoot().flush(); eq(x.getParentFile().exists(), false);
+        });
         s.test("one database, and everybody has another journal", () -> {
             // money goes from one to the other, some of it back in the middle of that, some connections are closed and opened again: what there is altogether never changes, whoever looks
             File f = new File(s.getFilesDir(), "jurnal.db"); SQLiteDatabase.deleteDatabase(f); try (SQLiteDatabase d = SQLiteDatabase.openOrCreateDatabase(f, null)) { d.execSQL("CREATE TABLE t(id INTEGER PRIMARY KEY, n INTEGER, x TEXT)"); for (int i = 0; i < 60; i++) d.execSQL("INSERT INTO t VALUES(" + i + ", 100, hex(randomblob(300)))"); }

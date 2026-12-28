@@ -142,8 +142,8 @@ pub fn install(vm: &mut Vm) {
         let mut patch = vec![];
         let mut fns = vec![];
         for (name, v, ty, _) in exports(d) {
-            if ty != 2 && ty != 10 { continue; }
-            if let Some(k) = LIBC.iter().position(|n| *n == name).and_then(|_| id(&name)) { patch.push((v, ty == 10, p + k as u64 * 8)); }
+            let k = if ty == 2 || ty == 10 { LIBC.iter().position(|n| *n == name).and_then(|_| id(&name)) } else { None };
+            if let Some(k) = k { patch.push((v, ty == 10, p + k as u64 * 8)); }
             if WANT.contains(&name.as_str()) { fns.push((name, v)); }
         }
         vm.host.forget(d);
@@ -170,7 +170,7 @@ pub fn mapped(vm: &mut Vm, va: u64, off: u64, len: u64, exec: bool) {
     let p = vm.proc();
     for (n, v) in std::mem::take(&mut p.want) { p.fns.insert(n, base + v); }
 }
-const WANT: &[&str] = &["pthread_create", "pthread_exit", "__system_property_get", "getaddrinfo"];
+const WANT: &[&str] = &["pthread_create", "pthread_exit", "__system_property_get", "environ", "exit", "fflush"];
 
 // ---- libc ----
 const LIBC: &[&str] = &["memcpy", "memmove", "memset", "memcmp", "memchr", "strlen", "strnlen", "strcmp", "strncmp", "strchr", "strrchr", "malloc", "free", "calloc", "realloc", "memalign", "posix_memalign", "aligned_alloc", "malloc_usable_size", "valloc", "pvalloc", "mallinfo", "mallopt", "malloc_info", "android_mallopt", "reallocarray", "malloc_iterate", "malloc_disable", "malloc_enable", "malloc_backtrace",

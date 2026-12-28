@@ -45,6 +45,9 @@ pub fn register(n: &mut Nats) {
     n.n("bindProcessToNetwork", |vm, a| { vm.ext.fw.bound = a.u(0); Ok(1) });
     for s in ["bindProcessToNetworkForHostResolution", "protectFromVpn", "queryUserAccess"] { n.n(s, |_, _| Ok(1)); }
     n.n("bindSocketToNetwork", |_, _| Ok(0));
+    for s in ["resNetworkSend", "resNetworkQuery", "resNetworkResult", "resNetworkCancel", "getDnsNetwork"] { n.n(s, |vm, a| super::codec::ours(vm, a, "Ltinydroid/Names;")); }
+    n.class("Ltinydroid/Radio;");
+    n.n("servers", |vm, _| { let s = vm.host.servers(); Ok(vm.str_new(&s) as u64) });
     n.class("Ltinydroid/Vpn;");
     n.n("open", |vm, a| { let fd = vm.ext.files.add(crate::vfs::OpenFile { kind: crate::vfs::FKind::Tun, pos: 0, flags: 2 | if a.z(0) { 0 } else { crate::vfs::O_NONBLOCK }, path: "/dev/tun".into() }); Ok(crate::natives::io::new_fd(vm, fd) as u64) });
     n.n("there", |vm, _| Ok(vm.ext.files.fds.iter().flatten().any(|f| matches!(f.borrow().kind, crate::vfs::FKind::Tun)) as u64));

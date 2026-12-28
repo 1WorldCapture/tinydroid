@@ -712,7 +712,13 @@ pub fn register(n: &mut Nats) {
     n.n("toLowerCase", |vm, a| case(vm, a, false));
     n.n("toUpperCase", |vm, a| case(vm, a, true));
     n.class("Ljava/lang/ProcessEnvironment;");
-    n.n("environ", |vm, _| { let c = vm.array_of(vm.k.b_arr); Ok(vm.heap.new_arr(c, 0) as u64) });
+    // a name, its value, the next name
+    n.n("environ", |vm, _| {
+        let v = crate::a64::proc::environ(vm);
+        let v: Vec<Ref> = v.iter().filter_map(|s| s.split_once('=')).flat_map(|(k, v)| [k, v]).map(|s| vm.arr_bytes(s.as_bytes())).collect();
+        let c = vm.array_of(vm.k.b_arr);
+        Ok(vm.arr_refs(c, &v) as u64)
+    });
     n.class("Ljava/util/concurrent/atomic/AtomicLong;");
     n.n("VMSupportsCS8", |_, _| Ok(1));
     n.class("Llibcore/util/NativeAllocationRegistry;");

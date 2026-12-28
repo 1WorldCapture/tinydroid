@@ -10,12 +10,14 @@ int posix_openpt(int), grantpt(int), unlockpt(int), ptsname_r(int, char *, u64),
 int posix_spawnp(int *, const char *, const void *, const void *, char *const *, char *const *), ptrace(int, ...), pthread_create(long *, void *, void *(*)(void *), void *), pthread_join(long, void **);
 long read(int, void *, u64), write(int, const void *, u64); u64 strlen(const char *); char *strstr(const char *, const char *), *getcwd(char *, u64); void *popen(const char *, const char *); char *fgets(char *, int, void *); void _exit(int); int *__errno(void); extern char **environ;
 #define OK(x) do { n++; if (!(x)) return -n; } while (0)
+int printf(const char *, ...), __cxa_atexit(void (*)(void *), void *, void *); void exit(int), abort(void), *calloc(u64, u64);
 static volatile int rang;
 static void bell(int s) { rang++; }
 static int all(int fd, char *b, int n) { int k = 0, r; while (k < n - 1 && (r = read(fd, b + k, n - 1 - k)) > 0) k += r; b[k] = 0; return k; }
 /** Reads until this has come. */
 static int come(int fd, char *b, int n, const char *what) { int k = 0; b[0] = 0; while (k < n - 1 && !strstr(b, what)) { int r = read(fd, b + k, n - 1 - k); if (r <= 0) return 0; k += r; b[k] = 0; } return 1; }
 static char *mine[] = { "SATU=lima", 0 }; static volatile int own;
+static void tidy(void *x) { ++*(int *)x; }
 static int children(void) {
     int n = 0, p[2], s = 0, pid; char b[512], here[256]; volatile int kept = 7; struct action a = { 0, bell }, was;
     getcwd(here, sizeof here); int me = getpid(); rang = 0; sigaction(17, &a, &was);
@@ -29,6 +31,10 @@ static int children(void) {
     // a program that is not there, and a child that is none
     pid = fork(); if (pid == 0) { execlp("tidak-ada", "tidak-ada", (char *)0); _exit(*__errno() == 2 ? 44 : 1); } OK(waitpid(-1, &s, 0) == pid && s == 44 << 8);
     pid = vfork(); if (pid == 0) _exit(5); OK(waitpid(pid, &s, 0) == pid && s == 5 << 8);
+    // what is left for the end of the app is not done at the end of a child, but what the child has printed comes out
+    volatile int *done = calloc(1, 4); __cxa_atexit(tidy, (void *)done, 0); pipe(p); pid = fork(); if (pid == 0) { dup2(p[1], 1); execlp("tidak-ada", "tidak-ada", (char *)0); printf("tidak ada"); exit(45); }
+    close(p[1]); all(p[0], b, sizeof b); close(p[0]); OK(waitpid(pid, &s, 0) == pid && s == 45 << 8); OK(!*done && !strcmp(b, "tidak ada"));
+    pid = fork(); if (pid == 0) abort(); OK(waitpid(pid, &s, 0) == pid && s == 6);
     // one that goes on until somebody ends it
     pid = fork(); if (pid == 0) { execlp("sleep", "sleep", "100", (char *)0); _exit(127); }
     OK(waitpid(pid, &s, 1) == 0); OK(kill(pid, 0) == 0); OK(kill(pid, 15) == 0 && waitpid(pid, &s, 0) == pid && s == 15);

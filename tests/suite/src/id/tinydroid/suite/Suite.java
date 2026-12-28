@@ -458,6 +458,26 @@ public class Suite extends Activity {
             }
         });
         test("datagram", () -> { DatagramSocket s = new DatagramSocket(); s.setSoTimeout(1000); byte[] b = "ping".getBytes(); s.send(new DatagramPacket(b, 4, InetAddress.getByName("10.0.2.2"), Integer.parseInt(port))); DatagramPacket p = new DatagramPacket(new byte[100], 100); s.receive(p); eq(new String(p.getData(), 0, p.getLength()), "pong ping"); eq(p.getPort(), Integer.parseInt(port)); s.close(); });
+        test("questions to the name server", () -> {
+            // a small one of our own: first it says something to somebody else, then what is not the whole answer, and that comes over a connection
+            byte[] q = { 7, 9, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 9, 'l', 'o', 'c', 'a', 'l', 'h', 'o', 's', 't', 0, 0, 1, 0, 1 }, whole = Arrays.copyOf(q, 3000); whole[2] = (byte) 0x80; whole[2999] = 5;
+            try (DatagramSocket u = new DatagramSocket(new InetSocketAddress("127.0.0.1", 0)); ServerSocket t = new ServerSocket(u.getLocalPort(), 5, InetAddress.getByName("127.0.0.1"))) {
+                Throwable[] bad = new Throwable[1]; Thread w = new Thread(() -> { try {
+                    u.setSoTimeout(5000); t.setSoTimeout(5000); DatagramPacket p = new DatagramPacket(new byte[99], 99); u.receive(p); eq(Arrays.equals(Arrays.copyOf(p.getData(), p.getLength()), q), true);
+                    p.setData(new byte[20]); u.send(p); byte[] b = q.clone(); b[2] = (byte) 0x82; p.setData(b); u.send(p);
+                    try (Socket s = t.accept()) { DataInputStream i = new DataInputStream(s.getInputStream()); b = new byte[i.readUnsignedShort()]; i.readFully(b); eq(Arrays.equals(b, q), true); DataOutputStream o = new DataOutputStream(s.getOutputStream()); o.writeShort(3000); o.write(whole, 0, 1000); o.flush(); Thread.sleep(20); o.write(whole, 1000, 2000); }
+                } catch (Throwable e) { bad[0] = e; } }); w.start();
+                java.lang.reflect.Method ask = Class.forName("tinydroid.Names").getDeclaredMethod("ask", List.class, byte[].class, int.class); ask.setAccessible(true);
+                eq(Arrays.equals((byte[]) ask.invoke(null, Arrays.asList(new InetSocketAddress("127.0.0.1", u.getLocalPort())), q, 1), whole), true); w.join(); if (bad[0] != null) throw new Exception(bad[0]);
+            }
+            // the one of this computer, if it says anything: an answer to this question or an error, once, and nothing after somebody has lost interest
+            android.net.DnsResolver r = android.net.DnsResolver.getInstance(); List<Object> got = Collections.synchronizedList(new ArrayList<>()); android.os.CancellationSignal no = new android.os.CancellationSignal();
+            r.rawQuery(null, q, android.net.DnsResolver.FLAG_NO_RETRY, getMainExecutor(), no, new android.net.DnsResolver.Callback<byte[]>() { public void onAnswer(byte[] a, int c) { got.add(a); got.add(c); } public void onError(android.net.DnsResolver.DnsException e) { got.add(e); } });
+            r.query(null, "localhost", android.net.DnsResolver.FLAG_EMPTY, getMainExecutor(), no, new android.net.DnsResolver.Callback<List<InetAddress>>() { public void onAnswer(List<InetAddress> a, int c) { got.add(a); } public void onError(android.net.DnsResolver.DnsException e) { got.add(e); } });
+            for (int i = 0; i < 60 && got.size() < 3; i++) Thread.sleep(50); no.cancel(); int n = got.size(); Thread.sleep(100); eq(got.size(), n);
+            for (Object o : got) if (o instanceof byte[]) { byte[] a = (byte[]) o; eq(a[0] + a[1], 16); eq(a[2] < 0, true); eq(got.contains(a[3] & 15), true); } else if (o instanceof Exception) eq(((Exception) o).getCause() instanceof android.system.ErrnoException || ((android.net.DnsResolver.DnsException) o).code == android.net.DnsResolver.ERROR_PARSE, true);
+            android.util.Log.i("Suite", "the name server: " + got);
+        });
         test("channels with several buffers at once", () -> {
             File f = new File(getFilesDir(), "banyak"); ByteBuffer[] in = new ByteBuffer[40], out = new ByteBuffer[40]; for (int i = 0; i < 40; i++) { in[i] = ByteBuffer.allocateDirect(i * 100); while (in[i].hasRemaining()) in[i].put((byte) (i * 7 + in[i].position())); in[i].flip(); out[i] = i % 2 == 0 ? ByteBuffer.allocate(i * 100) : ByteBuffer.allocateDirect(i * 100); }
             try (FileOutputStream o = new FileOutputStream(f); FileInputStream i = new FileInputStream(f)) { eq(o.getChannel().write(in), 78000L); eq(i.getChannel().read(out), 78000L); eq(i.getChannel().read(new ByteBuffer[] { ByteBuffer.allocate(5) }), -1L); }
@@ -475,7 +495,7 @@ public class Suite extends Activity {
                 try { new DatagramSocket(s.getLocalPort()); eq(1, 2); } catch (BindException e) { }
                 try { x.setSoTimeout(50); x.receive(new DatagramPacket(new byte[9], 9)); eq(1, 2); } catch (SocketTimeoutException e) { }
             }
-            try (MulticastSocket a = new MulticastSocket(5353); MulticastSocket b = new MulticastSocket(5353)) { eq(a.getLocalPort() + b.getLocalPort(), 10706); }
+            try (MulticastSocket a = new MulticastSocket(5353); MulticastSocket b = new MulticastSocket(5353)) { eq(a.getLocalPort() + b.getLocalPort(), 10706); eq(a.getInterface().isAnyLocalAddress(), true); }
             java.nio.channels.Selector q = java.nio.channels.Selector.open();
             try (java.nio.channels.DatagramChannel a = java.nio.channels.DatagramChannel.open(); DatagramSocket b = new DatagramSocket()) {
                 a.socket().bind(new InetSocketAddress(0)); a.configureBlocking(false); a.register(q, java.nio.channels.SelectionKey.OP_READ); eq(q.select(20), 0);

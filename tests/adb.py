@@ -234,6 +234,7 @@ def shell(d):
     for c in ('cat /data/system/packages.xml', 'cp -r /data/system /sdcard/s', 'find /data/system', 'mkdir /data/x', 'rm -r /data/system/apps', 'touch /data/app/x', f'mv /data/data/{REL} /sdcard/r', 'cat /proc/self/fd/9', 'cat /proc/4321/maps', 'sed -i s/a/b/ /data/system/prefs'): no(c, c)
     d.like('closed: pull', 'Permission denied', d.a('pull', f'/data/data/{REL}', d.dir)[1]); d.like('closed: push', 'Permission denied', d.a('push', APK['dev'], f'/data/data/{REL}/x')[1]); d.eq('closed: nothing was written', d.out('ls /sdcard/s /sdcard/r 2>/dev/null'), '')
     d.says('the apps themselves can be read', 0, '^[1-9][0-9]*$', 'shell', f'wc -c < $(pm path {REL} | cut -d: -f2)'); d.says('and pulled', 0, '1 file pulled', 'pull', d.out(f'pm path {REL}').split(':')[1], f'{d.dir}/x.apk')
+    d.eq('chmod', d.out('cd /data/local/tmp; echo a > r; for m in 640 u+x,g-r -x a=r; do chmod $m r; stat -c %a r; done; [ -r r ] && [ ! -w r ] && echo fixed; mkdir -p k/l; echo a > k/l/m; chmod -R go=,u=rwX k; stat -c %a k k/l k/l/m; rm -rf r k; chmod u+y . 2>&1').split('\n'), ['640', '700', '600', '444', 'fixed', '700', '700', '600', "chmod: bad mode 'u+y'"])
     d.says('a place for everybody', 0, '^a$', 'shell', 'mkdir -p /data/local/tmp/q; echo a > /data/local/tmp/q/a; cat /data/local/tmp/q/a; rm -r /data/local/tmp/q')
     d.like('what runs', f'^u0_a85 +4321 .*{REL}$', d.out('ps -A')); d.like('and its state', '^Name:', d.out('cat /proc/4321/status'))
     # run-as

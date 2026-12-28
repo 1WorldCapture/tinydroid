@@ -74,6 +74,9 @@ public class Letters {
             float apart = 0; for (int i = 0; i < 4; i++) apart += p.measureText(t, i, i + 1);
             float whole = p.getRunAdvance(t, 0, 4, 0, 4, true, 4), two = p.getRunAdvance(t, 0, 2, 0, 4, true, 2) + p.getRunAdvance(t, 2, 4, 0, 4, true, 4);
             if (apart == whole || Math.abs(two - whole) > 2) throw new AssertionError(apart + " " + whole + " " + two);
+            // also in a very long line
+            float[] few = new float[14], all = new float[69999]; p.getTextWidths(t + " " + t + " " + t, few); p.getTextWidths(String.join(" ", Collections.nCopies(14000, t)), all);
+            for (int i = 5; i < 9; i++) if (Math.abs(all[all.length - 14 + i] - few[i]) > 0.5f) throw new AssertionError("letter " + i + ": " + all[all.length - 14 + i] + " " + few[i]);
             // lam and alef are one glyph, and the caret goes through its middle
             float[] w = new float[2]; p.getTextWidths("\u0644\u0627", w); eq(w[1], 0f);
             float half = p.getRunAdvance("\u0644\u0627", 0, 2, 0, 2, true, 1); if (half < w[0] * 0.4f || half > w[0] * 0.6f) throw new AssertionError("in the middle of " + w[0] + ": " + half);

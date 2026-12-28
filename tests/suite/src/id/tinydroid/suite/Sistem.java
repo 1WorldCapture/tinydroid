@@ -278,6 +278,20 @@ class Sistem {
             try { android.system.Os.symlink("a", l.getPath()); eq("there twice", ""); } catch (android.system.ErrnoException e) { eq(e.errno, android.system.OsConstants.EEXIST); }
             eq(d.delete(), false); eq(m.delete() && l.delete() && in.delete(), true); eq(a.length(), 5L); eq(a.delete() && d.delete(), true);
         });
+        s.test("who may do what with a file", () -> {
+            File d = new File(s.getFilesDir(), "hak"), a = new File(d, "a"), b = new File(d, "b"), c = new File(s.getCacheDir(), "kode"); String p = a.getPath(); d.mkdirs(); for (File f : new File[] { a, b, c }) f.delete();
+            try (FileOutputStream o = new FileOutputStream(a)) { o.write(new byte[5]); }
+            Os.chmod(p, 0640); if ((Os.stat(p).st_mode & 0777) != 0640) return; // Windows and the browser do not know
+            eq(a.setExecutable(true), true); eq(Os.stat(p).st_mode & 0777, 0740); a.setExecutable(true, false); eq(Os.stat(p).st_mode & 0777, 0751);
+            eq(a.setReadOnly(), true); eq(Os.stat(p).st_mode & 0777, 0551); eq(a.canWrite(), false); eq(a.canRead(), true); try { new FileOutputStream(a).close(); eq("written", ""); } catch (FileNotFoundException e) { eq(e.getMessage().contains("EACCES"), true); } eq(a.length(), 5L);
+            FileDescriptor f = Os.open(p, OsConstants.O_RDONLY, 0); Os.fchmod(f, 0600); eq(Os.fstat(f).st_mode & 0777, 0600); Os.close(f); eq(a.canWrite(), true);
+            Files.setPosixFilePermissions(a.toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-x---")); eq(Os.stat(p).st_mode & 0777, 0750); eq(Files.getPosixFilePermissions(a.toPath()).size(), 5);
+            // what an app makes is for itself only
+            eq(b.createNewFile(), true); eq(Os.stat(b.getPath()).st_mode & 0777, 0600); eq(Os.stat(d.getPath()).st_mode & 0777, 0700);
+            // nobody may write to a file with code from before its first byte on, as Android wants it; so much does not stay in memory
+            byte[] m = new byte[1 << 20]; try (FileOutputStream o = new FileOutputStream(c)) { eq(c.setReadOnly(), true); for (int i = 0; i < 34; i++) o.write(m); } eq(c.length(), 34L << 20); eq(c.canWrite(), false);
+            eq(a.delete() && b.delete() && c.delete() && d.delete(), true);
+        });
         s.test("a local socket with a path", () -> {
             String p = s.getFilesDir() + "/surat"; java.io.FileDescriptor f = android.system.Os.socket(android.system.OsConstants.AF_UNIX, android.system.OsConstants.SOCK_STREAM, 0); new File(p).delete();
             android.net.LocalSocket b = new android.net.LocalSocket(); b.bind(new android.net.LocalSocketAddress(p, android.net.LocalSocketAddress.Namespace.FILESYSTEM));

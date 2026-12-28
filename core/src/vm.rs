@@ -352,6 +352,8 @@ pub trait Host {
     // network: no network unless the platform offers one
     /// Addresses of a name; EAGAIN while the answer is on its way.
     fn resolve(&mut self, _h: &str) -> Result<Vec<Vec<u8>>, i32> { Err(2) }
+    /// The addresses of the servers that are asked for them, with commas between them
+    fn servers(&mut self) -> String { String::new() }
     fn net_socket(&mut self, _family: i32, _ty: i32) -> Result<i32, i32> { Err(13) }
     fn net_connect(&mut self, _h: i32, _ip: &[u8], _port: u16) -> Result<(), i32> { Err(101) }
     /// `to` is for datagrams.

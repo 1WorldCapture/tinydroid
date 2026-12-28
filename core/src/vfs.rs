@@ -16,6 +16,7 @@ pub const ENOTDIR: i32 = 20;
 pub const EISDIR: i32 = 21;
 pub const EINVAL: i32 = 22;
 pub const ESPIPE: i32 = 29;
+pub const EROFS: i32 = 30;
 pub const ENXIO: i32 = 6;
 pub const EPIPE: i32 = 32;
 pub const ENOSYS: i32 = 38;
@@ -64,6 +65,8 @@ pub trait Fs {
     fn remove(&mut self, path: &str, dir: Option<bool>) -> Result<(), i32>;
     fn rename(&mut self, a: &str, b: &str) -> Result<(), i32>;
     fn set_mtime(&mut self, _p: &str, _ms: i64) -> Result<(), i32> { Ok(()) }
+    /// Who may do what with a file or a folder, as far as this storage knows
+    fn set_mode(&mut self, _p: &str, _mode: u32) -> Result<(), i32> { Ok(()) }
     fn readlink(&mut self, _p: &str) -> Result<String, i32> { Err(EINVAL) }
     fn symlink(&mut self, _to: &str, _p: &str) -> Result<(), i32> { Err(EPERM) }
     /// This path without links in it (see links.rs); `last`: also if it is one itself. None: it has none.
@@ -183,7 +186,8 @@ impl Named {
         self.watch.opened(h, c, &q, flags & 3 != 0, new, flags & O_TRUNC != 0);
         Ok(h)
     }
-    fn mkdir_(&mut self, p: &str) -> Result<(), i32> { let (p, link) = self.go(p, false, false, true)?; let p = &*p; if link { return Err(EEXIST); } if !self.below(p).is_empty() { return Err(EEXIST); } let q = self.at(p); self.fs.mkdir(&q)?; if let Some(c) = self.watch.of(&q) { self.watch.folder(&c); } Ok(()) }
+    /// Which folders there are at the very top is decided when the device is made.
+    fn mkdir_(&mut self, p: &str) -> Result<(), i32> { if norm(p).rfind('/') == Some(0) { return Err(if self.dir(p) { EEXIST } else { EROFS }); } let (p, link) = self.go(p, false, false, true)?; let p = &*p; if link { return Err(EEXIST); } if !self.below(p).is_empty() { return Err(EEXIST); } let q = self.at(p); self.fs.mkdir(&q)?; if let Some(c) = self.watch.of(&q) { self.watch.folder(&c); } Ok(()) }
     fn remove_(&mut self, p: &str, dir: Option<bool>) -> Result<(), i32> {
         let (p, link) = self.go(p, false, false, true)?;
         let p = &*p;
@@ -231,6 +235,16 @@ impl Fs for Named {
     fn remove(&mut self, p: &str, dir: Option<bool>) -> Result<(), i32> { let r = self.remove_(p, dir); self.fs.hasty(); r }
     fn rename(&mut self, a: &str, b: &str) -> Result<(), i32> { let r = self.rename_(a, b); self.fs.hasty(); r }
     fn set_mtime(&mut self, p: &str, ms: i64) -> Result<(), i32> { let p = self.go(p, true, false, true)?.0; let q = self.at(&p); self.fs.set_mtime(&q, ms)?; if let Some(c) = self.watch.of(&q) { self.watch.dated(&c); } Ok(()) }
+    fn set_mode(&mut self, p: &str, mode: u32) -> Result<(), i32> {
+        let p = self.go(p, true, false, true)?.0;
+        let q = self.at(&p);
+        let n = norm(&q);
+        // (shared storage does not know such a thing on a phone either)
+        if n.starts_with("/sdcard") || n.starts_with("/storage") { return Ok(()); }
+        self.fs.set_mode(&q, mode)?;
+        if let Some(c) = self.watch.of(&q) { self.watch.dated(&c); }
+        Ok(())
+    }
     fn readlink(&mut self, p: &str) -> Result<String, i32> { let p = self.go(p, false, false, false)?.0; if let Some(t) = self.links.get(&p) { return Ok(t.into()); } let q = self.at(&p); self.fs.readlink(&q) }
     fn symlink(&mut self, to: &str, p: &str) -> Result<(), i32> {
         if to.is_empty() { return Err(ENOENT); }
@@ -1378,6 +1392,7 @@ mod tests {
         assert_eq!(f.list("/data/app/a.b-1").unwrap(), ["base.apk", "lib"]);
         assert_eq!(f.stat("/data/app/a.b-1/lib/../base.apk", true).unwrap().size, 3);
         assert_eq!((f.mkdir("/data/app/a.b-1/lib"), f.open("/data/app/a.b-1", 0, 0)), (Err(EEXIST), Err(EISDIR)));
+        assert_eq!((f.mkdir("/data"), f.mkdir("/new"), f.mkdir("//new/"), f.mkdir("/new/x")), (Err(EEXIST), Err(EROFS), Err(EROFS), Err(ENOENT)));
         let h = f.open("/data/app/a.b-1/lib/arm64/libx.so", 2 | O_CREAT, 0).unwrap();
         f.close(h);
         assert_eq!(f.list("/data/app-lib/a.b").unwrap(), ["libx.so"]);

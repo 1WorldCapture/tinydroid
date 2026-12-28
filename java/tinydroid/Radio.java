@@ -15,10 +15,11 @@ final class Radio {
     /** As in core/src/fw/bits.rs. The computer is the router. */
     static final String IP = "10.0.2.16", GATE = "10.0.2.2";
     private static int number(String ip) { int n = 0, k = 0; for (String s : ip.split("\\.")) n |= Integer.parseInt(s) << 8 * k++; return n; }
-    /** Who the computer asks for names; sockets of apps are sockets of the computer, so they reach them too. */
+    /** Who the computer asks for names, with commas between them. Sockets of apps are sockets of the computer, so they reach them too. */
+    private static native String servers();
     static List<java.net.InetAddress> names() {
         ArrayList<java.net.InetAddress> l = new ArrayList<>();
-        for (String s : SystemProperties.get("tinydroid.dns").split(",")) if (InetAddresses.isNumericAddress(s)) l.add(InetAddresses.parseNumericAddress(s));
+        for (String s : servers().split(",")) if (!s.isEmpty()) l.add(InetAddresses.parseNumericAddress(s));
         return l;
     }
     static LinkProperties link() {

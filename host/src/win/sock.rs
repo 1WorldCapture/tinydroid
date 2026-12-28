@@ -114,8 +114,25 @@ pub fn adopt(s: Sock) -> Sock {
         n
     }
 }
-/// Which servers Windows asks for names is not looked up: apps that would go there by themselves ask Windows like all others.
-pub fn resolvers() -> String { String::new() }
+/// The servers that this computer asks for names
+pub fn resolvers() -> Vec<[u8; 4]> {
+    let f = far("iphlpapi.dll", c"GetNetworkParams");
+    if f == 0 { return vec![]; }
+    let f: unsafe extern "system" fn(*mut u64, *mut u32) -> u32 = unsafe { std::mem::transmute(f) };
+    let (mut b, mut n, mut v) = (vec![0u64; 128], 1024, vec![]);
+    unsafe {
+        // (111: there is more to say)
+        if f(b.as_mut_ptr(), &mut n) == 111 { b.resize(n as usize / 8 + 1, 0); }
+        if f(b.as_mut_ptr(), &mut n) != 0 { return v; }
+        // FIXED_INFO: two names of 132 bytes and a pointer, then the servers. Each one begins with the place of the next one, and its address in letters follows
+        let mut p = (b.as_ptr() as *const u8).add(272);
+        while !p.is_null() && v.len() < 3 {
+            if let Ok(a) = std::ffi::CStr::from_ptr(p.add(8) as *const _).to_string_lossy().parse::<std::net::Ipv4Addr>() { if !a.is_unspecified() { v.push(a.octets()); } }
+            p = *(p as *const *const u8);
+        }
+    }
+    v
+}
 /// How a connection that was started ended: an error number, 0 if it is there, None while it is on its way.
 pub fn connected(s: Sock) -> Option<i32> {
     // WSAPoll kept quiet about refused connections for ten years; select always told

@@ -402,7 +402,9 @@ impl Sh {
     }
     pub fn set(&mut self, k: &str, v: &str) { self.vars.insert(k.into(), v.into()); }
     /// These and no others: name=value
-    pub fn environment(&mut self, l: Vec<String>) { self.vars.clear(); self.exported.clear(); for x in l { if let Some((n, v)) = x.split_once('=') { self.set(n, v); self.exported.insert(n.into()); } } }
+    pub fn environment(&mut self, l: Vec<String>) { self.vars.clear(); self.exported.clear(); self.inherit(l); }
+    /// These as well
+    pub fn inherit(&mut self, l: Vec<String>) { for x in l { if let Some((n, v)) = x.split_once('=') { self.set(n, v); self.exported.insert(n.into()); } } }
     /// Words to arguments: variables, commands, arithmetic, spaces, patterns.
     async fn fields(&mut self, w: &Word, fd: &Fds, split: bool) -> Result<Vec<Vec<(char, bool)>>, String> {
         let mut out: Vec<Vec<(char, bool)>> = vec![];

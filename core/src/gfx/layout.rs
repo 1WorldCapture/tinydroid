@@ -30,11 +30,11 @@ pub struct Look { pub at: usize, pub mask: u32, /* joiners are looked past */ pu
 pub struct Tables { pub subst: usize, pub place: usize, classes: usize, attach: usize, sets: usize }
 
 /// The text of one font and one script while its lookups are applied
-pub struct Work<'a> { pub f: &'a Font, pub t: Tables, pub v: Vec<Glyph>, pub p: Vec<Place>, pub back: bool, i: usize, now: Look, props: u32, pos: bool, deep: u32, count: u32, serial: u8 }
+pub struct Work<'a> { pub f: &'a Font, pub t: Tables, pub v: Vec<Glyph>, pub p: Vec<Place>, pub back: bool, i: usize, now: Look, props: u32, pos: bool, deep: u32, /* a broken font could go on for ever: so many lookups may still be tried, and so many glyphs may there be */ left: usize, most: usize, serial: u8 }
 
 fn bits(v: u16) -> usize { v.count_ones() as usize * 2 }
 impl<'a> Work<'a> {
-    pub fn new(f: &'a Font, t: Tables, v: Vec<Glyph>, back: bool) -> Work<'a> { Work { f, t, v, p: vec![], back, i: 0, now: Look { at: 0, mask: 0, zwnj: true, zwj: true, syllable: false }, props: 0, pos: false, deep: 0, count: 0, serial: 0 } }
+    pub fn new(f: &'a Font, t: Tables, v: Vec<Glyph>, back: bool) -> Work<'a> { let n = v.len().max(16); Work { f, t, v, p: vec![], back, i: 0, now: Look { at: 0, mask: 0, zwnj: true, zwj: true, syllable: false }, props: 0, pos: false, deep: 0, left: n.saturating_mul(1024), most: n.saturating_mul(8).max(1 << 14), serial: 0 } }
     fn u(&self, o: usize) -> usize { u16b(self.f.d, o) as usize }
     fn n(&self, o: usize) -> i32 { i16b(self.f.d, o) as i32 }
     /// The font says what kind a glyph is; without that the character does
@@ -128,9 +128,8 @@ impl<'a> Work<'a> {
     }
     /// Applies it at the present place: the first part of it that fits counts.
     fn once(&mut self, l: usize) -> bool {
-        self.count += 1;
-        // (a broken font could go on for ever)
-        if self.count > 200_000 || self.v.len() > 1 << 16 { return false; }
+        if self.left == 0 || self.v.len() > self.most { return false; }
+        self.left -= 1;
         let (k, n) = (self.u(l), self.u(l + 4));
         for i in 0..n {
             let (mut k, mut o) = (k, l + self.u(l + 6 + i * 2));

@@ -240,15 +240,14 @@ pub fn inet_bytes(vm: &Vm, o: Ref) -> Vec<u8> {
 
 /// Addresses of a name. Without network a phone says no after a moment, and by then its main thread, which is many
 /// times as fast as ours, has drawn the page that asked. Some apps lose their error message if it comes before
-/// that page. So a no takes 25 ms (or as many as tinydroid.dns says, for tests) and waits until the main thread has
-/// no message left, for ten seconds at most; for one if that thread waits for something else, maybe for this.
+/// that page. So a no takes 25 ms and waits until the main thread has no message left, for ten seconds at most; for
+/// one if that thread waits for something else, maybe for this.
 pub fn resolve(vm: &mut Vm, h: &str) -> Result<Vec<Vec<u8>>, i32> {
     let r = vm.host.resolve(h);
     if r != Err(EAGAIN) { vm.ext.files.trail.add(format!("name {h}: {}", match &r { Ok(l) => format!("{} addresses", l.len()), Err(e) => format!("error {e}") })); }
     if r != Err(2) || vm.t().id == vm.main_tid || !vm.props.iter().any(|p| p.0 == "tinydroid.net" && p.1 == "false") { return r; }
     let now = vm.host.now();
-    let ms = vm.props.iter().find(|p| p.0 == "tinydroid.dns").and_then(|p| p.1.parse().ok()).unwrap_or(25u64) * 1_000_000;
-    let most = ms + match vm.threads[vm.main_tid as usize].as_ref().map_or(Wait::Never, |t| t.wait) { Wait::None => 10, Wait::Poll(_) | Wait::Never => 0, _ => 1 } * 1_000_000_000;
+    let most = 25_000_000 + match vm.threads[vm.main_tid as usize].as_ref().map_or(Wait::Never, |t| t.wait) { Wait::None => 10, Wait::Poll(_) | Wait::Never => 0, _ => 1 } * 1_000_000_000;
     let l = &mut vm.ext.fw.asked;
     match l.iter().position(|x| x.0 == h) {
         None => { l.push((h.into(), now)); Err(EAGAIN) }
@@ -327,14 +326,16 @@ pub fn register(n: &mut Nats) {
     n.n("stat", |vm, a| { let p = path(vm, a.r(1))?; let s = sys!(vm, "stat", crate::a64::proc::stat_path(vm, &p, true)); Ok(stat_obj(vm, s) as u64) });
     n.n("lstat", |vm, a| { let p = path(vm, a.r(1))?; let s = sys!(vm, "lstat", crate::a64::proc::stat_path(vm, &p, false)); Ok(stat_obj(vm, s) as u64) });
     n.n("fstat", |vm, a| { let s = sys!(vm, "fstat", vm.ext.files.fstat(fd_int(vm, a.r(1)))); Ok(stat_obj(vm, s) as u64) });
-    n.n("access", |vm, a| { let p = path(vm, a.r(1))?; sys!(vm, "access", crate::a64::proc::stat_path(vm, &p, true)); if a.i(2) & 2 != 0 && (p.starts_with("/system") || p.starts_with("/apex")) { return errno(vm, "access", 30); } Ok(1) });
+    n.n("access", |vm, a| { let p = path(vm, a.r(1))?; sys!(vm, "access", crate::a64::proc::may(vm, &p, a.i(2))); Ok(1) });
+    n.n("chmod", |vm, a| { let p = path(vm, a.r(1))?; sys!(vm, "chmod", crate::a64::proc::chmod(vm, &p, a.u(2))); Ok(0) });
+    n.n("fchmod", |vm, a| { let fd = fd_int(vm, a.r(1)); sys!(vm, "fchmod", crate::a64::proc::fchmod(vm, fd, a.u(2))); Ok(0) });
     n.n("mkdir", |vm, a| { let p = path(vm, a.r(1))?; let t = vm.t().id; vm.ext.files.fs.patience(t); sys!(vm, "mkdir", vm.ext.files.fs.mkdir(&p)); Ok(0) });
     n.n("remove", |vm, a| { let p = path(vm, a.r(1))?; let t = vm.t().id; vm.ext.files.fs.patience(t); sys!(vm, "remove", vm.ext.files.fs.remove(&p, None)); Ok(0) });
     n.n("unlink", |vm, a| { let p = path(vm, a.r(1))?; let t = vm.t().id; vm.ext.files.fs.patience(t); sys!(vm, "unlink", vm.ext.files.fs.remove(&p, Some(false))); Ok(0) });
     n.n("rename", |vm, a| { let p = path(vm, a.r(1))?; let q = path(vm, a.r(2))?; let t = vm.t().id; vm.ext.files.fs.patience(t); sys!(vm, "rename", vm.ext.files.fs.rename(&p, &q)); Ok(0) });
     n.n("readlink", |vm, a| { let p = path(vm, a.r(1))?; let s = sys!(vm, "readlink", match crate::a64::proc::proc_link(vm, &p) { Some(s) => Ok(s), None => vm.ext.files.fs.readlink(&p) }); Ok(vm.str_new(&s) as u64) });
     n.n("realpath", |vm, a| { let p = path(vm, a.r(1))?; sys!(vm, "realpath", crate::a64::proc::stat_path(vm, &p, true)); let s = vm.ext.files.real(&p); Ok(vm.str_new(&s) as u64) });
-    for s in ["chmod", "chown", "lchown", "fchmod", "fchown", "setsockoptLinger", "setsockoptByte", "setsockoptGroupReq", "setsockoptIpMreqn", "madvise", "msync", "mlock", "munlock", "setenv", "unsetenv", "kill", "tcdrain", "prctl"] { n.n(s, |_, _| Ok(0)); }
+    for s in ["chown", "lchown", "fchown", "setsockoptLinger", "setsockoptByte", "setsockoptGroupReq", "setsockoptIpMreqn", "madvise", "msync", "mlock", "munlock", "tcdrain", "prctl"] { n.n(s, |_, _| Ok(0)); }
     n.n("ftruncate", |vm, a| { let fd = fd_int(vm, a.r(1)); let f = sys!(vm, "ftruncate", vm.ext.files.get(fd)); let h = if let FKind::File(h) = f.borrow().kind { h } else { return errno(vm, "ftruncate", EINVAL) }; sys!(vm, "ftruncate", vm.ext.files.fs.truncate(h, a.j(2) as u64)); Ok(0) });
     n.n("posix_fallocate", |_, _| Ok(0));
     for s in ["fsync", "fdatasync"] { n.n(s, |vm, a| { let fd = fd_int(vm, a.r(1)); match crate::fw::proxy::native(vm, |vm, new| crate::fw::proxy::sync(vm, fd, new))? { Ok(_) => Ok(0), Err(e) => errno(vm, "fsync", e) } }); }
@@ -381,19 +382,23 @@ pub fn register(n: &mut Nats) {
     });
     n.n("munmap", |vm, a| { let p = a.j(1) as u64; if vm.ext.nmem.contains_key(&p) { crate::nfree(vm, p); } else { vm.ext.files.fs.unmap(p as usize as *mut u8, a.j(3) as usize); } Ok(0) });
     n.n("getpid", |_, _| Ok(4321));
+    n.n("kill", |vm, a| if crate::fw::os::kill(vm, a.i(1), a.i(2))? { Ok(0) } else { errno(vm, "kill", 3) });
     n.n("getppid", |_, _| Ok(1));
     n.n("gettid", |vm, _| Ok(vm.tid() as u64));
     n.n("getuid", |vm, _| Ok(vm.ext.uid() as u64));
     n.n("geteuid", |vm, _| Ok(vm.ext.uid() as u64));
     n.n("getgid", |vm, _| Ok(vm.ext.uid() as u64));
     n.n("getegid", |vm, _| Ok(vm.ext.uid() as u64));
-    n.n("getenv", |vm, a| {
-        let k = vm.str_get(a.r(1));
-        let v = match k.as_str() { "ANDROID_ROOT" => "/system", "ANDROID_DATA" => "/data", "ANDROID_STORAGE" => "/storage", "EXTERNAL_STORAGE" => "/sdcard", "ANDROID_ART_ROOT" => "/apex/com.android.art", "ANDROID_I18N_ROOT" => "/apex/com.android.i18n", "ANDROID_TZDATA_ROOT" => "/apex/com.android.tzdata", "ANDROID_RUNTIME_ROOT" => "/apex/com.android.runtime",
-            "PATH" => "/system/bin:/system/xbin", "TMPDIR" => "/data/local/tmp", "BOOTCLASSPATH" => "/system/framework/framework.jar", _ => return Ok(0) };
-        Ok(vm.str_new(v) as u64)
+    n.n("getenv", |vm, a| { let k = path(vm, a.r(1))?; let v = crate::a64::proc::environ(vm).iter().find_map(|s| s.strip_prefix(&k)?.strip_prefix('=').map(String::from)); Ok(v.map_or(0, |v| vm.str_new(&v)) as u64) });
+    n.n("environ", |vm, _| { let v = crate::a64::proc::environ(vm); Ok(vm.arr_strs(&v) as u64) });
+    // (name, value, may it replace another one?)
+    n.n("setenv", |vm, a| {
+        let (k, v) = (path(vm, a.r(1))?, path(vm, a.r(2))?);
+        if k.is_empty() || k.contains('=') { return errno(vm, "setenv", EINVAL); }
+        if a.z(3) || !crate::a64::proc::environ(vm).iter().any(|s| s.strip_prefix(&k).is_some_and(|r| r.starts_with('='))) { crate::a64::proc::set_environ(vm, &k, Some(&v)); }
+        Ok(0)
     });
-    n.n("environ", |vm, _| Ok(vm.arr_strs(&["ANDROID_ROOT=/system".into(), "ANDROID_DATA=/data".into(), "PATH=/system/bin:/system/xbin".into()]) as u64));
+    n.n("unsetenv", |vm, a| { let k = path(vm, a.r(1))?; if k.is_empty() || k.contains('=') { return errno(vm, "unsetenv", EINVAL); } crate::a64::proc::set_environ(vm, &k, None); Ok(0) });
     let pw: NativeFn = |vm, _| {
         let c = vm.boot("Landroid/system/StructPasswd;");
         let o = vm.heap.new_obj(c);
@@ -481,7 +486,20 @@ pub fn register(n: &mut Nats) {
     });
     /// Bytes of an android.system.UnixSocketAddress.
     fn sun_path(vm: &Vm, a: Ref) -> Option<Vec<u8>> { if a == 0 || vm.cls(vm.heap.class_of(a)).desc() != b"Landroid/system/UnixSocketAddress;" { return None; } let p = vm.get_field(a, "sun_path") as Ref; if p == 0 { None } else { Some(vm.heap.bytes(p).to_vec()) } }
-    n.n("connect(Ljava/io/FileDescriptor;Ljava/net/SocketAddress;)V", |vm, a| { let fd = fd_int(vm, a.r(1)); let r = match sun_path(vm, a.r(2)) { Some(p) => vm.ext.files.unix_connect(fd, &p), None => Err(111) }; wake_io(vm); match r { Ok(()) => Ok(0), Err(e) => errno(vm, "connect", e) } });
+    n.n("connect(Ljava/io/FileDescriptor;Ljava/net/SocketAddress;)V", |vm, a| {
+        if a.r(2) != 0 && vm.cls(vm.heap.class_of(a.r(2))).desc() == b"Ljava/net/InetSocketAddress;" {
+            let h = vm.get_field(a.r(2), "holder") as Ref;
+            let (ip, port) = (vm.get_field(h, "addr") as Ref, vm.get_field(h, "port") as u32);
+            // (a datagram socket and no port: somebody only wants to know whether there is a way, and Windows calls that a mistake)
+            if port == 0 && ip != 0 && inet_bytes(vm, ip).len() == 4 { return Ok(0); }
+            let m = vm.method(vm.heap.class_of(a.r(0)), "connect", "(Ljava/io/FileDescriptor;Ljava/net/InetAddress;I)V");
+            return Err(Trap::call(m, &[a.r(0), a.r(1), ip, port]));
+        }
+        let fd = fd_int(vm, a.r(1));
+        let r = match sun_path(vm, a.r(2)) { Some(p) => vm.ext.files.unix_connect(fd, &p), None => Err(111) };
+        wake_io(vm);
+        match r { Ok(()) => Ok(0), Err(e) => errno(vm, "connect", e) }
+    });
     n.n("listen", |vm, a| { let fd = fd_int(vm, a.r(1)); match crate::a64::proc::listen(vm, fd) { Ok(()) => Ok(0), Err(e) => errno(vm, "listen", e) } });
     n.n("accept", |vm, a| {
         let fd = fd_int(vm, a.r(1));
@@ -512,6 +530,8 @@ pub fn register(n: &mut Nats) {
     n.n("setsockoptInt", |vm, a| { let fd = fd_int(vm, a.r(1)); if a.i(2) == 1 && matches!(a.i(3), 2 | 15) && a.i(4) != 0 { if let Ok(f) = vm.ext.files.get(fd) { if let FKind::Net(h) = f.borrow().kind { vm.host.net_share(h); } } } vm.ext.files.set_option(fd, a.i(2), a.i(3), a.u(4) as u64); Ok(0) });
     n.n("setsockoptTimeval", |vm, a| { let (fd, t) = (fd_int(vm, a.r(1)), a.r(4)); let ms = if t == 0 { 0 } else { vm.get_field(t, "tv_sec") * 1000 + vm.get_field(t, "tv_usec").div_ceil(1000) }; vm.ext.files.set_option(fd, a.i(2), a.i(3), ms); Ok(0) });
     n.n("shutdown", |vm, a| { let fd = fd_int(vm, a.r(1)); if let Ok(f) = vm.ext.files.get(fd) { let h = if let FKind::Net(h) = f.borrow().kind { Some(h) } else { None }; match h { Some(h) => vm.host.net_shut(h, a.i(2)), None => { f.borrow_mut().shut(a.i(2)); wake_io(vm); } } } Ok(0) });
+    // (which network goes a datagram to a group through? Nobody has said)
+    n.n("getsockoptInAddr", |vm, _| Ok(inet(vm, None, &[0; 4]) as u64));
     n.n("getsockoptLinger", |vm, _| { let c = vm.boot("Landroid/system/StructLinger;"); Ok(vm.heap.new_obj(c) as u64) });
     n.n("getsockoptTimeval", |vm, a| { let (fd, c) = (fd_int(vm, a.r(1)), vm.boot("Landroid/system/StructTimeval;")); let ms = vm.ext.files.option(fd, a.i(2), a.i(3)).unwrap_or(0); let o = vm.heap.new_obj(c); vm.set_field(o, "tv_sec", ms / 1000); vm.set_field(o, "tv_usec", ms % 1000 * 1000); Ok(o as u64) });
     fn sockname(vm: &mut Vm, a: A, peer: bool) -> NRes {
@@ -634,8 +654,9 @@ pub fn register(n: &mut Nats) {
     n.n("canonicalize0", |vm, a| { let p = path(vm, a.r(1))?; let s = vm.ext.files.behind(&p).unwrap_or_else(|| vm.ext.files.real(&p)); Ok(vm.str_new(&s) as u64) });
     n.n("getLastModifiedTime0", |vm, a| { let p = fpath(vm, a.r(1)); Ok(crate::a64::proc::stat_path(vm, &p, true).map_or(0, |s| s.mtime as u64)) });
     n.n("getLength0", |vm, a| { let p = fpath(vm, a.r(1)); Ok(crate::a64::proc::stat_path(vm, &p, true).map_or(0, |s| s.size)) });
-    n.n("setPermission0", |_, _| Ok(1));
-    n.n("setReadOnly0", |_, _| Ok(1));
+    fn rights(vm: &mut Vm, f: Ref, new: impl Fn(u32) -> u32) -> NRes { let p = fpath(vm, f); Ok(crate::a64::proc::stat_path(vm, &p, true).and_then(|s| crate::a64::proc::chmod(vm, &p, new(s.mode))).is_ok() as u64) }
+    n.n("setPermission0", |vm, a| { let (bits, on) = (a.u(2) * if a.z(4) { 0o100 } else { 0o111 }, a.z(3)); rights(vm, a.r(1), |m| if on { m | bits } else { m & !bits }) });
+    n.n("setReadOnly0", |vm, a| rights(vm, a.r(1), |m| m & !0o222));
     n.n("setLastModifiedTime0", |vm, a| { let p = fpath(vm, a.r(1)); Ok(vm.ext.files.fs.set_mtime(&p, a.j(2)).is_ok() as u64) });
     n.n("createFileExclusively0", |vm, a| {
         let p = path(vm, a.r(1))?;
@@ -647,6 +668,15 @@ pub fn register(n: &mut Nats) {
     n.n("list0", |vm, a| { let p = fpath(vm, a.r(1)); Ok(match vm.ext.files.list(&p) { Ok(v) => vm.arr_strs(&v) as u64, Err(_) => 0 }) });
     n.n("createDirectory0", |vm, a| { let p = fpath(vm, a.r(1)); Ok(vm.ext.files.fs.mkdir(&p).is_ok() as u64) });
     n.n("getSpace0", |vm, a| { let (f, t) = vm.ext.files.fs.space(); Ok(if a.i(2) == 0 { t } else { f }) });
+    // java.util.prefs keeps its settings in files with a lock, and a timer writes them every 30 s: what it does not expect there ends the app
+    n.class("Ljava/util/prefs/FileSystemPreferences;");
+    n.n("chmod", |vm, a| { let p = path(vm, a.r(0))?; Ok(crate::a64::proc::chmod(vm, &p, a.u(1)).err().unwrap_or(0) as u64) });
+    n.n("lockFile0", |vm, a| {
+        let p = path(vm, a.r(0))?;
+        vm.ext.files.patient = Some(vm.t().id);
+        match crate::a64::proc::open_path(vm, &p, if a.z(2) { 0 } else { 1 | O_CREAT }, a.u(1)) { Err(SOON) => Err(soon(vm)), r => Ok(vm.arr_ints(&r.map_or_else(|e| [0, e], |fd| [fd, 0])) as u64) }
+    });
+    n.n("unlockFile0", |vm, a| Ok(crate::a64::proc::close(vm, a.i(0)).err().unwrap_or(0) as u64));
     n.class("Landroid/os/SharedMemory;");
     n.n("nCreate", |vm, a| { let fd = sys!(vm, "SharedMemory", shared(vm, a.u(1) as u64)); Ok(new_fd(vm, fd) as u64) });
     n.n("nGetSize", |vm, a| { let fd = fd_int(vm, a.r(0)); Ok(shared_size(vm, fd).map_or(-1i32 as u32 as u64, |n| n)) });

@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::CString;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 
 /// What is mapped where, so that memory can be given back without losing data.
 #[derive(Clone, Copy)]
@@ -258,6 +258,9 @@ impl HostFs {
     fn link(&self, p: &str) -> Option<std::path::PathBuf> { if self.inside(p) { std::fs::read_link(p).ok() } else { None } }
     /// All handles on this file are handles on another one from now on.
     fn swap(&mut self, ino: (u64, u64), to: &str, ram: bool) {
+        // whoever writes a program often lets nobody write to it before the first byte
+        let shut = std::fs::metadata(to).ok().map(|m| m.permissions()).filter(|p| p.readonly());
+        if shut.is_some() { let _ = std::fs::set_permissions(to, std::fs::Permissions::from_mode(0o600)); }
         for f in self.fds.iter_mut().flatten() {
             let mut s: libc::stat = unsafe { std::mem::zeroed() };
             if unsafe { libc::fstat(f.fd, &mut s) } != 0 || (s.st_dev as u64, s.st_ino as u64) != ino { continue; }
@@ -266,6 +269,7 @@ impl HostFs {
                 if n >= 0 { libc::dup3(n, f.fd, libc::O_CLOEXEC); libc::close(n); f.ram = ram; }
             }
         }
+        if let Some(p) = shut { let _ = std::fs::set_permissions(to, p); }
     }
     /// A file in memory goes to the disk after all; a link in its place says where it is.
     fn spill(&mut self, h: u32) -> Result<(), i32> {
@@ -334,6 +338,8 @@ impl HostFs {
     fn st(m: &std::fs::Metadata) -> Stat { Stat { mode: m.permissions().mode(), size: m.len(), mtime: m.mtime() * 1000 + m.mtime_nsec() / 1_000_000, ino: number(m.dev(), m.ino()), nlink: m.nlink() as u32 } }
     fn fd(&self, h: u32) -> Result<i32, i32> { self.fds.get(h as usize).and_then(|f| f.as_ref()).map(|f| f.fd).ok_or(EBADF) }
 }
+/// What an app makes in its own folder is for itself only, as on a phone: ssh and tmux refuse to work with anything else.
+fn most(p: &str) -> u32 { if p.starts_with("/data/user") { 0o700 } else { 0o777 } }
 /// What was bound to this path, or to a folder above it
 fn lent(m: &HashMap<String, String>, p: &str) -> Option<String> {
     if m.is_empty() { return None; }
@@ -366,7 +372,6 @@ fn memory(data: &str) -> Option<(String, u64)> {
             continue;
         }
         // everybody can write there: only a folder that is ours alone will do
-        use std::os::unix::fs::DirBuilderExt;
         let _ = std::fs::DirBuilder::new().mode(0o700).create(&d);
         if !std::fs::symlink_metadata(&d).map_or(false, |m| m.is_dir() && m.uid() == me && m.mode() & 0o77 == 0) { continue; }
         // what belongs to a device that somebody has deleted goes
@@ -411,10 +416,12 @@ impl Fs for HostFs {
         if !w && flags & 3 != 0 { return Err(30); }
         let there = std::fs::metadata(&p);
         if there.as_ref().is_ok_and(|m| m.is_dir()) { return Err(EISDIR); }
+        // root could write to it all the same, but no app is root
+        if flags & 3 != 0 && there.as_ref().is_ok_and(|m| m.permissions().readonly()) { return Err(EACCES); }
         // creation flags are the same on every Linux, the rest is ours
         let f = (flags & (3 | O_CREAT | O_EXCL | O_TRUNC)) | libc::O_CLOEXEC;
         let (q, k) = (CString::new(p.clone()).map_err(|_| EINVAL)?, ahead::key(p.as_bytes()));
-        let fd = match ahead::open(k, q.as_bytes_with_nul(), [f as u32, mode | 0o600, 0], there.is_err() && flags & O_CREAT == 0, plain) { Ok(fd) => fd as i32, Err(ahead::LATER) => return Err(SOON), Err(e) => { unsafe { *libc::__errno_location() = e as i32; } -1 } };
+        let fd = match ahead::open(k, q.as_bytes_with_nul(), [f as u32, (mode | 0o600) & most(path), 0], there.is_err() && flags & O_CREAT == 0, plain) { Ok(fd) => fd as i32, Err(ahead::LATER) => return Err(SOON), Err(e) => { unsafe { *libc::__errno_location() = e as i32; } -1 } };
         if fd >= 0 { ahead::note(k, flags & (3 | O_CREAT) != 0); }
         if std::env::var("TINYDROID_FILES").is_ok() { println!("file {} {path} {}", if fd < 0 { "none" } else { "open" }, std::fs::metadata(&p).map_or(0, |m| m.len())); }
         if fd < 0 { return Err(last()); }
@@ -474,7 +481,7 @@ impl Fs for HostFs {
     }
     fn sync(&mut self) { for (_, (d, _)) in std::mem::take(&mut self.later) { unsafe { libc::sync_file_range(d, 0, 0, 2); libc::close(d); } } }
     fn list(&mut self, path: &str) -> Result<Vec<String>, i32> { self.letters(path, true); let mut v = names(&self.real(path).0)?; if crate::vault::above(path) { v.retain(|n| !crate::vault::ours(&format!("{}/{n}", norm(path)))); } let pre = format!("{}/", norm(path)); v.extend(self.extra.keys().filter_map(|k| k.strip_prefix(&pre)).filter(|k| !k.contains('/')).map(|k| k.to_string())); if self.pc.is_some() && matches!(pre.as_str(), "/sdcard/" | "/storage/emulated/0/") { v.push("Computer".into()); } v.sort(); v.dedup(); Ok(v) }
-    fn mkdir(&mut self, path: &str) -> Result<(), i32> { let (p, w) = self.real(path); if !w { return Err(30); } std::fs::create_dir(p).map_err(e) }
+    fn mkdir(&mut self, path: &str) -> Result<(), i32> { let (p, w) = self.real(path); if !w { return Err(30); } std::fs::DirBuilder::new().mode(most(path)).create(p).map_err(e) }
     fn remove(&mut self, path: &str, dir: Option<bool>) -> Result<(), i32> {
         let (p, w) = self.real(path);
         if !w { return Err(30); }
@@ -490,6 +497,14 @@ impl Fs for HostFs {
     }
     fn rename(&mut self, a: &str, b: &str) -> Result<(), i32> { if crate::vault::above(a) { return Err(16); } let (a, w) = self.real(a); let (b, x) = self.real(b); if !w || !x { return Err(30); } self.shift(&a, &b) }
     fn set_mtime(&mut self, p: &str, ms: i64) -> Result<(), i32> { let f = std::fs::File::open(self.real(p).0).map_err(e)?; f.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_millis(ms.max(0) as u64)).map_err(e) }
+    fn set_mode(&mut self, p: &str, mode: u32) -> Result<(), i32> {
+        let (p, w) = self.real(p);
+        if !w { return Err(30); }
+        let m = std::fs::metadata(&p).map_err(e)?;
+        // nobody else on this computer may write there because an app says so, and what is in a folder has to go when the app goes
+        let mode = mode & 0o755 | if m.is_dir() { 0o700 } else { 0 };
+        if m.mode() & 0o777 == mode { Ok(()) } else { std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).map_err(e) }
+    }
     fn readlink(&mut self, p: &str) -> Result<String, i32> { let p = self.real(p).0; if self.inside(&p) { return Err(EINVAL); } std::fs::read_link(p).map(|p| p.to_string_lossy().into_owned()).map_err(e) }
     fn map(&mut self, h: u32, off: u64, len: usize, write: bool, shared: bool) -> Result<*mut u8, i32> {
         let pg = off & 4095;

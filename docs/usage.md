@@ -77,7 +77,7 @@ Android Studio, Gradle, Flutter and React Native find the device as soon as `adb
 | Packages | `install`, `install-multiple`, `uninstall`, `pm`, `cmd package` |
 | Tests | `am instrument`, if the test is signed with the same key as the app |
 | Input and views | `input`, `monkey`, `uiautomator dump`, `UiAutomation`, for debuggable apps |
-| Ports | `forward` and `reverse`. As in the official emulator, an app reaches the computer as `10.0.2.2` |
+| Ports | `forward` and `reverse`. As in the official emulator, an app reaches the computer as `10.0.2.2`, and a name server that runs on the computer itself as `10.0.2.3` |
 | Looking | `logcat`, `dumpsys`, `screencap`, `settings`, `wm`, `top`, and about a hundred Unix commands |
 
 `screencap` leaves windows black that forbid pictures, as on a phone.

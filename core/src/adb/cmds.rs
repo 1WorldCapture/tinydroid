@@ -73,6 +73,28 @@ pub fn opts(a: &[String], with: &str) -> (Vec<(char, String)>, Vec<String>) {
     (o, r)
 }
 pub fn mode_text(m: u32) -> String { let t = match m & 0o170000 { 0o040000 => 'd', 0o120000 => 'l', 0o020000 => 'c', 0o140000 => 's', 0o010000 => 'p', _ => '-' }; std::iter::once(t).chain((0..9).map(|i| if m >> (8 - i) & 1 != 0 { b"rwxrwxrwx"[i] as char } else { '-' })).collect() }
+/// What chmod makes of these rights: a number, or u+x,go=r and the like. None: nobody says it like that.
+fn rights(s: &str, old: u32) -> Option<u32> {
+    if s.starts_with(|c: char| c.is_ascii_digit()) { return u32::from_str_radix(s, 8).ok().filter(|m| *m <= 0o7777); }
+    let mut m = old & 0o7777;
+    for part in s.split(',') {
+        let at = part.find(['+', '-', '='])?;
+        let who = part[..at].chars().try_fold(0, |w, c| Some(w | match c { 'u' => 0o700, 'g' => 0o70, 'o' => 7, 'a' => 0o777, _ => return None }))?;
+        let who = if at == 0 { 0o777 } else { who };
+        let mut how = '+';
+        for c in part[at..].chars() {
+            let bits = who & match c {
+                '+' | '-' => { how = c; continue; }
+                '=' => { m &= !who; how = '+'; continue; }
+                'r' => 0o444, 'w' => 0o222, 'x' => 0o111, 'X' => if old & 0o170000 == S_DIR || old & 0o111 != 0 { 0o111 } else { 0 },
+                's' | 't' => 0,
+                _ => return None,
+            };
+            if how == '+' { m |= bits; } else { m &= !bits; }
+        }
+    }
+    Some(m)
+}
 /// Seconds east of Greenwich where the device is, at that moment
 pub fn zone(cx: &Cx, at: i64) -> i64 { crate::zone::offset(cx.vm(), at) }
 fn stamp(cx: &Cx, ms: i64) -> String { let t = ms.div_euclid(1000); let d = date(t + zone(cx, t)); format!("{:04}-{:02}-{:02} {:02}:{:02}", d[0], d[1], d[2], d[3], d[4]) }
@@ -172,7 +194,7 @@ fn test(cx: &Cx, sh: &Sh, a: &[String], fd: &Fds) -> Result<bool, String> {
         [x] => !x.is_empty(),
         ["-n", x] => !x.is_empty(), ["-z", x] => x.is_empty(),
         ["-t", x] => match x { "0" | "1" => fd.o.tty(), _ => fd.e.tty() },
-        [o, p] => { let r = stat(cx, &sh.path(p), !matches!(o, "-L" | "-h")); let k = r.map_or(0, |s| s.mode & 0o170000); match o { "-e" | "-r" | "-w" | "-a" => r.is_ok(), "-x" => r.map_or(false, |s| s.mode & 0o111 != 0) || find(cx, p.rsplit('/').next().unwrap()).as_deref() == Some(p), "-f" => k == 0o100000, "-d" => k == 0o040000, "-s" => r.map_or(false, |s| s.size > 0), "-L" | "-h" => k == 0o120000, "-c" => k == 0o020000, "-b" | "-p" | "-S" => false, _ => return Err(format!("{o}: unexpected operator")) } }
+        [o, p] => { let r = stat(cx, &sh.path(p), !matches!(o, "-L" | "-h")); let k = r.map_or(0, |s| s.mode & 0o170000); match o { "-e" | "-a" => r.is_ok(), "-r" | "-w" => r.is_ok() && crate::a64::proc::may(cx.vm(), &sh.path(p), if o == "-r" { 4 } else { 2 }).is_ok(), "-x" => r.map_or(false, |s| s.mode & 0o111 != 0) || find(cx, p.rsplit('/').next().unwrap()).as_deref() == Some(p), "-f" => k == 0o100000, "-d" => k == 0o040000, "-s" => r.map_or(false, |s| s.size > 0), "-L" | "-h" => k == 0o120000, "-c" => k == 0o020000, "-b" | "-p" | "-S" => false, _ => return Err(format!("{o}: unexpected operator")) } }
         [x, "=" | "==", y] => x == y, [x, "!=", y] => x != y, [x, "<", y] => x < y, [x, ">", y] => x > y,
         [x, "-eq", y] => n(x)? == n(y)?, [x, "-ne", y] => n(x)? != n(y)?, [x, "-lt", y] => n(x)? < n(y)?, [x, "-le", y] => n(x)? <= n(y)?, [x, "-gt", y] => n(x)? > n(y)?, [x, "-ge", y] => n(x)? >= n(y)?,
         [x, o @ ("-nt" | "-ot"), y] => { let t = |p: &str| stat(cx, &sh.path(p), true).map_or(i64::MIN, |s| s.mtime); if o == "-nt" { t(x) > t(y) } else { t(x) < t(y) } }
@@ -409,7 +431,25 @@ pub async fn run(sh: &mut Sh, a: Vec<String>, fd: Fds) -> i32 {
             r
         }
         "touch" => { let (_, f) = opts(&a, "tdr"); let mut r = 0; for x in f { let p = sh.path(&x); let now = cx.vm().host.wall_ms(); if stat(cx, &p, true).is_err() { if let Err(e) = File::open(cx, &p, 0o101, 0o666) { r = err(format!("'{x}': {}", strerror(e))).await; continue; } } let _ = cx.vm().ext.files.fs.set_mtime(&p, now); } r }
-        "chmod" => { let mut r = 0; for x in a.iter().skip(2).filter(|x| !x.starts_with('-')) { if let Err(e) = stat(cx, &sh.path(x), true) { r = err(format!("{x}: {}", strerror(e))).await; } } r }
+        "chmod" => {
+            // (-x may be what somebody wants of the files)
+            let (o, f): (Vec<&String>, Vec<&String>) = a[1..].iter().partition(|x| x.len() > 1 && x.starts_with('-') && x[1..].chars().all(|c| "Rfv".contains(c)));
+            if f.len() < 2 { return err("needs 2 arguments".into()).await; }
+            if rights(f[0], 0).is_none() { return err(format!("bad mode '{}'", f[0])).await; }
+            let (deep, mut r) = (o.iter().any(|x| x.contains('R')), 0);
+            let mut l: Vec<String> = f[1..].iter().map(|x| x.to_string()).collect();
+            while let Some(x) = l.pop() {
+                let p = sh.path(&x);
+                let done = stat(cx, &p, true).and_then(|s| { crate::a64::proc::chmod(cx.vm(), &p, rights(f[0], s.mode).unwrap_or(s.mode))?; Ok(s.mode & 0o170000 == S_DIR) });
+                match done {
+                    Err(e) => r = err(format!("{x}: {}", strerror(e))).await,
+                    // (links in there are left alone)
+                    Ok(true) if deep => for n in list(cx, &p).unwrap_or_default() { if stat(cx, &format!("{p}/{n}"), false).is_ok_and(|s| s.mode & 0o170000 != 0o120000) { l.push(format!("{x}/{n}")); } },
+                    _ => {}
+                }
+            }
+            r
+        }
         "ln" => {
             let (o, mut f) = opts(&a, "");
             if !o.iter().any(|x| x.0 == 's') { return err("Tinydroid's storage has only symbolic links (-s)".into()).await; }

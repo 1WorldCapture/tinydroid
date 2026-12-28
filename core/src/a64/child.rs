@@ -18,7 +18,7 @@ const SELF: u64 = 64;
 
 /// What a child may do on the way to its program. None of these waits for somebody.
 fn harmless(nr: u64) -> bool {
-    matches!(nr, 23..=25 | 29 | 48..=50 | 56 | 57 | 61..=64 | 66..=68 | 78..=80 | 98 | 99 | 113 | 132 | 134 | 135 | 140 | 141 | 144..=149 | 154..=156 | 159 | 160 | 163..=166 | 173 | 174..=177 | 214..=216 | 222 | 226 | 233 | 261 | 278 | 293 | 436)
+    matches!(nr, 17 | 23..=25 | 29 | 33..=38 | 43..=46 | 48..=50 | 52..=56 | 57 | 61..=64 | 66..=68 | 78..=80 | 88 | 98 | 99 | 113 | 132 | 134 | 135 | 140 | 141 | 144..=149 | 154..=156 | 159 | 160 | 163..=166 | 173 | 174..=177 | 214..=216 | 222 | 226 | 233 | 261 | 276 | 278 | 293 | 436)
 }
 fn copy(p: u64, n: u64) -> Vec<u8> { let mut v = vec![0u8; n as usize]; if super::trap::catch(|| unsafe { std::ptr::copy_nonoverlapping(p as usize as *const u8, v.as_mut_ptr(), n as usize) }).is_none() { v.clear(); } v }
 fn back(p: u64, v: &[u8]) { unsafe { std::ptr::copy_nonoverlapping(v.as_ptr(), p as usize as *mut u8, v.len()); } }
@@ -40,7 +40,7 @@ fn variables(vm: &mut Vm, pc: u64) -> Vec<(u64, Vec<u8>)> {
     v
 }
 /// A list of texts that ends with 0
-fn texts(mut p: u64) -> Vec<String> { let mut v = vec![]; if p == 0 { return v; } loop { let s = r64(p); if s == 0 { return v; } v.push(unsafe { cstr(s) }); p += 8; } }
+pub(super) fn texts(mut p: u64) -> Vec<String> { let mut v = vec![]; if p == 0 { return v; } loop { let s = r64(p); if s == 0 { return v; } v.push(unsafe { cstr(s) }); p += 8; } }
 
 enum End { Program(Vec<String>, Vec<String>, String, [Option<Fd>; 3]), Over(i32) }
 pub fn fork(vm: &mut Vm, c: &mut Ctx, a: &[u64; 6]) -> NRes {
@@ -77,7 +77,8 @@ pub fn fork(vm: &mut Vm, c: &mut Ctx, a: &[u64; 6]) -> NRes {
     let word = if a[0] & 0x100_0000 != 0 && a[4] != 0 { let w = r32(a[4]); w32(a[4], pid); Some(w) } else { None };
     if a[1] != 0 { c.cpu.sp = a[1]; }
     c.cpu.w(0, 0);
-    let end = child(vm, c, pid);
+    let mut over = None;
+    let end = child(vm, c, pid, &mut over).or(over.map(End::Over));
     // whatever it had open and nobody else has ends with it
     for f in std::mem::replace(&mut vm.ext.files.fds, fds).into_iter().flatten() { vm.ext.files.end(f, false); }
     vm.ext.files.stirred = true;
@@ -92,11 +93,19 @@ pub fn fork(vm: &mut Vm, c: &mut Ctx, a: &[u64; 6]) -> NRes {
     Ok(r.map_or(EAGAIN, |_| pid as u64))
 }
 /// Goes on until there is a program, or the child ends. None: it does something that only a process of its own could do.
-fn child(vm: &mut Vm, c: &mut Ctx, pid: u32) -> Option<End> {
+/// `over`: it has called exit with this.
+fn child(vm: &mut Vm, c: &mut Ctx, pid: u32, over: &mut Option<i32>) -> Option<End> {
     let t0 = vm.host.now();
+    let [exit, flush] = ["exit", "fflush"].map(|n| vm.proc().fns.get(n).copied());
     loop {
+        // exit would do what the app has left for its own end, to things that the app still needs. Only what was printed comes out
+        if over.is_none() && exit == Some(c.cpu.pc) {
+            *over = Some(c.cpu.x[0] as i32 & 255);
+            (c.cpu.x[0], c.cpu.x[30], c.cpu.pc) = (0, vm.proc().ret, flush?);
+        }
         c.pend = Pend::None;
-        let (s, _) = c.cpu.run(100_000);
+        // (one block after the other, to see that)
+        let (s, _) = c.cpu.walk(100_000);
         if vm.host.now() - t0 > LONG { return None; }
         match s {
             Stop::Budget => {}
@@ -105,6 +114,8 @@ fn child(vm: &mut Vm, c: &mut Ctx, pid: u32) -> Option<End> {
                 let v = match c.cpu.x[8] {
                     93 | 94 => return Some(End::Over(a[0] as i32 & 255)),
                     96 | 172 | 178 | 157 => pid as u64,
+                    // it ends itself, as abort does
+                    nr @ (129..=131 | 240) if a[0] as u32 == pid => { let k = a[if nr < 131 { 1 } else { 2 }] as i32; if matches!(k, 6 | 9 | 15) { return Some(End::Over(-k)); } return None; }
                     // the names of threads and the like belong to the parent
                     167 => 0,
                     221 => {

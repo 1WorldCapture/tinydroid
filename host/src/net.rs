@@ -15,16 +15,18 @@ const ROOM: usize = 212_992;
 /// The computer, as it is called in the emulator of Android Studio: apps under development have this address of their server in their settings. 127.0.0.1 is the
 /// device itself, and nothing of the computer can be reached there (`adb reverse` makes an exception: tinydroid_core::adb).
 const COMPUTER: [u8; 4] = [10, 0, 2, 2];
-/// Where that is on the network of the computer, and how somebody is called who comes from there
-fn outside(ip: [u8; 4]) -> [u8; 4] { if ip == COMPUTER { [127, 0, 0, 1] } else { ip } }
-fn inside(ip: [u8; 4]) -> [u8; 4] { if ip[0] == 127 { COMPUTER } else { ip } }
+/// A name server that runs on the computer, which most Linux systems have. Its own address begins with 127, too, so it gets the one of the name server in that emulator.
+const NAMES: [u8; 4] = [10, 0, 2, 3];
+/// Where that is on the network of the computer, and how somebody is called who comes from there. `asks`: that name server
+fn outside(ip: [u8; 4], asks: Option<[u8; 4]>) -> [u8; 4] { match ip { COMPUTER => [127, 0, 0, 1], NAMES => asks.unwrap_or(ip), _ => ip } }
+fn inside(from: At, asks: Option<[u8; 4]>) -> [u8; 4] { if from.0[0] != 127 { from.0 } else if from.1 == 53 && asks == Some(from.0) { NAMES } else { COMPUTER } }
 /// Is that an address of the device itself?
 fn here(ip: [u8; 4]) -> bool { ip[0] == 127 || ip == [0; 4] || ip == WLAN }
 type Answers = std::sync::Arc<std::sync::Mutex<HashMap<String, Option<Vec<Vec<u8>>>>>>;
 /// With a proxy, names stay names: each one gets an address of its own from
 /// 198.18.0.0/15, and the proxy is asked for the name behind it.
 #[derive(Default)]
-pub struct Net { /* something has come from within the device */ pub rang: bool, pub on: bool, pub proxy: Option<(String, u16)>, s: Vec<Option<S>>, names: Vec<String>, dns: Answers, /* the last traffic */ at: Option<std::time::Instant>, /* bytes and packets that came, bytes and packets that went */ pub count: [u64; 4] }
+pub struct Net { /* something has come from within the device */ pub rang: bool, pub on: bool, pub proxy: Option<(String, u16)>, s: Vec<Option<S>>, names: Vec<String>, dns: Answers, /* the name server on this computer */ asks: Option<[u8; 4]>, /* the last traffic */ at: Option<std::time::Instant>, /* bytes and packets that came, bytes and packets that went */ pub count: [u64; 4] }
 impl Net {
     pub fn new(on: bool, proxy: Option<String>) -> Net {
         let proxy = proxy.and_then(|p| { let p = p.trim_start_matches("http://").trim_end_matches('/'); let (h, n) = p.rsplit_once(':')?; Some((h.rsplit('@').next()?.to_string(), n.parse().ok()?)) });
@@ -44,6 +46,16 @@ impl Net {
             None => { d.insert(h.into(), None); drop(d); let (n, t) = (h.to_string(), self.dns.clone()); sock::lookup(h, move |r| { t.lock().unwrap().insert(n, Some(r)); }); Err(EAGAIN) }
         }
     }
+    /// Whom the computer asks for names. (With a proxy nobody here asks for any.)
+    pub fn servers(&mut self) -> String {
+        if !self.on || self.proxy.is_some() { return String::new(); }
+        let mut l = sock::resolvers();
+        self.asks = l.iter().copied().find(|a| a[0] == 127);
+        for a in &mut l { if a[0] == 127 { *a = NAMES; } }
+        l.dedup();
+        l.iter().map(|a| std::net::Ipv4Addr::from(*a).to_string()).collect::<Vec<_>>().join(",")
+    }
+    fn way(&mut self, ip: [u8; 4]) -> [u8; 4] { if ip == NAMES && self.asks.is_none() { self.servers(); } outside(ip, self.asks) }
     pub fn socket(&mut self, ty: i32) -> Result<i32, i32> {
         let udp = ty & 15 == 2;
         let fd = sock::open(udp)?;
@@ -70,12 +82,13 @@ impl Net {
         let proxy = self.proxy.clone();
         self.busy();
         if self.s(h)?.udp { self.known(h)?; }
+        let there = self.way(ip);
         let s = self.s(h)?;
         // a socket for datagrams may choose another one at any time
         if s.udp { s.st = St::New; }
         if s.st == St::New {
             s.to = (ip.to_vec(), port);
-            let ip = outside(ip);
+            let ip = there;
             let a = match (&proxy, &name) {
                 (Some(_), None) if s.udp => return Err(101),
                 (Some((p, n)), _) if ip != [127, 0, 0, 1] => { let to = name.unwrap_or_else(|| format!("{}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3])); s.req = format!("CONNECT {to}:{port} HTTP/1.1\r\nHost: {to}:{port}\r\n\r\n").into_bytes(); (sock::resolve(p).first().and_then(|a| v4(a)).ok_or(101)?, *n) }
@@ -103,18 +116,19 @@ impl Net {
         self.busy();
         // others in the device can answer to it, too
         if udp { self.known(h)?; }
+        if let (Some(_), Some((ip, p))) = (to, at) { let to = (self.way(ip), p); return sock::send_to(self.s(h)?.fd, b, to); }
         let s = self.s(h)?;
-        if let (Some(_), Some((ip, p))) = (to, at) { return sock::send_to(s.fd, b, (outside(ip), p)); }
         s.go();
         match s.st { St::Open => sock::send(s.fd, b), St::Dead(e) => Err(e), St::New => Err(107), _ => Err(EAGAIN) }
     }
     pub fn recv(&mut self, h: i32, b: &mut [u8], peek: bool) -> Result<(usize, Option<(Vec<u8>, u16)>), i32> {
+        let asks = self.asks;
         let s = self.s(h)?;
         if let Some((from, d)) = if peek { s.mail.front().cloned() } else { s.mail.pop_front() } { let n = d.len().min(b.len()); b[..n].copy_from_slice(&d[..n]); return Ok((n, Some((from.0.to_vec(), from.1)))); }
         s.go();
         if !s.udp { match s.st { St::Open => {} St::Dead(e) => return Err(e), St::New => return Err(107), _ => return Err(EAGAIN) } }
         let (n, a) = sock::recv(s.fd, b, peek)?;
-        let from = if s.udp { Some((inside(a.0).to_vec(), a.1)) } else { None };
+        let from = if s.udp { Some((inside(a, asks).to_vec(), a.1)) } else { None };
         self.busy();
         if !peek { self.count[0] += n as u64; self.count[1] += n.div_ceil(1400) as u64; }
         Ok((n, from))
@@ -196,5 +210,19 @@ impl S {
                 Err(e) => self.st = St::Dead(e),
             }
         }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn whose_address() {
+        let own = Some([127, 0, 0, 53]);
+        assert_eq!((outside(COMPUTER, own), outside(NAMES, own), outside(NAMES, None), outside([9, 9, 9, 9], own)), ([127, 0, 0, 1], [127, 0, 0, 53], NAMES, [9, 9, 9, 9]));
+        // the name server, something else on the computer, and somebody else's name server
+        assert_eq!((inside(([127, 0, 0, 53], 53), own), inside(([127, 0, 0, 53], 99), own), inside(([9, 9, 9, 9], 53), own)), (NAMES, COMPUTER, [9, 9, 9, 9]));
+        // offline there is none
+        assert_eq!(Net::new(false, None).servers(), "");
+        for a in Net::new(true, None).servers().split(',').filter(|a| !a.is_empty()) { assert!(!a.starts_with("127.") && a.parse::<std::net::Ipv4Addr>().is_ok(), "{a}"); }
     }
 }
