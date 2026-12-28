@@ -5,7 +5,7 @@ use std::sync::atomic::*;
 use std::time::{Duration, Instant};
 use tinydroid_core::machine::Machine;
 
-pub enum Claim { /* nobody had it */ New, /* the process before this one has left it to it, for the next app */ Heir, /* somebody else has it */ Taken, /* the system does not say who has it, and why */ Unknown(std::io::Error) }
+pub enum Claim { /* nobody had it */ New, /* the process before this one has left it to it, for the next app */ Heir, /* somebody else has it */ Taken, /* the system does not say whether somebody has it, and why */ Unknown(String) }
 /// With this code a process ends that is not the one
 pub const TAKEN: i32 = 3;
 
@@ -36,11 +36,16 @@ pub fn claim(o: &mut Opt, turn: bool) {
     }
     if cfg!(feature = "trace") && turn { while let Claim::Taken = c { c = within(Duration::from_secs(60)); } }
     if let Claim::Taken = c { c = within(Duration::from_secs(1)); }
+    // (Windows does not say it. And only a process that does not have it may ask)
+    #[cfg(unix)]
+    let by = || os::one::whose().map_or(String::new(), |p| format!(" (proses {p})"));
+    #[cfg(windows)]
+    let by = || "";
     let why = match c {
         // what one process tells the next one means nothing when somebody else says it
         Claim::New | Claim::Heir => { (o.age, o.fds, o.afds) = (0., None, None); #[cfg(windows)] { (o.from, o.died) = (0, None); } return; }
-        Claim::Taken => "Tinydroid sudah berjalan di komputer ini. Satu komputer hanya bisa menjalankan satu.".to_string(),
-        Claim::Unknown(e) => format!("Tinydroid tidak bisa memastikan bahwa tidak ada Tinydroid lain di komputer ini: {e}"),
+        Claim::Taken => format!("Tinydroid sudah berjalan di komputer ini{}. Satu komputer hanya bisa menjalankan satu.", by()),
+        Claim::Unknown(e) => format!("Tinydroid tidak bisa memastikan bahwa ia satu-satunya di komputer ini: {e}"),
     };
     eprintln!("{why}");
     #[cfg(windows)]
@@ -57,7 +62,7 @@ pub fn look(m: &mut Machine) {
     if now < NEXT.load(Ordering::Relaxed) { return; }
     NEXT.store(now + EVERY, Ordering::Relaxed);
     if os::one::look() { return; }
-    eprintln!("Tinydroid lain sudah berjalan di komputer ini: yang ini berakhir.");
+    eprintln!("Tinydroid ini berakhir, karena ia tidak bisa lagi memastikan bahwa ia satu-satunya di komputer ini.");
     tinydroid_core::hands::halt();
     crate::leave(m);
     #[cfg(windows)]

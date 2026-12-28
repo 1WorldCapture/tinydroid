@@ -5,6 +5,8 @@
 
 This prints a line for each test, and then what went wrong. The logs are in `target/tes`. A test is good if it ends with `0 failed` or `all the same`; how many checks it has changes all the time.
 
+A computer has one device ([one.rs](../host/src/one.rs)), so the tests run one after the other, and never two versions at the same time. A device that is started with `--script` or `--raw` waits until no other one runs; every other second start ends with code 3. In a container they need the `/dev/full` of the computer (`docker run -v /dev/full:/dev/full`).
+
 - [What you need](#what-you-need)
 - [Correctness](#correctness)
 - [The suite with other settings](#the-suite-with-other-settings)
@@ -34,7 +36,7 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | Script | What it checks |
 |---|---|
 | `P=quick tests/suite.sh` | the runtime from the inside, by an app that calls it (`tests/suite`), then web pages; `WEB=0` leaves those out |
-| `P=quick tests/one.sh` | one device per computer: a second start, a change of the app while others try, a killed device, two tabs of a browser |
+| `P=quick tests/one.sh` | one device per computer: a second start, changes of the app while others try, a killed device, starts from other namespaces and from Docker, two tabs of a browser, and the Windows program under Wine if it is there |
 | `tests/adb.sh target/quick/tinydroid image` | the real `adb` against the device |
 | `P=quick tests/bagian.sh` | apps that consist of several APKs, in all kinds of archives |
 | `tests/tautan.sh target/quick/tinydroid image` | an app that signs in through the browser of the computer |
