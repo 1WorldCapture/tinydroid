@@ -74,8 +74,8 @@ impl Net {
         let ip = v4(ip).ok_or(101)?;
         // somebody in the device
         if let Some(to) = self.near(h, Some((&ip, port))) { self.known(h)?; let s = self.s(h)?; s.part(); (s.to, s.st) = ((to.0.to_vec(), to.1), St::Open); return Ok(()); }
-        // nobody in the device: a datagram goes nowhere, and a connection is refused
-        if here(ip) { let s = self.s(h)?; if !s.udp { return Err(111); } s.part(); (s.to, s.st) = ((ip.to_vec(), port), St::Open); return Ok(()); }
+        // nobody in the device: a datagram goes nowhere, and a connection is refused. (The socket has an address from then on)
+        if here(ip) { if !self.s(h)?.udp { return Err(111); } self.known(h)?; let s = self.s(h)?; s.part(); (s.to, s.st) = ((ip.to_vec(), port), St::Open); return Ok(()); }
         // without the internet it is as on a phone in the airplane: there are sockets, and nothing can be reached
         if !self.on { return Err(101); }
         let name = if ip[..2] == [198, 18] { self.names.get(((ip[2] as usize) << 8 | ip[3] as usize).wrapping_sub(1)).cloned() } else { None };

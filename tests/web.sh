@@ -2,7 +2,7 @@
 # web.sh [more arguments for tinydroid]: what apps expect from a WebView, with the browser that is on this computer (or TINYDROID_BROWSER). Without
 # one there is nothing to test. The browser does not run as root with its protection on, so root lends this to the user nobody.
 cd "$(dirname "$0")/.."
-B=${TINYDROID_BROWSER:-$(command -v chromium chromium-browser google-chrome-stable google-chrome microsoft-edge brave-browser; ls -d /opt/google/chrome/chrome 2>/dev/null)}; B=$(echo "$B" | head -1)
+B=${TINYDROID_BROWSER:-$(command -v google-chrome-stable google-chrome chromium chromium-browser microsoft-edge brave-browser; ls -d /opt/google/chrome/chrome 2>/dev/null)}; B=$(echo "$B" | head -1)
 [ -n "$B" ] || { echo "no browser here, so no web pages"; echo "0 ok, 0 failed"; exit 0; }
 [ -f target/web.apk ] && [ -z "$(find tests/web tests/apk.sh -newer target/web.apk -type f)" ] || bash tests/apk.sh tests/web target/web.apk > /dev/null || exit 1
 D=$(mktemp -d); mkdir $D/home; R=; [ "$(id -u)" = 0 ] && { chmod 755 $D; chown nobody $D/home; R="runuser -u nobody --"; }

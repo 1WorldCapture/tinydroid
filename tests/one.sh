@@ -86,7 +86,7 @@ spaces() {
 
 # two tabs, and one from an address without protection. The page asks the web server for a file as soon as it is the device: that shows who goes on, and when
 t_web() {
-  local c=${TINYDROID_BROWSER:-$(command -v chromium chromium-browser google-chrome-stable google-chrome microsoft-edge brave-browser | head -1)}; [ -n "$c" ] || { echo "no browser here: two tabs are not tried"; return; }
+  local c=${TINYDROID_BROWSER:-$(command -v google-chrome-stable google-chrome chromium chromium-browser microsoft-edge brave-browser | head -1)}; [ -n "$c" ] || { echo "no browser here: two tabs are not tried"; return; }
   ok "a second tab waits until the first one is closed" "timeout 40 python3 - '$c' $T > $O/web.log 2>&1" $O/web.log <<'END'
 import http.server, socketserver, subprocess, sys, threading
 c, t = sys.argv[1:]; seen, end = [], threading.Event()

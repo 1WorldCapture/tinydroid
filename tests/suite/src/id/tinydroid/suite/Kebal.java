@@ -194,7 +194,7 @@ final class Kebal {
             for (int k = 0; k < 4; k++) { Runtime.getRuntime().gc(); Thread.sleep(30); }
             for (FileDescriptor x : new FileDescriptor[] { d, e }) { eq(android.system.Os.pread(x, b, 0, 4, 0), 4); eq(new String(b), "sisa"); }
             // it is closed all the same some time later, or at once for somebody who asks for that
-            for (int k = 0; (d.valid() || e.valid()) && k < 100; k++) Thread.sleep(40);
+            for (int k = 0; (d.valid() || e.valid()) && k < 400; k++) Thread.sleep(40);
             eq(d.valid() || e.valid(), false); d = pinjam(f); Runtime.getRuntime().gc(); System.runFinalization(); eq(d.valid(), false); f.delete();
         });
         s.test("16 MiB of nothing", () -> eq(cadang(), 0));

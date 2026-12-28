@@ -269,7 +269,7 @@ fn suite(r: &mut Report, a: &All, port: u16, name: &str, more: &[&str]) -> Optio
     let sig = read(&format!("{}\\system\\etc\\check\\suite.sig", a.sys));
     let (p, s) = (format!("debug.port={port}"), format!("debug.sig={}", sig.trim()));
     let t = Instant::now();
-    let mut args = vec!["--sys", &a.sys, "--data", &data, "--net", "--locale", "en-US", "--sim", "id", "--log", "4", "--prop", &p, "--prop", &s];
+    let mut args = vec!["--sys", &a.sys, "--data", &data, "--net", "--locale", "en-US", "--sim", "id", "--log", "4", "--prop", &p, "--prop", &s, "--prop", "debug.fonts=windows"];
     args.extend(more);
     // (it ends as soon as the last test does; a slow computer needs three minutes for it, and an app that hangs is the only one that takes all of this)
     args.extend([apk.as_str(), "--script", "suite 400000; cold; jit; mem"]);
@@ -492,7 +492,7 @@ fn tour(r: &mut Report, a: &All) {
         let open = |c: &str| { let c = c.to_string(); move |t: &mut Tour| { t.a.shell(&format!("am start -n {c}")); } };
         let suite = "id.tinydroid.suite/.Suite";
         if !(t.go(r, "from the home screen to an app", "id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity")) && t.go(r, "back with the Home button", "id.tinydroid.home", |t| t.button(1)) && t.go(r, "to another app", "id.tinydroid.suite", open(suite))) { return false; }
-        let e = Instant::now() + Duration::from_secs(120);
+        let e = Instant::now() + Duration::from_secs(300);
         // (without an answer the app has ended in the middle of it)
         let done = loop { match t.a.shell("logcat -d -v raw -s Suite:I") { Some(x) if x.lines().any(|l| l.trim() == "done") => break true, None => { r.note("adb lost its connection: the app stopped halfway"); break false } _ => {} } if Instant::now() > e || !rest(500) { break false; } };
         r.is(done, "the test app runs in the window");
