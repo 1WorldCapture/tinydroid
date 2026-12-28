@@ -218,7 +218,7 @@ One app beside Android Studio's emulator: [Markor](https://f-droid.org/packages/
 |---|---|---|---|
 | Emulator, image `google_apis` | 2,962 MB | 2,897 MB | 3,284 MB |
 | Emulator, image `aosp_atd` (without Google) | 2,506 MB | 2,489 MB | 3,195 MB |
-| Tinydroid | 6 MB | 5 to 6 MB | about 90 MB, with the program |
+| Tinydroid | 6 MB | 5 to 6 MB | 120 MB, with the program |
 
 The emulator ran on Linux with KVM and without a window, as a Pixel with 1.5 GB. Its number counts shared pages once (PSS).
 
