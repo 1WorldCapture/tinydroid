@@ -30,7 +30,7 @@ Unpack the whole ZIP into a folder and start `tinydroid-v<version>.exe`. The pro
 
 Windows Defender, and sometimes other scanners, may report the ZIP as `Trojan:Script/Wacatac.B!ml`. The `!ml` ending marks a detection from Defender's machine-learning heuristic, not a match against a known virus, and `Wacatac.B!ml` is a result it often returns for new programs that are not code-signed. Tinydroid is unsigned, and it translates and runs code through its own loader, which such a heuristic can take for a packer.
 
-A heuristic like this can be wrong, so it is worth checking rather than trusting either way. The source is open (Apache-2.0): you can read it, or [build the program yourself](building.md) from sources you control. You can also upload the download to a service such as [VirusTotal](https://www.virustotal.com) and see what the range of engines reports. Microsoft takes false-positive reports at its Security Intelligence site, and code-signing the Windows build, which is the real fix, is planned.
+A heuristic like this can be wrong, so it is worth checking rather than trusting either way. The source is open (Apache-2.0): you can read it, or [build the program yourself](building.md) from sources you control. You can also upload the download to a service such as [VirusTotal](https://www.virustotal.com) and see what the range of engines reports. Code-signing the Windows build would stop this, but it costs money and is not planned for now.
 
 Drag an `.apk`, `.xapk`, `.apks`, `.apkm` or a `.zip` with APKs into the window to install it. Other files go to the Download folder of the device. A button below the screen allows or blocks the network for apps.
 
