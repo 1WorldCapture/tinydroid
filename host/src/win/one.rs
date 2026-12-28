@@ -2,6 +2,8 @@
 //! thread ends, however it ends. A process cannot replace itself here: the next app gets one of its own, and the one before goes a little later. So the one before names the next one, by an
 //! event with its number, and gives it handles to both. From then on the name is there whatever becomes of either of them. Who finds it there and has not been named gets nothing; who has
 //! been named waits until the mutex is free. What the command line says about any of this proves nothing.
+//! There are boxes that give each program names of its own, to run several copies of one that allows only one. But the files of Windows they let it read where these are, so the device has a
+//! lock on one of them as well (`FILE`).
 use super::api::*;
 use super::window::{ask, aware, say, CLASS};
 use crate::one::{Claim, TAKEN};
@@ -15,6 +17,8 @@ extern "system" {
     fn CreateEventExW(a: *const Rights, n: *const u16, flags: u32, access: u32) -> H;
     fn OpenEventW(access: u32, inherit: i32, n: *const u16) -> H;
     fn QueryFullProcessImageNameW(p: H, how: u32, b: *mut u16, n: *mut u32) -> i32;
+    fn GetSystemDirectoryW(b: *mut u16, n: u32) -> u32;
+    fn LockFileEx(h: H, how: u32, zero: u32, lo: u32, hi: u32, o: *mut Overlapped) -> i32;
 }
 #[link(name = "user32")]
 extern "system" { fn IsWindowVisible(w: H) -> i32; }
@@ -39,6 +43,30 @@ static HELD: AtomicIsize = AtomicIsize::new(0);
 unsafe fn open() -> (H, bool) { let h = CreateMutexExW(&ALL, name(None).as_ptr(), 1, USE); (h, h != 0 && GetLastError() != 183) }
 /// Wait for it. 0x80: whoever had it has died with it
 unsafe fn get(h: H, ms: u32) -> bool { matches!(WaitForSingleObject(h, ms), 0 | 0x80) }
+/// A file that every Windows has and that programs open all the time, for its icons; and its number. What is locked is a byte far behind its end, where nobody ever looks. The lock belongs to the
+/// process, whoever else gets the handle, and goes with it. 0: it is not open
+static FILE: AtomicIsize = AtomicIsize::new(0);
+static WHICH: AtomicU64 = AtomicU64::new(0);
+unsafe fn number(h: H) -> u64 { super::fs::info(h).map_or(0, |i| (i.ihi as u64) << 32 | i.ilo as u64) }
+/// Get that lock, for `ms` at most: Windows takes it back from a process that has died, but not in the same moment as the mutex. False: somebody else has it. If something else is in the way, as a
+/// scanner for viruses may be, the mutex has to do.
+unsafe fn lock(ms: u128) -> bool {
+    // (not where a variable says: that could be anywhere)
+    let mut p = [0u16; 300];
+    let n = GetSystemDirectoryW(p.as_mut_ptr(), 260).min(260) as usize;
+    for (to, c) in p[n..].iter_mut().zip("\\shell32.dll".encode_utf16()) { *to = c; }
+    let f = CreateFileW(p.as_ptr(), 0x8000_0000, 7, 0, 3, 0, 0);
+    if f == BAD { return true; }
+    let t = Instant::now();
+    loop {
+        if LockFileEx(f, 3, 0, 1, 0, &mut Overlapped { hi: 0x7000_0000, ..Default::default() }) != 0 { WHICH.store(number(f), Ordering::Relaxed); FILE.store(f, Ordering::Relaxed); return true; }
+        let taken = GetLastError() == 33;
+        if !taken || t.elapsed().as_millis() >= ms { CloseHandle(f); return !taken; }
+        Sleep(10);
+    }
+}
+/// Is it there yet? By the number of the file, because a handle that somebody has closed from outside may be something else by now
+unsafe fn locked() -> bool { let f = FILE.load(Ordering::Relaxed); f == 0 || number(f) == WHICH.load(Ordering::Relaxed) }
 /// Has this process been named?
 unsafe fn named(pid: u32) -> bool { let h = OpenEventW(0x10_0000, 0, name(Some(pid)).as_ptr()); if h != 0 { CloseHandle(h); } h != 0 }
 /// This process has started another one, which goes on with the device: name it. From any thread and without the heap: a crash may lead here.
@@ -51,29 +79,29 @@ pub fn give(p: H) {
     }
 }
 /// And the other one can begin. Only the thread of the device can say so; where it cannot any more, the end of this process does the same. (As often as it has got it: `look`)
-pub fn let_go() { unsafe { while ReleaseMutex(HELD.load(Ordering::Relaxed)) != 0 {} } }
+pub fn let_go() { unsafe { let (there, f) = (locked(), FILE.swap(0, Ordering::Relaxed)); if there && f != 0 { CloseHandle(f); } while ReleaseMutex(HELD.load(Ordering::Relaxed)) != 0 {} } }
 pub fn claim() -> Claim {
     unsafe {
         let (h, new) = open();
         // 5: there is one that somebody has made whom this start may not even look at
-        if h == 0 { let e = GetLastError(); return if e == 5 { Claim::Taken } else { Claim::Unknown(std::io::Error::from_raw_os_error(e as i32)) }; }
+        if h == 0 { let e = GetLastError(); return if e == 5 { Claim::Taken } else { Claim::Unknown(std::io::Error::from_raw_os_error(e as i32).to_string()) }; }
         if !new && !(named(GetCurrentProcessId()) && get(h, 60_000)) { CloseHandle(h); return Claim::Taken; }
+        if !lock(if new { 0 } else { 5000 }) { ReleaseMutex(h); CloseHandle(h); return Claim::Taken; }
         HELD.store(h, Ordering::Relaxed);
         if !new { return Claim::Heir; }
         give(GetCurrentProcess());
         Claim::New
     }
 }
-/// Is it still there, or here again? By its name, because a handle that somebody has closed from outside may be something else by now. It can go away by mistake once, not twice.
+/// Is it still there, or here again? The mutex by its name, because its handle may be something else by now, too. It can go away by mistake once, not twice.
 pub fn look() -> bool {
     static LOST: AtomicBool = AtomicBool::new(false);
     unsafe {
         let (h, new) = open();
-        if new { HELD.store(h, Ordering::Relaxed); give(GetCurrentProcess()); return !LOST.swap(true, Ordering::Relaxed); }
         // whoever has it gets it again at once
-        let mine = h != 0 && get(h, 0);
-        if h != 0 { CloseHandle(h); }
-        mine
+        let mine = h != 0 && (new || get(h, 0));
+        if new { HELD.store(h, Ordering::Relaxed); give(GetCurrentProcess()); } else if h != 0 { CloseHandle(h); }
+        mine && (!new && locked() || !LOST.swap(true, Ordering::Relaxed) && (locked() || lock(0)))
     }
 }
 /// Has the device started this process, with this same program? Or has a program of an app that it has started: those may start others, too, and all of them up to the device are this
@@ -181,7 +209,7 @@ pub fn meet(mut have: bool, files: &[String]) -> Option<i32> {
             // it starts just now, which takes long where a scanner for viruses reads all of it first
             Some(_) if late < 90 => {}
             None if late < 5 => {}
-            _ => { say("Tinydroid sudah berjalan di komputer ini, tanpa jendela atau pada pengguna lain. Satu komputer hanya bisa menjalankan satu."); return Some(TAKEN); }
+            _ => { say("Tinydroid sudah berjalan di komputer ini, tanpa jendela, pada pengguna lain atau di dalam sandbox. Satu komputer hanya bisa menjalankan satu."); return Some(TAKEN); }
         }
         std::thread::sleep(Duration::from_millis(50));
     }

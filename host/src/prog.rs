@@ -99,9 +99,6 @@ fn fetch<R: Read>((p, mut f): (End, R)) {
 
 pub fn start(p: &Program) -> Result<Box<dyn Prog>, i32> {
     let me = std::env::current_exe().map_err(|_| 2)?;
-    // it asks first whether this process is the device
-    #[cfg(unix)]
-    crate::os::one::empty();
     sock::door();
     let mut b = vec![0; 4];
     for l in [&vec![p.path.clone(), p.cwd.clone(), p.who.clone()], &p.args, &p.env, &p.names, &p.libs, &LENT.lock().unwrap()] { text(&mut b, l); }
