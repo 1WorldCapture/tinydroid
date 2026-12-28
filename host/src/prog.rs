@@ -11,6 +11,9 @@ use std::sync::{Condvar, Mutex, OnceLock};
 
 /// With what this device was started, as far as another process has to know
 pub static WITH: OnceLock<Vec<String>> = OnceLock::new();
+/// Files of this computer that the device has for this run only: their name there and here. A program of an app sees them, too.
+static LENT: Mutex<Vec<String>> = Mutex::new(vec![]);
+pub fn lend(name: &str, file: &str) { LENT.lock().unwrap().extend([name.into(), file.into()]); }
 /// As much as a pipe of Linux holds
 const FULL: usize = 64 << 10;
 /// As much is copied at once
@@ -101,7 +104,7 @@ pub fn start(p: &Program) -> Result<Box<dyn Prog>, i32> {
     crate::os::one::empty();
     sock::door();
     let mut b = vec![0; 4];
-    for l in [&vec![p.path.clone(), p.cwd.clone(), p.who.clone()], &p.args, &p.env, &p.names] { text(&mut b, l); }
+    for l in [&vec![p.path.clone(), p.cwd.clone(), p.who.clone()], &p.args, &p.env, &p.names, &p.libs, &LENT.lock().unwrap()] { text(&mut b, l); }
     let n = b.len() as u32 - 4;
     b[..4].copy_from_slice(&n.to_le_bytes());
     let (to, from) = (End::new()?, [End::new()?, End::new()?]);
@@ -137,21 +140,22 @@ impl Drop for Running { fn drop(&mut self) { let _ = self.child.kill(); let _ = 
 // ---- the other side ----
 fn number(r: &mut impl Read) -> Option<usize> { let mut b = [0u8; 4]; r.read_exact(&mut b).ok()?; Some(u32::from_le_bytes(b) as usize) }
 fn piece(r: &mut impl Read, n: usize) -> Option<Vec<u8>> { let mut v = vec![]; (r.take(n as u64).read_to_end(&mut v).ok()? == n).then_some(v) }
-fn told(r: &mut impl Read) -> Option<Program> {
+fn told(r: &mut impl Read) -> Option<(Program, Vec<String>)> {
     let n = number(r)?;
     let b = piece(r, n)?;
     let mut b = &b[..];
     let mut list = || -> Option<Vec<String>> { (0..number(&mut b)?).map(|_| { let n = number(&mut b)?; piece(&mut b, n).map(|v| String::from_utf8_lossy(&v).into_owned()) }).collect() };
     let mut first = list()?.into_iter();
-    Some(Program { path: first.next()?, cwd: first.next()?, who: first.next()?, args: list()?, env: list()?, names: list()? })
+    Some((Program { path: first.next()?, cwd: first.next()?, who: first.next()?, args: list()?, env: list()?, names: list()?, libs: list()? }, list()?))
 }
 /// Be the program: does not come back.
-pub fn be(mut m: impl FnMut() -> Result<tinydroid_core::machine::Machine, String>) -> Result<(), String> {
+pub fn be(m: impl FnOnce(&[String]) -> Result<tinydroid_core::machine::Machine, String>) -> Result<(), String> {
     use tinydroid_core::vfs::{FKind, OpenFile};
     use std::{cell::RefCell, rc::Rc};
     let mut r = std::io::stdin();
-    let p = told(&mut r).ok_or("nobody says what to run")?;
-    let mut m = m()?;
+    let (p, lent) = told(&mut r).ok_or("nobody says what to run")?;
+    let mut m = m(&lent)?;
+    *LENT.lock().unwrap() = lent;
     sock::door();
     let input = End::new().map_err(|_| "no memory")?;
     // (nothing is packed in this process, so this one may use the heap)
@@ -173,6 +177,7 @@ pub fn be(mut m: impl FnMut() -> Result<tinydroid_core::machine::Machine, String
     let [i, o, e] = q;
     let (mut i, mut out) = (Some(i), [Some(o), Some(e)]);
     for n in p.names.chunks(2) { m.vm.ext.files.fs.name(&n[0], &n[1]); }
+    for l in p.libs.chunks(2) { tinydroid_core::fw::os::show(&mut m.vm, &l[0], &l[1]); }
     // it sees what a program of that user sees
     if !p.who.is_empty() { let w = &m.vm.ext.files.watch; w.shell.set(true); if p.who == "shell" { m.vm.ext.app_uid = tinydroid_core::adb::SHELL as _; } else { *w.user.borrow_mut() = Some(p.who.clone()); } }
     tinydroid_core::a64::proc::program(&mut m.vm, &p)?;

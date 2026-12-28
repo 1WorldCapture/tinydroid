@@ -239,6 +239,15 @@ pub async fn run(sh: &mut Sh, a: Vec<String>, fd: Fds) -> i32 {
         // (one that lies in the archive of its app is a file only once somebody has opened it)
         drop(File::open(cx, &p, 0, 0));
         let b = cx.vm().ext.files.slurp(&p);
+        // one that is for another program than the shell
+        if let Some(l) = b.as_ref().and_then(|b| b.strip_prefix(b"#!")).and_then(|b| b.split(|c| *c == b'\n').next()) {
+            let l = String::from_utf8_lossy(l).trim().to_string();
+            let (i, o) = l.split_once([' ', '\t']).map_or((&l[..], ""), |(i, o)| (i, o.trim()));
+            if !matches!(i.rsplit('/').next(), Some("sh" | "bash" | "env")) && sh.path(i) != p && stat(cx, &sh.path(i), true).is_ok() {
+                let v = [i, o].into_iter().filter(|x| !x.is_empty()).map(String::from).chain([p]).chain(a.into_iter().skip(1)).collect();
+                return Box::pin(run(sh, v, fd)).await;
+            }
+        }
         return match b { Some(b) if !b.starts_with(b"\x7fELF") => { let mut s = sh.clone(); s.args = a; let r = s.eval(&String::from_utf8_lossy(&b), fd).await; s.over.unwrap_or(r) } Some(_) => { let env = sh.exported.iter().filter_map(|n| Some(format!("{n}={}", sh.vars.get(n)?))).collect(); exec::program(cx, p, sh.cwd.clone(), a, env, fd).await } None => { fd.e.write(cx, format!("/system/bin/sh: {full}: inaccessible or not found\n").as_bytes()).await; 127 } };
     }
     match name.as_str() {
@@ -411,7 +420,16 @@ pub async fn run(sh: &mut Sh, a: Vec<String>, fd: Fds) -> i32 {
         }
         "touch" => { let (_, f) = opts(&a, "tdr"); let mut r = 0; for x in f { let p = sh.path(&x); let now = cx.vm().host.wall_ms(); if stat(cx, &p, true).is_err() { if let Err(e) = File::open(cx, &p, 0o101, 0o666) { r = err(format!("'{x}': {}", strerror(e))).await; continue; } } let _ = cx.vm().ext.files.fs.set_mtime(&p, now); } r }
         "chmod" => { let mut r = 0; for x in a.iter().skip(2).filter(|x| !x.starts_with('-')) { if let Err(e) = stat(cx, &sh.path(x), true) { r = err(format!("{x}: {}", strerror(e))).await; } } r }
-        "ln" => err("Tinydroid's storage has no links".into()).await,
+        "ln" => {
+            let (o, mut f) = opts(&a, "");
+            if !o.iter().any(|x| x.0 == 's') { return err("Tinydroid's storage has only symbolic links (-s)".into()).await; }
+            if f.len() != 2 { return err("needs 2 arguments".into()).await; }
+            let (to, x) = (f.remove(0), f.remove(0));
+            let mut p = sh.path(&x);
+            if dir(cx, &p) && !o.iter().any(|x| x.0 == 'n') { p = format!("{p}/{}", to.trim_end_matches('/').rsplit('/').next().unwrap()); }
+            if o.iter().any(|x| x.0 == 'f') { let _ = cx.vm().ext.files.fs.remove(&p, Some(false)); }
+            match cx.vm().ext.files.fs.symlink(&to, &p) { Ok(()) => 0, Err(e) => err(format!("cannot create symlink from '{to}' to '{x}': {}", strerror(e))).await }
+        }
         "readlink" | "realpath" => { let (o, f) = opts(&a, ""); let mut r = 0; for x in f { let p = sh.path(&x); if name == "readlink" && !o.iter().any(|x| x.0 == 'f') { match cx.vm().ext.files.fs.readlink(&p) { Ok(t) => { say(format!("{t}\n")).await; } Err(_) => r = 1 } } else { say(format!("{}\n", p.strip_prefix("/sdcard").map_or(p.clone(), |x| format!("/storage/emulated/0{x}")))).await; } } r }
         "basename" => { let b = a.get(1).map_or("", |x| x.trim_end_matches('/')).rsplit('/').next().unwrap_or("").to_string(); let b = a.get(2).and_then(|s| b.strip_suffix(s.as_str())).unwrap_or(&b).to_string(); say(format!("{b}\n")).await }
         "dirname" => { let p = a.get(1).map_or("", |x| x.trim_end_matches('/')); say(format!("{}\n", p.rsplit_once('/').map_or(".", |x| if x.0.is_empty() { "/" } else { x.0 }))).await }

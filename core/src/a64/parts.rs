@@ -9,22 +9,27 @@ const NONE: u64 = 4096;
 /// ACAMERA_ERROR_INVALID_PARAMETER, AMEDIA_ERROR_UNSUPPORTED
 const NO_CAMERA: u64 = -10001i32 as u32 as u64;
 const UNSUPPORTED: u64 = -10002i32 as u32 as u64;
-struct Font { path: std::ffi::CString, weight: u16, italic: bool }
-/// The fonts of the device by their names, and which one comes next
-type Fonts = (Vec<(String, u16, bool)>, usize);
-struct Matcher { weight: u16, italic: bool }
+/// As the list of the system has it (`fw::text::xml`)
+#[derive(Clone)]
+struct Font { path: std::ffi::CString, lang: Option<std::ffi::CString>, family: String, script: &'static str, weight: u16, italic: bool, index: usize }
+/// All of them, and which one comes next
+type Fonts = (Vec<Font>, usize);
+struct Matcher { weight: u16, italic: bool, all: Vec<Font> }
 fn of<T>(h: u64) -> &'static mut T { unsafe { &mut *(h as usize as *mut T) } }
 fn done<T>(h: u64) -> NRes { if h != 0 && h != NONE { unsafe { drop(Box::from_raw(h as usize as *mut T)); } } Ok(0) }
-fn fonts(vm: &mut Vm) -> Vec<(String, u16, bool)> {
-    let mut l = vm.ext.files.fs.list("/system/fonts").unwrap_or_default();
-    l.sort();
-    l.into_iter().filter(|n| n.ends_with(".ttf") || n.ends_with(".otf") || n.ends_with(".ttc")).map(|n| {
-        let w = [("Thin", 100), ("Light", 300), ("Medium", 500), ("Bold", 700), ("Black", 900)].iter().find(|x| n.contains(x.0)).map_or(400, |x| x.1);
-        let i = n.contains("Italic");
-        (n, w, i)
-    }).collect()
+fn fonts(vm: &mut Vm) -> Vec<Font> {
+    let s = String::from_utf8(crate::fw::text::xml(vm).unwrap_or_default()).unwrap_or_default();
+    let of = |l: &str, k: &str| l.split_once(&format!(" {k}=\"")).and_then(|x| Some(x.1.split_once('"')?.0.to_string()));
+    let z = |s: String| std::ffi::CString::new(s).unwrap_or_default();
+    let (mut family, mut lang, mut v) = (String::new(), None, vec![]);
+    for l in s.lines() {
+        if l.contains("<family") { (family, lang) = (of(l, "name").unwrap_or_default(), of(l, "lang")); }
+        let Some((a, r)) = l.split_once("<font").and_then(|x| x.1.split_once('>')) else { continue };
+        let script = lang.as_ref().and_then(|l| crate::fw::text::LENT.iter().find(|x| x.2 == l)).map_or("", |x| x.0);
+        v.push(Font { path: z(format!("/system/fonts/{}", r.split('<').next().unwrap_or("").trim())), lang: lang.clone().map(z), family: family.clone(), script, weight: of(a, "weight").and_then(|w| w.parse().ok()).unwrap_or(400), italic: a.contains("italic"), index: of(a, "index").and_then(|i| i.parse().ok()).unwrap_or(0) });
+    }
+    v
 }
-fn font(f: &(String, u16, bool)) -> u64 { crate::handle(Font { path: std::ffi::CString::new(format!("/system/fonts/{}", f.0)).unwrap_or_default(), weight: f.1, italic: f.2 }) }
 /// In what two configurations differ, a bit for each part (ACONFIGURATION_MCC and so on)
 fn differ(a: &Config, b: &Config) -> u32 {
     let l = [a.mcc != b.mcc, a.mnc != b.mnc, (a.lang, a.country, a.script, a.variant) != (b.lang, b.country, b.script, b.variant), a.touch != b.touch, a.kbd != b.kbd, a.iflags != b.iflags, a.nav != b.nav, a.orient != b.orient, a.density != b.density,
@@ -37,23 +42,35 @@ pub fn functions(r: &mut dyn Table) {
     // ---- fonts ----
     r.f("ASystemFontIterator_open", |vm, _| { let l = fonts(vm); Ok(crate::handle::<Fonts>((l, 0))) });
     r.f("ASystemFontIterator_close", |_, c| done::<Fonts>(x!(c, 0)));
-    r.f("ASystemFontIterator_next", |_, c| { if x!(c, 0) == 0 { return Ok(0); } let l = of::<Fonts>(x!(c, 0)); l.1 += 1; Ok(l.0.get(l.1 - 1).map_or(0, font)) });
+    r.f("ASystemFontIterator_next", |_, c| { if x!(c, 0) == 0 { return Ok(0); } let l = of::<Fonts>(x!(c, 0)); l.1 += 1; Ok(l.0.get(l.1 - 1).map_or(0, |f| crate::handle(f.clone()))) });
     r.f("AFont_close", |_, c| done::<Font>(x!(c, 0)));
     r.f("AFont_getFontFilePath", |_, c| Ok(of::<Font>(x!(c, 0)).path.as_ptr() as usize as u64));
     r.f("AFont_getWeight", |_, c| Ok(of::<Font>(x!(c, 0)).weight as u64));
     r.f("AFont_isItalic", |_, c| Ok(of::<Font>(x!(c, 0)).italic as u64));
-    for n in ["AFont_getLocale", "AFont_getCollectionIndex", "AFont_getAxisCount", "AFont_getAxisTag", "AFont_getAxisValue"] { r.f(n, |_, _| Ok(0)); }
-    r.f("AFontMatcher_create", |_, _| Ok(crate::handle(Matcher { weight: 400, italic: false })));
+    r.f("AFont_getLocale", |_, c| Ok(of::<Font>(x!(c, 0)).lang.as_ref().map_or(0, |l| l.as_ptr() as usize as u64)));
+    r.f("AFont_getCollectionIndex", |_, c| Ok(of::<Font>(x!(c, 0)).index as u64));
+    for n in ["AFont_getAxisCount", "AFont_getAxisTag", "AFont_getAxisValue"] { r.f(n, |_, _| Ok(0)); }
+    r.f("AFontMatcher_create", |vm, _| { let all = fonts(vm); Ok(crate::handle(Matcher { weight: 400, italic: false, all })) });
     r.f("AFontMatcher_destroy", |_, c| done::<Matcher>(x!(c, 0)));
-    r.f("AFontMatcher_setStyle", |_, c| { *of::<Matcher>(x!(c, 0)) = Matcher { weight: x!(c, 1) as u16, italic: x!(c, 2) as u8 != 0 }; Ok(0) });
+    r.f("AFontMatcher_setStyle", |_, c| { let m = of::<Matcher>(x!(c, 0)); (m.weight, m.italic) = (x!(c, 1) as u16, x!(c, 2) as u8 != 0); Ok(0) });
     for n in ["AFontMatcher_setLocales", "AFontMatcher_setFamilyVariant"] { r.f(n, |_, _| Ok(0)); }
     // (matcher, family, text, its length, for how much of it that font is)
     r.f("AFontMatcher_match", |vm, c| {
-        let (m, name) = (of::<Matcher>(x!(c, 0)), if x!(c, 1) == 0 { String::new() } else { unsafe { cstr(x!(c, 1)) } });
-        let begin = if name.contains("mono") { "DroidSansMono" } else if name.contains("serif") && !name.contains("sans") { "NotoSerif" } else { "Roboto" };
-        let l = fonts(vm);
-        if x!(c, 4) != 0 { w32(x!(c, 4), x!(c, 3) as u32); }
-        Ok(l.iter().filter(|f| f.0.starts_with(begin)).min_by_key(|f| (f.2 != m.italic, f.1.abs_diff(m.weight))).or(l.first()).map_or(0, font))
+        let (m, family) = (of::<Matcher>(x!(c, 0)), if x!(c, 1) == 0 { String::new() } else { unsafe { cstr(x!(c, 1)) } });
+        let t = if x!(c, 2) == 0 { &[] } else { unsafe { std::slice::from_raw_parts(x!(c, 2) as usize as *const u16, x!(c, 3) as u32 as usize) } };
+        // a script for which the image has no font has one of this computer: that one is for as much of the text as is in this script
+        let one = |k: u32| vm.ext.fw.shaper.fallback.iter().filter(|f| f.0.iter().any(|r| (r.0..=r.1).contains(&k))).find_map(|f| m.all.iter().position(|x| !x.script.is_empty() && x.script == f.2));
+        let (mut first, mut len) = (None, 0);
+        for k in char::decode_utf16(t.iter().copied()) {
+            let k = k.unwrap_or('\u{fffd}');
+            let s = one(k as u32);
+            if *first.get_or_insert(s) != s { break; }
+            len += k.len_utf16() as u32;
+        }
+        if x!(c, 4) != 0 { w32(x!(c, 4), len); }
+        let name = if m.all.iter().any(|f| f.family == family) { &family[..] } else { "sans-serif" };
+        let f = first.flatten().map(|i| &m.all[i]).or_else(|| m.all.iter().filter(|f| f.family == name).min_by_key(|f| (f.italic != m.italic, f.weight.abs_diff(m.weight)))).or(m.all.first());
+        Ok(f.map_or(0, |f| crate::handle(f.clone())))
     });
 
     // ---- configurations ----

@@ -238,6 +238,30 @@ class Sistem {
             eq("Straße ﬁn é".toUpperCase(Locale.ROOT), "STRASSE FIN É"); eq("ΟΔΟΣ Σ".toLowerCase(Locale.ROOT), "οδος σ"); eq("title i".toUpperCase(tr), "TİTLE İ"); eq("TITLE Iİ".toLowerCase(tr), "tıtle ıi"); eq("ABC".toLowerCase(Locale.ENGLISH), "abc");
             eq(a.toLowerCase(Locale.ROOT) == a, true); eq("x\ud800y".toUpperCase(Locale.ROOT), "X\ud800Y"); eq("ώρα".toUpperCase(new Locale("el")), "ΩΡΑ");
         });
+        s.test("the storage has two names", () -> {
+            File f = new File(s.getFilesDir(), "nama"); try (FileOutputStream o = new FileOutputStream("/data/data/" + s.getPackageName() + "/files/nama")) { o.write(7); }
+            eq(f.length(), 1L); eq(f.delete(), true); eq(new File("/data/data/" + s.getPackageName() + "/files/nama").exists(), false);
+        });
+        s.test("symbolic links", () -> {
+            File d = new File(s.getFilesDir(), "pautan"), a = new File(d, "a"), l = new File(d, "l"), in = new File(d, "dalam"); d.mkdirs(); try (FileOutputStream o = new FileOutputStream(a)) { o.write(new byte[5]); }
+            android.system.Os.symlink("a", l.getPath()); android.system.Os.symlink(d.getPath(), in.getPath());
+            eq(l.length(), 5L); eq(l.isFile(), true); eq(l.getCanonicalPath(), a.getCanonicalPath()); eq(new File(in, "a").length(), 5L); eq(in.isDirectory(), true); eq(in.list().length, 3);
+            eq(android.system.Os.readlink(l.getPath()), "a"); eq(android.system.OsConstants.S_ISLNK(android.system.Os.lstat(l.getPath()).st_mode), true); eq(java.nio.file.Files.isSymbolicLink(l.toPath()), true);
+            File m = new File(d, "m"); java.nio.file.Files.createSymbolicLink(m.toPath(), java.nio.file.Paths.get("l")); eq(java.nio.file.Files.readSymbolicLink(m.toPath()).toString(), "l"); eq(m.length(), 5L);
+            try { android.system.Os.symlink("a", l.getPath()); eq("there twice", ""); } catch (android.system.ErrnoException e) { eq(e.errno, android.system.OsConstants.EEXIST); }
+            eq(d.delete(), false); eq(m.delete() && l.delete() && in.delete(), true); eq(a.length(), 5L); eq(a.delete() && d.delete(), true);
+        });
+        s.test("a local socket with a path", () -> {
+            String p = s.getFilesDir() + "/surat"; java.io.FileDescriptor f = android.system.Os.socket(android.system.OsConstants.AF_UNIX, android.system.OsConstants.SOCK_STREAM, 0); new File(p).delete();
+            android.net.LocalSocket b = new android.net.LocalSocket(); b.bind(new android.net.LocalSocketAddress(p, android.net.LocalSocketAddress.Namespace.FILESYSTEM));
+            android.net.LocalServerSocket o = new android.net.LocalServerSocket(b.getFileDescriptor()); eq(android.system.OsConstants.S_ISSOCK(android.system.Os.stat(p).st_mode), true);
+            android.net.LocalSocket c = new android.net.LocalSocket(); c.connect(new android.net.LocalSocketAddress(p, android.net.LocalSocketAddress.Namespace.FILESYSTEM));
+            android.net.LocalSocket x = o.accept(); c.getOutputStream().write(42); eq(x.getInputStream().read(), 42); x.close(); c.close(); o.close(); b.close(); android.system.Os.close(f); eq(new File(p).delete(), true);
+        });
+        s.test("what draws web pages has a version", () -> {
+            android.content.pm.PackageInfo p = android.webkit.WebView.getCurrentWebViewPackage(); int n = Integer.parseInt(p.versionName.split("\\.")[0]); eq(n > 80, true); eq(p.packageName, "com.android.webview");
+            eq(android.webkit.WebSettings.getDefaultUserAgent(s).contains("Chrome/" + p.versionName + " "), true); eq(p.getLongVersionCode() > 100000, true);
+        });
         s.test("local connections", () -> {
             FileDescriptor a = new FileDescriptor(), b = new FileDescriptor(); Os.socketpair(OsConstants.AF_UNIX, OsConstants.SOCK_STREAM, 0, a, b); byte[] r = new byte[8];
             eq(Os.write(a, "hai".getBytes(), 0, 3), 3); Os.shutdown(a, OsConstants.SHUT_WR); eq(Os.read(b, r, 0, 8), 3); eq(Os.read(b, r, 0, 8), 0);

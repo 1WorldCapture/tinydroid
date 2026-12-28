@@ -388,8 +388,9 @@ pub trait Host {
     fn net_rang(&mut self) -> bool { false }
 }
 
-/// A program to start: its file, its folder, arguments, environment, and places in the files that have another name (two each: name, place)
-pub struct Program { pub path: String, pub cwd: String, /* in whose name: nothing for the app itself, "shell", or an app (`run-as`) */ pub who: String, pub args: Vec<String>, pub env: Vec<String>, pub names: Vec<String> }
+/// A program to start: its file, its folder, arguments, environment, places in the files that have another name (two each: name, place), and archives with the folders in
+/// which their libraries are seen (two each)
+pub struct Program { pub path: String, pub cwd: String, /* in whose name: nothing for the app itself, "shell", or an app (`run-as`) */ pub who: String, pub args: Vec<String>, pub env: Vec<String>, pub names: Vec<String>, pub libs: Vec<String> }
 /// One that runs, until it is dropped
 pub trait Prog {
     /// For its input: how much was taken, None if it reads no more

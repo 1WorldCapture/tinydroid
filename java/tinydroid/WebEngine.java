@@ -75,10 +75,12 @@ final class WebEngine {
     }
     /** Which one it is: known since it ran the last time */
     private static String version;
+    /** Until it has run for the first time */
+    static final String GUESS = "138.0.7204.63";
     static String version() {
         String v = version;
         if (v == null) { v = ""; try { v = Apps.read(new File("/data/system/web")).trim(); } catch (java.io.IOException e) { } if (version == null) version = v; else v = version; }
-        return v.isEmpty() ? "138.0.7204.63" : v;
+        return v.isEmpty() ? GUESS : v;
     }
 
     // ---- what is said ----

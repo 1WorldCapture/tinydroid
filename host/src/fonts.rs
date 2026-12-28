@@ -61,15 +61,27 @@ fn files() -> HashMap<String, PathBuf> {
     }
     m
 }
+/// What there is for a script, the best first
+fn named(script: &str) -> impl Iterator<Item = (&'static PathBuf, usize)> + '_ {
+    static FILES: std::sync::OnceLock<HashMap<String, PathBuf>> = std::sync::OnceLock::new();
+    FONTS.iter().filter(move |f| f.0 == script).flat_map(|f| f.1).filter_map(|n| {
+        let (n, i) = n.split_once(':').map_or((*n, 0), |(a, b)| (a, b.parse().unwrap_or(0)));
+        Some((FILES.get_or_init(files).get(&n.to_lowercase())?, i))
+    })
+}
+/// The same for the storage: names in /system/fonts, and the files of this computer that they mean
+pub fn lent() -> Vec<(String, String)> {
+    if std::env::var_os("TINYDROID_NOFONTS").is_some() { return vec![]; }
+    let first = |s: &str| named(s).filter_map(|f| f.0.to_str()).find(|p| std::fs::File::open(p).is_ok());
+    let han = first("han");
+    tinydroid_core::fw::text::LENT.iter().filter_map(|(s, n, _)| { let p = first(s)?; if *s != "han" && Some(p) == han { return None; } Some((format!("/system/fonts/{n}"), p.to_string())) }).collect()
+}
 #[derive(Default)]
-pub struct Fonts { files: Option<HashMap<String, PathBuf>>, open: HashMap<PathBuf, &'static [u8]> }
+pub struct Fonts { open: HashMap<PathBuf, &'static [u8]> }
 impl Fonts {
     pub fn find(&mut self, script: &str) -> Option<(&'static [u8], usize)> {
         if std::env::var_os("TINYDROID_NOFONTS").is_some() { return None; }
-        let files = self.files.get_or_insert_with(files);
-        for n in FONTS.iter().find(|f| f.0 == script)?.1 {
-            let (n, i) = n.split_once(':').map_or((*n, 0), |(a, b)| (a, b.parse().unwrap_or(0)));
-            let Some(p) = files.get(&n.to_lowercase()) else { continue };
+        for (p, i) in named(script) {
             if let Some(d) = self.open.get(p) { return Some((d, i)); }
             let Some(p8) = p.to_str() else { continue };
             if let Ok(d) = crate::os::map(p8) { self.open.insert(p.clone(), d); return Some((d, i)); }

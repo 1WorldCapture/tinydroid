@@ -25,7 +25,7 @@ PY
 mkdir $T/folder; for a in base fitur aset config.xhdpi config.in config.arm64_v8a; do cp $T/s/$a.apk $T/folder/$([ $a = base ] || echo split_)$a.apk; done; echo obb > $T/folder/main.1.id.tinydroid.bagian.obb
 is() { if [ "$2" = "$3" ]; then N=$((N + 1)); else E=$((E + 1)); echo "FAILED: $1: $2"; fi; }
 run() { timeout 60 $M "$@" --sys $S --locale id-ID --log 4 > $T/log 2>&1; }
-good() { is "$1" "$(grep -c 'Bagian: .*: ok' $T/log) $(grep -a 'Bagian: .*FAILED\|Crash\|toast' $T/log | cut -c1-200)" "39 "; }
+good() { is "$1" "$(grep -c 'Bagian: .*: ok' $T/log) $(grep -a 'Bagian: .*FAILED\|Crash\|toast' $T/log | cut -c1-200)" "40 "; }
 for a in a.xapk b.apks c.apkm folder d.zip; do rm -rf $T/data; run $T/$a --data $T/data --script "until Bagian 15000; wait 600"; good $a; done
 run --data $T/data --open /data/app/id.tinydroid.bagian --script "until Bagian 15000; wait 600"; good "again, from the storage"
 is "nothing is left over" "$(ls -A $T/data/data/app)" id.tinydroid.bagian

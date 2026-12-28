@@ -230,7 +230,7 @@ struct F { h: H, name: String, ram: bool, id: Option<Id> }
 struct Held { h: H, path: Vec<u16>, used: u64, at: std::time::Instant, kept: Kept, gone: bool }
 /// Marked as temporary
 const TEMP: u32 = 0x100;
-pub struct HostFs { sys: Vec<u16>, data: Vec<u16>, extra: HashMap<String, Vec<u16>>, pc: Option<Vec<u16>>, links: HashMap<String, String>, fds: Vec<Option<F>>, trash: u32,
+pub struct HostFs { sys: Vec<u16>, data: Vec<u16>, extra: HashMap<String, Vec<u16>>, lent: bool, pc: Option<Vec<u16>>, links: HashMap<String, String>, fds: Vec<Option<F>>, trash: u32,
     /// by the number that Windows has for the file; how many bytes they may have, what was written to them since somebody looked, uses so far
     held: HashMap<Id, Held>, most: u64, grown: u64, uses: u64,
     /// those where something waits to be put into the file, and since when; when all of them were looked at
@@ -249,7 +249,7 @@ impl HostFs {
         let mut m = [0u64; 8];
         m[0] = 64;
         let free = if unsafe { GlobalMemoryStatusEx(m.as_mut_ptr()) } != 0 { m[2] } else { 1 << 30 };
-        HostFs { sys: root(sys), data: root(data), extra: HashMap::new(), pc: None, links, fds: vec![], trash: 0, held: HashMap::new(), most: disk::most(free).max(1 << 20), grown: 0, uses: 0, late: vec![], since: 0, looked: 0, now: 0, journals: HashMap::new() }
+        HostFs { sys: root(sys), data: root(data), extra: HashMap::new(), lent: false, pc: None, links, fds: vec![], trash: 0, held: HashMap::new(), most: disk::most(free).max(1 << 20), grown: 0, uses: 0, late: vec![], since: 0, looked: 0, now: 0, journals: HashMap::new() }
     }
     /// Does it have to be on the disk? What is in a cache can be fetched again, a journal is gone in a moment.
     fn brief(p: &str) -> bool { !disk::safe() && (disk::cache(p).is_some() || disk::shared(p) || disk::journal(p)) }
@@ -311,6 +311,13 @@ impl HostFs {
     }
     /// (disk.rs says what that is) A path of this computer
     fn fleeting(&self, p: &[u16]) -> bool { p.strip_prefix(self.data.as_slice()).is_some_and(|r| disk::fleeting(&wild(r).replace('\\', "/"))) }
+    fn there(&self, p: &str) -> bool { attr(&self.real(p).0) != u32::MAX }
+    /// Somebody looks for a font that the image does not have, or at all of them.
+    fn letters(&mut self, path: &str, all: bool) {
+        if self.lent || !path.starts_with("/system/fonts") || !all && self.there(path) { return; }
+        self.lent = true;
+        for (n, h) in crate::fonts::lent() { if !self.there(&n) { self.bind(&n, &h); } }
+    }
     pub fn bind(&mut self, guest: &str, host: &str) { self.extra.insert(guest.into(), root(host)); }
     /// Let the guest see a folder of this computer.
     pub fn share(&mut self, host: &str) -> Result<(), String> { use std::os::windows::ffi::OsStrExt; let p = std::fs::canonicalize(host).map_err(|e| format!("{host}: {e}"))?; if !p.is_dir() { return Err(format!("{host} is not a folder")); } let mut v: Vec<u16> = p.as_os_str().encode_wide().collect(); while v.last() == Some(&('\\' as u16)) { v.pop(); } self.pc = Some(v); Ok(()) }
@@ -454,7 +461,7 @@ impl Fs for HostFs {
     fn gone(&mut self, who: u32) { ahead::gone(who); }
     fn hasty(&mut self) { ahead::WHO.store(ahead::NOBODY, Relaxed); }
     fn errand(&mut self) -> Option<Box<dyn FnOnce() + Send>> { ahead::errand() }
-    fn open(&mut self, path: &str, flags: i32, mode: u32) -> Result<u32, i32> { let r = self.open_(path, flags, mode); ahead::WHO.store(ahead::NOBODY, Relaxed); r }
+    fn open(&mut self, path: &str, flags: i32, mode: u32) -> Result<u32, i32> { self.letters(path, false); let r = self.open_(path, flags, mode); ahead::WHO.store(ahead::NOBODY, Relaxed); r }
     fn close(&mut self, h: u32) {
         let Some(f) = self.fds.get_mut(h as usize).and_then(|x| x.take()) else { return };
         if let (true, Some(k)) = (f.ram, f.id) {
@@ -508,6 +515,7 @@ impl Fs for HostFs {
     fn sync(&mut self) { let mut all = 0; let mut n = 0; self.thin(true, |x| { if x > 512 << 10 || all + x > 8 << 20 { return false; } all += x; n += 1; true }); if all > 0 { disk::wrote(&format!("({n} files of caches)"), all as usize, false); } }
     fn fstat(&mut self, h: u32) -> Result<Stat, i32> { info(self.fd(h)?).map(|i| self.stat_of(&i, self.fds[h as usize].as_ref().map_or("", |f| &f.name))).ok_or_else(last) }
     fn stat(&mut self, path: &str, _follow: bool) -> Result<Stat, i32> {
+        self.letters(path, false);
         let p = self.real(path).0;
         // opening is slow, and most of these questions are about files that do not exist
         // a name that nobody may look at is one that is about to go
@@ -531,6 +539,7 @@ impl Fs for HostFs {
         match self.fds[h as usize].as_ref().and_then(|f| f.id).and_then(|k| self.held.get_mut(&k)) { Some(x) => x.kept.cut(x.h, len, doit), None => doit() }
     }
     fn list(&mut self, path: &str) -> Result<Vec<String>, i32> {
+        self.letters(path, true);
         let p = self.real(path).0;
         let a = attr(&p);
         if a == u32::MAX { return Err(last()); }

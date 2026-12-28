@@ -475,3 +475,50 @@ int Java_id_tinydroid_suite_Asli_baca(void *env, void *cls, int fd) {
     if (n < 0 || pread(fd, b, 1, 7) != 1) return -1;
     return sum + b[0];
 }
+// ---- a futex that changes a second word on the way and wakes who waits there (Qt's semaphores), and one that is woken for some bits only ----
+long syscall(long, ...);
+static unsigned door[2];
+static void *guest(void *x) { long bits = (long)x; while (__atomic_load_n(door + 1, 5) >> 31) if (bits) syscall(98, door + 1, 137, door[1] | 1u << 31, 0, 0, bits); else syscall(98, door + 1, 128, door[1] | 1u << 31, 0); __atomic_fetch_add(&flag, 1, 5); return 0; }
+int Java_id_tinydroid_suite_Asli_pintu(void *env, void *cls) {
+    int n = 0; long t[2]; door[0] = 5; door[1] = 1u << 31 | 7; flag = 0;
+    for (int k = 0; k < 2; k++) pthread_create(t + k, 0, guest, (void *)(long)(k * 4));
+    usleep(30000); OK(flag == 0);
+    // and-not bit 31, then wake them if the word was not 0
+    OK(syscall(98, door, 133, 1, 0x7fffffffl, door + 1, 11u << 28 | 1u << 24 | 31u << 12) == 2);
+    for (int k = 0; k < 2; k++) pthread_join(t[k], 0);
+    OK(door[1] == 7 && door[0] == 5 && flag == 2);
+    // add -2; the word was 7 and not less than 3: nobody would be woken
+    OK(syscall(98, door, 133, 1, 1l, door + 1, 1u << 28 | 2u << 24 | 0xffeu << 12 | 3) == 0 && door[1] == 5);
+    return n;
+}
+// ---- a local socket with a path ----
+struct local { unsigned short kind; char path[108]; };
+int bind(int, const void *, unsigned), listen(int, int), accept(int, void *, unsigned *), connect(int, const void *, unsigned), getsockname(int, void *, unsigned *), getpeername(int, void *, unsigned *), socket(int, int, int), unlink(const char *), access(const char *, int);
+int strcmp(const char *, const char *);
+int Java_id_tinydroid_suite_Asli_rumah(void *env, void *cls, void *dir) {
+    int n = 0; struct local a = { 1 }, b = { 9 }; unsigned k = sizeof b; const char *d = (*(const char *(***)(void *, void *, void *))env)[169](env, dir, 0); snprintf(a.path, sizeof a.path, "%s/pintu", d);
+    int s = socket(1, 1, 0), c = socket(1, 1, 0), x; unlink(a.path);
+    OK(connect(c, &a, sizeof a) == -1 && *__errno() == 2);
+    OK(bind(s, &a, sizeof a) == 0 && listen(s, 4) == 0 && access(a.path, 0) == 0);
+    OK(getsockname(s, &b, &k) == 0 && b.kind == 1 && !strcmp(a.path, b.path));
+    OK(connect(c, &a, sizeof a) == 0); OK((x = accept(s, 0, 0)) >= 0);
+    k = sizeof b; b.path[0] = 'x'; OK(getpeername(c, &b, &k) == 0 && b.kind == 1 && !strcmp(a.path, b.path));
+    k = sizeof b; OK(getsockname(c, &b, &k) == 0 && b.kind == 1 && k == 2);
+    close(s); close(c); close(x); s = socket(1, 1, 0); c = socket(1, 1, 0);
+    // the file is still there: nobody answers, and the name is taken until it goes
+    OK(connect(c, &a, sizeof a) == -1 && *__errno() == 111); OK(bind(s, &a, sizeof a) == -1 && *__errno() == 98);
+    OK(unlink(a.path) == 0 && bind(s, &a, sizeof a) == 0 && unlink(a.path) == 0); close(s); close(c);
+    return n;
+}
+// ---- symbolic links, as programs unpack them ----
+int symlink(const char *, const char *), open(const char *, int, ...), chdir(const char *); long readlink(const char *, char *, u64); char *realpath(const char *, char *), *getcwd(char *, u64);
+int Java_id_tinydroid_suite_Asli_pautan(void *env, void *cls, void *dir) {
+    int n = 0; static char b[4096], old[4096]; const char *d = (*(const char *(***)(void *, void *, void *))env)[169](env, dir, 0); getcwd(old, sizeof old); OK(chdir(d) == 0);
+    int f = open("satu", 0102, 0600); OK(write(f, "1", 1) == 1); close(f); unlink("dua");
+    OK(symlink("satu", "dua") == 0 && symlink("satu", "dua") == -1 && *__errno() == 17);
+    f = open("dua", 0); OK(read(f, b, 9) == 1 && b[0] == '1'); close(f);
+    OK(readlink("dua", b, 99) == 4 && b[3] == 'u'); OK(open("dua", 0100000) == -1 && *__errno() == 40);
+    OK(realpath("dua", b) && b[0] == '/' && b[1] == 'd'); long k = 0; while (b[k]) k++; OK(k > 5 && !strcmp(b + k - 5, "/satu"));
+    OK(unlink("dua") == 0 && access("satu", 0) == 0 && access("dua", 0) == -1); chdir(old);
+    return n;
+}

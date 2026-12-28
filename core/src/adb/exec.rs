@@ -201,10 +201,10 @@ fn start(vm: &mut Vm, a: A) -> NRes {
 pub async fn program(cx: &Cx, path: String, cwd: String, args: Vec<String>, env: Vec<String>, fd: Fds) -> i32 {
     let f = &mut cx.vm().ext.files;
     let dirs: Vec<String> = env.iter().filter_map(|e| e.strip_prefix("LD_LIBRARY_PATH=")).flat_map(|v| v.split(':')).chain(path.rsplit_once('/').map(|x| x.0)).filter(|d| !d.is_empty()).map(|d| d.to_string()).collect();
-    let names = f.fs.names();
+    let (names, libs) = (f.fs.names(), f.archives());
     cx.system(|vm| vm.ext.files.unpack_for(&path, &dirs));
     let who = if cx.app() { String::new() } else { cx.vm().ext.files.watch.user.borrow().clone().unwrap_or("shell".into()) };
-    let p = crate::vm::Program { path, cwd, who, args, env, names };
+    let p = crate::vm::Program { path, cwd, who, args, env, names, libs };
     let r = match cx.vm().host.launch(&p) { Ok(r) => r, Err(e) => { fd.e.write(cx, format!("/system/bin/sh: {}: {}\n", p.path, strerror(e)).as_bytes()).await; return 126; } };
     let r = RefCell::new(r);
     let input = async { loop { let b = fd.i.read(cx, 16 << 10).await; let mut b = &b[..]; if b.is_empty() { break; } while !b.is_empty() { match cx.until(|| match r.borrow_mut().put(b) { Some(0) => None, x => Some(x) }).await { Some(n) => b = &b[n..], None => return } } } r.borrow_mut().shut(); };
@@ -218,6 +218,7 @@ pub async fn program(cx: &Cx, path: String, cwd: String, args: Vec<String>, env:
         // (what it has said last may still be on its way when it is over.) If nobody reads what it writes that ends it, as SIGPIPE would
         if o.is_none() && e.is_none() || gone.get() { std::task::Poll::Ready(()) } else { std::task::Poll::Pending }
     }).await;
+    cx.vm().ext.files.fs.links();
     for _ in 0..if gone.get() { 1 } else { 1000 } { if let Some(c) = r.borrow_mut().code() { if c > 127 { cx.vm().log(5, "exec", &format!("{} ended with {c}", p.path)); } return c; } cx.sleep(2_000_000).await; }
     128 + 13
 }

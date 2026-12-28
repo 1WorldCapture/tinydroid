@@ -187,7 +187,7 @@ const PC: &str = "/storage/emulated/0/Komputer";
 struct F { fd: i32, name: String, ram: bool, mapped: bool }
 /// How long the disk may be without what somebody asked to be written, in ns
 const LATER: u64 = 10_000_000_000;
-pub struct HostFs { pub sys: String, pub data: String, extra: HashMap<String, String>, pc: Option<String>, fds: Vec<Option<F>>,
+pub struct HostFs { pub sys: String, pub data: String, extra: HashMap<String, String>, lent: bool, pc: Option<String>, fds: Vec<Option<F>>,
     /// the folder in memory (empty: there is none), how much may be in it, what was written to it since somebody looked
     ram: String, most: u64, grown: u64, seen: RefCell<HashSet<String>>,
     /// files that are to be written soon, and when: a second handle on each, by number of the file
@@ -200,7 +200,14 @@ impl HostFs {
         crate::folders(data);
         let (ram, most) = memory(data).unwrap_or_default();
         // look at what is there from before as soon as there is more
-        HostFs { sys: sys.into(), data: data.into(), extra: HashMap::new(), pc: None, fds: vec![], ram, most, grown: most, seen: Default::default(), later: BTreeMap::new() }
+        HostFs { sys: sys.into(), data: data.into(), extra: HashMap::new(), lent: false, pc: None, fds: vec![], ram, most, grown: most, seen: Default::default(), later: BTreeMap::new() }
+    }
+    fn there(&self, p: &str) -> bool { std::fs::metadata(self.real(p).0).is_ok() }
+    /// Somebody looks for a font that the image does not have, or at all of them.
+    fn letters(&mut self, path: &str, all: bool) {
+        if self.lent || !path.starts_with("/system/fonts") || !all && self.there(path) { return; }
+        self.lent = true;
+        for (n, h) in crate::fonts::lent() { if !self.there(&n) { self.bind(&n, &h); } }
     }
     pub fn bind(&mut self, guest: &str, host: &str) { self.extra.insert(guest.into(), host.into()); }
     fn real(&self, p: &str) -> (String, bool) {
@@ -399,6 +406,7 @@ pub fn names(p: &str) -> Result<Vec<String>, i32> {
 }
 impl Fs for HostFs {
     fn open(&mut self, path: &str, flags: i32, mode: u32) -> Result<u32, i32> {
+        self.letters(path, false);
         let (p, w) = self.real(path);
         if !w && flags & 3 != 0 { return Err(30); }
         let there = std::fs::metadata(&p);
@@ -460,12 +468,12 @@ impl Fs for HostFs {
         if unsafe { libc::fstat(self.fd(h)?, &mut s) } < 0 { return Err(last()); }
         Ok(Stat { mode: s.st_mode, size: s.st_size as u64, mtime: s.st_mtime * 1000 + s.st_mtime_nsec / 1_000_000, ino: number(s.st_dev as u64, s.st_ino as u64), nlink: s.st_nlink as u32 })
     }
-    fn stat(&mut self, path: &str, follow: bool) -> Result<Stat, i32> { let p = self.real(path).0; (if follow || self.inside(&p) { std::fs::metadata(p) } else { std::fs::symlink_metadata(p) }).map(|m| Self::st(&m)).map_err(e) }
+    fn stat(&mut self, path: &str, follow: bool) -> Result<Stat, i32> { self.letters(path, false); let p = self.real(path).0; (if follow || self.inside(&p) { std::fs::metadata(p) } else { std::fs::symlink_metadata(p) }).map(|m| Self::st(&m)).map_err(e) }
     fn truncate(&mut self, h: u32, len: u64) -> Result<(), i32> {
         if unsafe { libc::ftruncate(self.fd(h)?, len as i64) } < 0 { Err(last()) } else { Ok(()) }
     }
     fn sync(&mut self) { for (_, (d, _)) in std::mem::take(&mut self.later) { unsafe { libc::sync_file_range(d, 0, 0, 2); libc::close(d); } } }
-    fn list(&mut self, path: &str) -> Result<Vec<String>, i32> { let mut v = names(&self.real(path).0)?; if crate::vault::above(path) { v.retain(|n| !crate::vault::ours(&format!("{}/{n}", norm(path)))); } let pre = format!("{}/", norm(path)); v.extend(self.extra.keys().filter_map(|k| k.strip_prefix(&pre)).filter(|k| !k.contains('/')).map(|k| k.to_string())); if self.pc.is_some() && matches!(pre.as_str(), "/sdcard/" | "/storage/emulated/0/") { v.push("Komputer".into()); } v.sort(); v.dedup(); Ok(v) }
+    fn list(&mut self, path: &str) -> Result<Vec<String>, i32> { self.letters(path, true); let mut v = names(&self.real(path).0)?; if crate::vault::above(path) { v.retain(|n| !crate::vault::ours(&format!("{}/{n}", norm(path)))); } let pre = format!("{}/", norm(path)); v.extend(self.extra.keys().filter_map(|k| k.strip_prefix(&pre)).filter(|k| !k.contains('/')).map(|k| k.to_string())); if self.pc.is_some() && matches!(pre.as_str(), "/sdcard/" | "/storage/emulated/0/") { v.push("Komputer".into()); } v.sort(); v.dedup(); Ok(v) }
     fn mkdir(&mut self, path: &str) -> Result<(), i32> { let (p, w) = self.real(path); if !w { return Err(30); } std::fs::create_dir(p).map_err(e) }
     fn remove(&mut self, path: &str, dir: Option<bool>) -> Result<(), i32> {
         let (p, w) = self.real(path);

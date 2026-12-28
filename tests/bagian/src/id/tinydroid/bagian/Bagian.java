@@ -36,6 +36,8 @@ public class Bagian extends Activity {
         test("density", "xhdpi", () -> getString(R.string.layar));
         test("language", "indonesia", () -> getString(R.string.bahasa));
         test("library", "3", () -> { System.loadLibrary("bagian"); return tiga(); });
+        // the manifest says that they stay in the archive
+        test("where it lies", "/config.arm64_v8a.apk!/lib/arm64-v8a/libbagian.so false", () -> { String l = ((dalvik.system.BaseDexClassLoader) getClassLoader()).findLibrary("bagian"); return l.substring(l.lastIndexOf("/", l.indexOf('!'))).replace("/split_", "/") + " " + new java.io.File(getApplicationInfo().nativeLibraryDir, "libbagian.so").exists(); });
         test("code of a feature", "fitur", () -> Class.forName("id.tinydroid.bagian.Fitur").getMethod("kata").invoke(null));
         test("assets of a feature", "aset", () -> read(getAssets().open("fitur.txt")));
         test("activity of a feature", "Fitur", () -> getPackageManager().getActivityInfo(new android.content.ComponentName(this, "id.tinydroid.bagian.Fitur"), 0).nonLocalizedLabel);
