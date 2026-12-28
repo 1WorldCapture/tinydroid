@@ -1,3 +1,4 @@
+// Some texts follow Android (Apache-2.0), see NOTICE
 //! The compositor and everything that produces pixels for it.
 //!
 //! There is no framebuffer. A window is not a buffer but a render tree that is

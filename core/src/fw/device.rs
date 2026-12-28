@@ -1,3 +1,4 @@
+// Some texts follow Android (Apache-2.0), see NOTICE
 //! Parts that phones have and this device does not: apps ask for them, get none and go on.
 use crate::natives::lang::err;
 use crate::vm::*;

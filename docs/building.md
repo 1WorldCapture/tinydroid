@@ -41,16 +41,18 @@ The profile `quick` is for work: a few per cent slower than a release, and much 
 
 ## With and without test switches
 
-The cargo feature `trace` is on by default. It contains everything that only tests need: `--script`, `--data`, `--sys`, `--trace` and others, and the environment variables that [testing.md](testing.md) describes. The packages are built without it:
+The cargo feature `trace` is on by default. It contains what only tests need: `--raw`, `--trace`, `--dex` and `--stats`, the checks of the heap, and several of the environment variables that [testing.md](testing.md) describes. The packages are built without it:
 
     cargo build --release -p tinydroid --no-default-features
+
+`--script` is in both, because the check of the Windows package needs it; so are some variables that change speed and memory. The rules are the same in both: one device per computer, and only apps under development can be automated.
 
 Whoever works on the code should check once that this still compiles.
 
 ## Windows
 
     rustup target add x86_64-pc-windows-gnu
-    python3 -m venv ~/zig && . ~/zig/bin/activate && pip install ziglang cargo-zigbuild
+    python3 -m venv ~/zig && . ~/zig/bin/activate && pip install --require-hashes -r tools/dev/zig.txt
     cargo zigbuild --profile quick -p tinydroid --target x86_64-pc-windows-gnu
 
 (On Ubuntu, `python3 -m venv` needs the package `python3-venv`.)
@@ -112,7 +114,7 @@ The image in that package is from 2020 and 2021. `mkimage.py` adds the root cert
 
 `mkimage.py` writes the full texts into `image/NOTICE.txt`, as they come with Google's package, for the parts that are in the image. The package scripts do not take an image without it. [NOTICE](../NOTICE) names the same parts once more, together with everything else that is in a package.
 
-About the package itself: Google offers it under the [Android SDK License Agreement](https://developer.android.com/studio/terms). That agreement is for developing apps, and it does not allow passing the SDK on (3.4). It also says that components under an open-source licence are governed by that licence alone (3.5), and the parts in the image are all of that kind. For your own work nothing more is needed. Whoever wants to give packages to others and be on the safe side can build the image from the sources of AOSP, tag `android-11.0.0_r48` or a similar one: `mkimage.py` takes any folder with `system/`, the unpacked modules in `apex/<name>/`, and a `NOTICE.txt`. We have not tried that yet. This is what we understand, not legal advice.
+About the package itself: Google offers it under the [Android SDK License Agreement](https://developer.android.com/studio/terms). You accept it for yourself when you run `siapkan.sh`, so read it first. It is for developing apps for compatible implementations of Android (3.1, 3.2), and it does not allow passing the SDK on (3.4). It also says that components under an open-source licence are governed by that licence alone (3.5), and the parts in the image are all of that kind. Whoever does not want to rely on that can build the image from the sources of AOSP, tag `android-11.0.0_r48` or a similar one: `mkimage.py` takes any folder with `system/`, the unpacked modules in `apex/<name>/`, and a `NOTICE.txt`. We have not tried that yet. This is what we understand, not legal advice.
 
 ### The order of things in the image
 
@@ -142,5 +144,5 @@ What every start needs should lie on the same pages, because pages are what memo
        cd host/win && python3 -m ziglang rc /:auto-includes none /:output-format coff /:target x64 tinydroid.rc tinydroid.o
 
 2. Run all tests ([testing.md](testing.md)). If a library has another version now, or the image has changed, correct `NOTICE`. Describe the release in `docs/releases/v<version>.md`.
-3. Push the tag: `git tag v0.12.0 && git push origin v0.12.0`. GitHub builds both packages from nothing (`.github/workflows/release.yml`), runs the check of the Windows package on a real Windows, and publishes everything together: the packages, the single program for an update, `openjdk-classes-src.tar.gz` and the checksums. If the check fails, the release stays a draft.
+3. Push the tag: `git tag v0.12.0 && git push origin v0.12.0`. GitHub builds both packages from nothing (`.github/workflows/release.yml`), runs the check of the Windows package on a real Windows, and publishes everything together: the packages, the single program for an update, `LICENSE` and `NOTICE`, `openjdk-classes-src.tar.gz` and the checksums. If the check fails, the release stays a draft.
 4. On Windows, copy only the new program into the folder of the version before, and look whether apps and data are still there.

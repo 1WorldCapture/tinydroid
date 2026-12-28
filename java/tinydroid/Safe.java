@@ -1,3 +1,4 @@
+// Some texts follow Android (Apache-2.0), see NOTICE
 package tinydroid;
 
 import android.content.Context;

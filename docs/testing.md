@@ -3,9 +3,7 @@
     tests/semua.sh              # everything that is quick enough
     tests/semua.sh suite adb    # only these
 
-This prints a line for each test, and then what went wrong. The logs are in `target/tes`. A test is good if it ends with `0 failed` or `all the same`; how many checks it has changes all the time.
-
-A computer has one device ([one.rs](../host/src/one.rs)), so the tests run one after the other, and never two versions at the same time. A device that is started with `--script` or `--raw` waits until no other one runs; every other second start ends with code 3. In a container they need the `/dev/full` of the computer (`docker run -v /dev/full:/dev/full`).
+This prints a line for each test, and then what went wrong; in that case it ends with an error. The logs are in `target/tes`. A test is good if it ends with `0 failed` or `all the same`; how many checks it has changes all the time.
 
 - [What you need](#what-you-need)
 - [Correctness](#correctness)
@@ -27,7 +25,7 @@ A program in `target/quick` and an image in `image/`, as [building.md](building.
 
 Tests with web pages also need Chromium or Chrome.
 
-A computer has one device ([usage.md](usage.md#one-device-per-computer)), and that holds for tests too. They run one after the other. In a development build, a device that a script starts waits until no other one runs, so two scripts at the same time take turns instead of failing.
+A computer has one device ([usage.md](usage.md#one-device-per-computer)), and that holds for tests too. They run one after the other. In a development build, a device that a script starts waits until no other one runs, so two scripts at the same time take turns instead of failing. In a container they need the `/dev/full` of the computer (`docker run -v /dev/full:/dev/full`).
 
 The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds for tests as well. The apps in `tests/` are debuggable, so scripts can use them. A released app can be opened by a script, watched and measured, but not touched.
 
@@ -41,6 +39,7 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `P=quick tests/bagian.sh` | apps that consist of several APKs, in all kinds of archives |
 | `tests/tautan.sh target/quick/tinydroid image` | an app that signs in through the browser of the computer |
 | `tests/pergi.sh target/quick/tinydroid image` | apps that go away, come back, or crash |
+| `tests/ulang.sh target/quick/tinydroid image` | an app that ends its process and starts itself again |
 | `P=quick tests/mati.sh 5` | what is on the disk after the process was killed |
 | `tests/full.sh`, as root | databases on a disk that is full |
 | `tests/rusak.sh target/quick/tinydroid` | damaged index files, and an app that does not answer |
@@ -158,6 +157,7 @@ These print numbers. Run them alone, and compare them with an older program on t
 | `tests/panas.sh` | the first touch after a start against the tenth |
 | `tests/mulus.sh` | lists in our own apps and on the home screen: how many frames come late |
 | `tests/memori.py`, `tests/mulai.py` | memory, start times and disk writes of many apps, and `tests/memori-banding.py`, which compares two versions |
+| `tests/emulator.sh app.apk` | the same app in the emulator of Android Studio, for the table in [usage.md](usage.md#measurements); needs KVM and the Android SDK, and downloads 2 GB |
 | `tools/limit.sh MB COMMAND` | whether something still runs with a hard limit that includes the pages of files; needs root and cgroup v1 |
 
 The first lines of each script say which scenes there are and what the numbers mean.

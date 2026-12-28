@@ -19,7 +19,7 @@ This document explains the ideas and says in which files they are. [Building](bu
 | `core/src/gfx/` | 2D drawing, fonts, picture files |
 | `core/src/gl/` | OpenGL ES: a renderer of our own, and `host.rs` for the graphics card |
 | `core/src/h264/`, `h265/`, `sound/` | decoders for video and sound |
-| `core/src/natives/` | native methods of `java.*`: files, ICU, SQLite, sockets, cryptography |
+| `core/src/natives/` | native methods of `java.*`: files, ICU, SQLite, sockets, cryptography, heap dumps |
 | `core/src/pack/`, `host/src/cold.rs` | memory compression |
 | `core/src/adb/` | adb, the shell and its commands |
 | `core/src/machine.rs` | the device as a whole; what a host calls |
@@ -67,7 +67,7 @@ All Java code starts in the interpreter (`interp.rs`). On x86-64, methods that d
 - The start of a method, loop headers, exception handlers and the place behind every call can be entered. What is known at an entry must also hold for an interpreter that left somewhere else and enters here again (`pass`).
 - Calls go through one record per method (`Rec`), with the first six arguments in processor registers. Virtual calls compare with the class that came last to that place; others are looked up in a shared table.
 - There are two tiers. If the slices of a thread keep ending inside one method, it is translated again: small methods are inlined, and calls that always meet one class go straight to the method of that class. If that guess is wrong, the interpreter does the call, and after ten times the code is made anew without the guess.
-- What has not been overridden is called directly. A class that is loaded later can change that (`Vm::virtual_`); from then on, code that relied on it is not used any more, and whoever runs it leaves.
+- What has not been overridden is called directly. A class that is loaded later can change that (`Vm::overrides`); from then on, code that relied on it is not used any more, and whoever runs it leaves.
 - Lengths and contents of strings, `Math`, atomics, `arraycopy` and the like become a few instructions.
 - Frames do not wait for the translator. While frames are coming it gets at most 0.7 ms of each (`SHARE`), and the rest waits for a pause.
 - When its space is full, only code goes that nobody has visited for two seconds (`look`, `sweep`). Ten seconds without a frame leave 512 KB.
@@ -112,7 +112,7 @@ The dynamic linker and libc of AOSP run unchanged on about 100 system calls of o
 
 - A system call does not trust an address. A wrong one becomes EFAULT, as on Linux.
 - A wild pointer in the code of an app becomes a signal for that app, with the right address and registers, and does not end the process (`trap.rs`).
-- A signal belongs to the app first, however often it comes; some apps put invalid instructions into their code on purpose and go on in their handler. If there is no handler, that native call ends and its caller in Java gets an InternalError. Signals also end a system call that waits (`signal.rs`), which the garbage collectors of game engines depend on.
+- A signal belongs to the app first, however often it comes, as on a phone. If there is no handler, that native call ends and its caller in Java gets an InternalError. Signals also end a system call that waits (`signal.rs`), which the garbage collectors of game engines depend on.
 - Native methods called from Java run inside the same net (`trap::method`). The program is built with `panic = "unwind"`, so a panic inside of one becomes an InternalError in the app, too.
 - `fork` answers EAGAIN, because there is only one process. Nearly all apps can do without it. Protections that check an app from a second process cannot, and they are not deceived.
 - ARM64 programs that an app starts (`ProcessBuilder`, scripts) get a process of their own, as on Android: this program once more with `--program` (`host/src/prog.rs`), without a window and without an app.
@@ -321,7 +321,7 @@ An app that opens a page of the computer's browser, to sign in for example, gets
 
 ## Files and the disk
 
-`/system` is the image and cannot be written. Everything else is an ordinary folder on the computer, `storage` beside the program (`host/src/unix/fs.rs`, `host/src/win/fs.rs`; `core/src/vfs.rs` has the descriptors). With `--share`, `/sdcard/Komputer` is one folder of the computer; links that lead out of it are treated as if they did not exist.
+`/system` is the image and cannot be written. Everything else is an ordinary folder on the computer, `storage` beside the program (`host/src/unix/fs.rs`, `host/src/win/fs.rs`; `core/src/vfs.rs` has the descriptors). With `--share`, `/sdcard/Komputer` is one folder of the computer; links that lead out of it are treated as if they did not exist. The links that apps make themselves are a table of their own (`core/src/links.rs`), because neither Windows nor the browser has any, and on Linux they would lead to another place of the computer.
 
 A feed of videos writes hundreds of megabytes an hour into its cache, looks at them once and deletes them. None of that has to reach an SSD (`host/src/disk.rs`):
 
@@ -354,7 +354,7 @@ It is the shell of a phone that somebody has bought: no root, and `run-as` only 
 Tinydroid is for one person at a window and for developing apps. Some limits belong to that. They are part of the code, and no option, file, variable or build profile changes them:
 
 - One device per computer (`host/src/one.rs`). A second start brings the first one to the front or ends with a message, whichever user, folder or copy of the program it comes from.
-- What a program does to an app (taps, keys, text, a random monkey, reading its views) works only while the app in front is debuggable or belongs to Tinydroid. This holds for adb and for scripts in the same way.
+- What a program does to an app (taps, keys, text, a random monkey, reading its views) works only while the app in front is debuggable or belongs to Tinydroid (`core/src/robot.rs`). This holds for adb and for scripts in the same way.
 - No root, and no data of other apps through adb, unless they are debuggable.
 - The device says what it is. It does not take the name of another phone, it does not claim that a store installed an app, and it reports no check as passed that was not made.
 

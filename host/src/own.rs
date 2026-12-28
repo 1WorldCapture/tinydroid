@@ -33,7 +33,7 @@ pub fn mend(sys: &str) -> Option<(String, Result<(), String>)> {
     let r = put();
     #[cfg(windows)]
     if r.is_ok() { check(); }
-    Some((was.split(' ').next().filter(|v| !v.is_empty()).unwrap_or("lain").to_string(), r))
+    Some((was.split(' ').next().filter(|v| !v.is_empty()).unwrap_or("unknown").to_string(), r))
 }
 /// Who updates puts the new program into the old folder, and nothing else. The Periksa.cmd that is there knows the old one by its name.
 #[cfg(windows)]

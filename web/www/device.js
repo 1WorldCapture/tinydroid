@@ -30,7 +30,6 @@ async function openDisk() {
   try {
     root = await navigator.storage.getDirectory();
     const open = async n => (await root.getFileHandle(n, { create: true })).createSyncAccessHandle();
-    // (an old name of this program: under another one, what a browser has kept so far would not be found any more)
     disk = await open('tinydroid.disk'); metas = [await open('tinydroid.meta0'), await open('tinydroid.meta1')];
     // the newer of the two directories that is complete
     for (const h of metas) {
@@ -177,7 +176,7 @@ const on = {
   async init(m) {
     cfg = m; const c = m.canvas; W = c.width; H = c.height;
     ctx = c.getContext('2d', { alpha: false });
-    if (!navigator.locks) { post({ event: 'dead Halaman ini harus dibuka lewat https, atau lewat localhost di komputer ini.' }); return; }
+    if (!navigator.locks) { post({ event: 'dead This page has to be opened over https, or from localhost on this computer.' }); return; }
     await only();
     if (!m.forget) { await openDisk(); await loadApks(); }
     const code = WebAssembly.compileStreaming(fetch(m.wasm)).catch(async () => WebAssembly.compile(await (await fetch(m.wasm)).arrayBuffer()));

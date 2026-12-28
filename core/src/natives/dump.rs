@@ -1,3 +1,4 @@
+// Some texts follow Android (Apache-2.0), see NOTICE
 //! What tools of developers want to know about the Java heap: how many objects of a class there are (StrictMode), which ones, and all of it in a file (Debug.dumpHprofData, LeakCanary).
 use super::lang::err;
 use crate::class::*;

@@ -1,24 +1,30 @@
 # Builds the packages from nothing, tries the one for Windows on a real Windows, and publishes them. It starts with a tag:
-#   git tag v0.11.0 && git push origin v0.11.0
+#   git tag v0.12.0 && git push origin v0.12.0
+# The first release comes by itself when the repository is opened to the public.
 name: release
 on:
   push: { tags: ['v*'] }
+  public:
 permissions: { contents: write }
 env:
   GH_TOKEN: ${{ github.token }}
   GH_REPO: ${{ github.repository }}
-  TAG: ${{ github.ref_name }}
 
 jobs:
   packages:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    outputs: { tag: '${{ steps.version.outputs.tag }}' }
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: the tag has to be the version in the program
-        run: '[ "$TAG" = "v$(sed -n "s/^version = \"\(.*\)\"/\1/p" host/Cargo.toml | head -1)" ]'
+        id: version
+        run: |
+          tag=v$(sed -n 's/^version = "\(.*\)"/\1/p' host/Cargo.toml | head -1)
+          [ "$GITHUB_REF_TYPE" != tag ] || [ "$GITHUB_REF_NAME" = "$tag" ]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"; echo "TAG=$tag" >> "$GITHUB_ENV"
       - run: sudo apt-get update -q && sudo apt-get install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip
-      - run: rustup target add x86_64-pc-windows-gnu && pip install --quiet ziglang cargo-zigbuild
+      - run: rustup target add x86_64-pc-windows-gnu && pip install --quiet --require-hashes -r tools/dev/zig.txt
       - run: bash tools/dev/siapkan.sh -y
       - run: bash tools/dev/java.sh
       - run: mkdir out && bash tools/dist.sh image out/tinydroid-$TAG-linux-x86_64.tar.xz
@@ -26,12 +32,15 @@ jobs:
       - name: a draft that nobody sees yet
         run: |
           unzip -p out/tinydroid-$TAG.zip "tinydroid-windows/tinydroid-$TAG.exe" > out/tinydroid-$TAG.exe
+          # the packages have these in them, the program alone does not
+          cp LICENSE out/LICENSE.txt; cp NOTICE out/NOTICE.txt
           cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS
           [ -f ../docs/releases/$TAG.md ] && notes=../docs/releases/$TAG.md || { notes=$RUNNER_TEMP/notes; echo "Tinydroid ${TAG#v}" > $notes; }
-          gh release create "$TAG" --draft --verify-tag --title "Tinydroid ${TAG#v}" --notes-file "$notes" *
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Tinydroid ${TAG#v}" --notes-file "$notes" *
 
   windows:
     needs: packages
+    env: { TAG: '${{ needs.packages.outputs.tag }}' }
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -44,7 +53,8 @@ jobs:
           exit $p.ExitCode
 
   publish:
-    needs: windows
+    needs: [packages, windows]
+    env: { TAG: '${{ needs.packages.outputs.tag }}' }
     runs-on: ubuntu-24.04
     steps:
       - run: gh release edit "$TAG" --draft=false --latest

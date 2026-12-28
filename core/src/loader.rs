@@ -1,3 +1,4 @@
+// Some texts follow Android (Apache-2.0), see NOTICE
 //! Application class loaders. The stock loader classes are followed in Rust;
 //! anything an app wrote itself is asked through its loadClass().
 use crate::class::*;

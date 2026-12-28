@@ -1,3 +1,4 @@
+// Some texts follow Android (Apache-2.0), see NOTICE
 //! Method handles and VarHandles: the instruction that calls them, invoke-polymorphic, as ART does it. Everything around it is Java code of the platform (java.lang.invoke),
 //! also what changes arguments on the way (Transformers): such a handle gets them in an EmulatedStackFrame. invoke-custom is missing, because d8 leaves none in an app.
 use super::reflect;

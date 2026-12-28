@@ -199,7 +199,7 @@ pub fn end(vm: &mut Vm, code: i32, kill: bool) -> NRes {
     Err(Trap::call(m, &[kill as u32]).then(|_, st, r| if r.map_or(true, |x| x as u32 & 1 != 0) { Err(Trap::Exit(st[0] as i32)) } else { Ok(0) }, &[code as u32], 0))
 }
 
-/// Number of a user or group that Android has a name for, else -1. Some libraries that hide their code count with that -1.
+/// Number of a user or group that Android has a name for, else -1.
 fn user(n: &str) -> i32 {
     if let Some(a) = n.strip_prefix("u0_a").and_then(|x| x.parse::<i32>().ok()) { return 10000 + a; }
     const NAMES: [&str; 20] = ["system", "radio", "bluetooth", "graphics", "input", "audio", "camera", "log", "compass", "mount", "wifi", "adb", "install", "media", "dhcp", "sdcard_rw", "vpn", "keystore", "usb", "drm"];

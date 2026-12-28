@@ -1,3 +1,4 @@
+// Some texts follow Android (Apache-2.0), see NOTICE
 //! Sound. Every AudioTrack keeps its samples here. A clock eats them at the right
 //! speed, mixes them, and hands the result to the host if somebody listens; nobody
 //! listening makes no difference to the app, which only sees time pass.

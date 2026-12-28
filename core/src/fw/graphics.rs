@@ -1,3 +1,4 @@
+// Some texts follow Android (Apache-2.0), see NOTICE
 //! android.graphics natives bound to our own renderer.
 use crate::gfx::canvas::*;
 use crate::gfx::geom::*;
