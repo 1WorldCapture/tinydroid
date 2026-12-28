@@ -1,0 +1,50 @@
+# Builds the packages from nothing, tries the one for Windows on a real Windows, and publishes them. It starts with a tag:
+#   git tag v0.11.0 && git push origin v0.11.0
+name: release
+on:
+  push: { tags: ['v*'] }
+permissions: { contents: write }
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: the tag has to be the version in the program
+        run: '[ "$TAG" = "v$(sed -n "s/^version = \"\(.*\)\"/\1/p" host/Cargo.toml | head -1)" ]'
+      - run: sudo apt-get update -q && sudo apt-get install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip
+      - run: rustup target add x86_64-pc-windows-gnu && pip install --quiet ziglang cargo-zigbuild
+      - run: bash tools/dev/siapkan.sh -y
+      - run: bash tools/dev/java.sh
+      - run: mkdir out && bash tools/dist.sh image out/tinydroid-$TAG-linux-x86_64.tar.xz
+      - run: bash tools/dist-win.sh image out/tinydroid-$TAG.zip
+      - name: a draft that nobody sees yet
+        run: |
+          unzip -p out/tinydroid-$TAG.zip "tinydroid-windows/tinydroid-$TAG.exe" > out/tinydroid-$TAG.exe
+          cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS
+          [ -f ../docs/releases/$TAG.md ] && notes=../docs/releases/$TAG.md || { notes=$RUNNER_TEMP/notes; echo "Tinydroid ${TAG#v}" > $notes; }
+          gh release create "$TAG" --draft --verify-tag --title "Tinydroid ${TAG#v}" --notes-file "$notes" *
+
+  windows:
+    needs: packages
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: the check that is in the package
+        run: |
+          gh release download $env:TAG -p "tinydroid-$env:TAG.zip"; tar -xf "tinydroid-$env:TAG.zip"
+          $p = Start-Process -PassThru -FilePath "tinydroid-windows\tinydroid-$env:TAG.exe" -ArgumentList '--check'; $null = $p.Handle
+          if (!$p.WaitForExit(600000)) { $p.Kill(); $p.WaitForExit(); 'It has not come to its end.' }
+          Get-Content tinydroid-windows\storage\pemeriksaan.txt -Encoding UTF8
+          exit $p.ExitCode
+
+  publish:
+    needs: windows
+    runs-on: ubuntu-24.04
+    steps:
+      - run: gh release edit "$TAG" --draft=false --latest
