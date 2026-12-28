@@ -248,4 +248,4 @@ To measure yourself, build Tinydroid and run `python3 tests/memori.py`, or `tool
 
 ## Patents
 
-Tinydroid contains decoders for H.264, H.265 and AAC. In some countries patents of others may cover these standards. The Apache License grants rights only to patents of the contributors. Whoever distributes or sells Tinydroid has to find out for themselves whether a licence is needed.
+Tinydroid contains decoders for H.264, H.265 and AAC. In some countries patents of others may cover these standards. The AGPL grants rights only to patents of the contributors. Whoever distributes or sells Tinydroid has to find out for themselves whether a licence is needed.
