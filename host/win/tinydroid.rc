@@ -16,7 +16,7 @@ BEGIN
       VALUE "ProductVersion", "0.11.2"
       VALUE "InternalName", "tinydroid"
       VALUE "OriginalFilename", "tinydroid.exe"
-      VALUE "LegalCopyright", "GNU AGPL 3.0, see LICENSE and NOTICE"
+      VALUE "LegalCopyright", "Apache License 2.0, see NOTICE"
     END
   END
   BLOCK "VarFileInfo"
