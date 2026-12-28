@@ -1126,7 +1126,9 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         46 => { let f = match vm.ext.files.get(fd) { Ok(f) => f, Err(x) => ok!(-x) }; let k = if let FKind::File(h) = f.borrow().kind { Some(h) } else { None }; match k { Some(h) => e(vm.ext.files.fs.truncate(h, a[1]).map(|_| 0)), None => -22 } }
         // to make a hole in it or to take a part out: whoever asks writes zeros himself then
         47 if a[1] & !1 != 0 => -95,
-        47 => { let f = match vm.ext.files.get(fd) { Ok(f) => f, Err(x) => ok!(-x) }; let k = if let FKind::File(h) = f.borrow().kind { Some(h) } else { None }; match k { Some(h) => { let n = vm.ext.files.fs.fstat(h).map_or(0, |s| s.size); if a[1] & 1 == 0 && a[2] + a[3] > n { e(vm.ext.files.fs.truncate(h, a[2] + a[3]).map(|_| 0)) } else { 0 } } None => -22 } }
+        // with room behind the end of the file, which keeps its length
+        47 if a[1] == 1 => if vm.ext.files.get(fd).is_ok() { 0 } else { -9 },
+        47 => e(vm.ext.files.reserve(fd, a[2] as i64, a[3] as i64).map(|_| 0)),
         78 => { let p = path_at(vm, fd, a[1]); let r = if let Some(l) = proc_link(vm, &p) { Ok(l) } else if p.starts_with("/proc/self/fd/") { Err(2) } else { vm.ext.files.fs.readlink(&p) }; match r { Ok(s) => { let n = s.len().min(a[3] as usize); sl(a[2], n as u64).copy_from_slice(&s.as_bytes()[..n]); n as i64 } Err(x) => -(x as i64) } }
         17 => { let s = vm.proc().cwd.clone(); let n = s.len() + 1; sl(a[0], n as u64)[..n - 1].copy_from_slice(s.as_bytes()); sl(a[0], n as u64)[n - 1] = 0; n as i64 }
         49 => { let p = path_at(vm, -100, a[0]); vm.proc().cwd = p; 0 }

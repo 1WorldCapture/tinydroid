@@ -30,23 +30,34 @@ public final class Misc {
         private static final List<IDisplayManagerCallback> ears = new java.util.concurrent.CopyOnWriteArrayList<>();
         public void registerCallback(IDisplayManagerCallback c) { ears.add(c); }
         /** It has other sizes now, or stands another way. */
-        static void changed() { for (IDisplayManagerCallback c : ears) try { c.onDisplayEvent(0, DisplayManagerGlobal.EVENT_DISPLAY_CHANGED); } catch (RemoteException e) { } }
-        public int[] getDisplayIds() { return new int[] { 0 }; }
-        public DisplayInfo getDisplayInfo(int id) {
-            if (id != 0) return null;
-            int[] d = Sys.display();
+        static void changed() { tell(0, DisplayManagerGlobal.EVENT_DISPLAY_CHANGED); }
+        static void tell(int id, int what) { for (IDisplayManagerCallback c : ears) try { c.onDisplayEvent(id, what); } catch (RemoteException e) { } }
+        public int[] getDisplayIds() { return Boards.ids(); }
+        static DisplayInfo sized(int id, int w, int h, int dpi) {
             DisplayInfo i = new DisplayInfo();
-            i.displayId = 0; i.layerStack = 0; i.type = android.view.Display.TYPE_INTERNAL; i.name = "Tinydroid"; i.uniqueId = "local:0"; i.address = DisplayAddress.fromPhysicalDisplayId(0);
+            i.displayId = i.layerStack = id;
+            i.logicalWidth = i.appWidth = w; i.logicalHeight = i.appHeight = h; i.smallestNominalAppWidth = i.smallestNominalAppHeight = Math.min(w, h); i.largestNominalAppWidth = i.largestNominalAppHeight = Math.max(w, h);
+            i.logicalDensityDpi = dpi; i.physicalXDpi = i.physicalYDpi = dpi;
+            i.modeId = i.defaultModeId = 1; i.supportedColorModes = new int[] { 0 };
+            return i;
+        }
+        public DisplayInfo getDisplayInfo(int id) {
+            if (id != 0) return Boards.info(id);
+            int[] d = Sys.display();
+            DisplayInfo i = sized(0, d[0], d[1], d[2]);
+            i.type = android.view.Display.TYPE_INTERNAL; i.name = "Tinydroid"; i.uniqueId = "local:0"; i.address = DisplayAddress.fromPhysicalDisplayId(0);
             i.flags = android.view.Display.FLAG_SECURE | android.view.Display.FLAG_SUPPORTS_PROTECTED_BUFFERS;
-            i.logicalWidth = i.appWidth = d[0]; i.logicalHeight = i.appHeight = d[1]; i.smallestNominalAppWidth = i.smallestNominalAppHeight = Math.min(d[0], d[1]); i.largestNominalAppWidth = i.largestNominalAppHeight = Math.max(d[0], d[1]);
-            i.logicalDensityDpi = d[2]; i.physicalXDpi = i.physicalYDpi = d[2]; i.rotation = d[4]; i.state = android.view.Display.STATE_ON;
-            i.modeId = i.defaultModeId = 1; i.supportedModes = new android.view.Display.Mode[] { new android.view.Display.Mode(1, d[d[4] & 1], d[1 - (d[4] & 1)], Setelan.hz()) };
-            i.supportedColorModes = new int[] { 0 };
+            i.rotation = d[4]; i.state = android.view.Display.STATE_ON;
+            i.supportedModes = new android.view.Display.Mode[] { new android.view.Display.Mode(1, d[d[4] & 1], d[1 - (d[4] & 1)], Setelan.hz()) };
             i.appVsyncOffsetNanos = 1000000; i.presentationDeadlineNanos = 1000000000 / d[3];
             return i;
         }
         public Point getStableDisplaySize() { int[] d = Sys.display(); return new Point(d[d[4] & 1], d[1 - (d[4] & 1)]); }
         public WifiDisplayStatus getWifiDisplayStatus() { return new WifiDisplayStatus(); }
+        public int createVirtualDisplay(VirtualDisplayConfig c, IVirtualDisplayCallback cb, android.media.projection.IMediaProjection p, String pkg) { return Boards.make(c, cb); }
+        public void resizeVirtualDisplay(IVirtualDisplayCallback cb, int w, int h, int dpi) { Boards.resize(cb, w, h, dpi); }
+        public void setVirtualDisplaySurface(IVirtualDisplayCallback cb, Surface s) { Boards.surface(cb, s); }
+        public void releaseVirtualDisplay(IVirtualDisplayCallback cb) { Boards.release(cb); }
     }
     public abstract static class Input extends IInputManager.Stub {
         public int[] getInputDeviceIds() { return new int[] { -1, 1 }; }
@@ -80,6 +91,7 @@ public final class Misc {
         public boolean isUserUnlockingOrUnlocked(int u) { return true; }
         public Bundle getUserRestrictions(int u) { return new Bundle(); }
         public Bundle getApplicationRestrictions(String p) { return new Bundle(); }
+        public Bundle getApplicationRestrictionsForUser(String p, int u) { return new Bundle(); }
     }
     public abstract static class Power extends IPowerManager.Stub {
         public boolean isInteractive() { return true; }
@@ -124,8 +136,9 @@ public final class Misc {
         }
         public NetworkRequest requestNetwork(NetworkCapabilities c, Messenger m, int to, IBinder b, int legacy, String pkg) { return ask(c, m, c == null ? NetworkRequest.Type.TRACK_DEFAULT : NetworkRequest.Type.REQUEST); }
         public NetworkRequest listenForNetwork(NetworkCapabilities c, Messenger m, IBinder b, String pkg) { return ask(c, m, NetworkRequest.Type.LISTEN); }
-        public int getRestrictBackgroundStatusByCaller() { return ConnectivityManager.RESTRICT_BACKGROUND_STATUS_DISABLED; }
     }
+    /** Nobody saves data here, so an app may load what it likes in the background, too */
+    public abstract static class Policy extends INetworkPolicyManager.Stub { public int getRestrictBackgroundByCaller() { return ConnectivityManager.RESTRICT_BACKGROUND_STATUS_DISABLED; } }
     /** Is the radio awake? Then this is a good moment to load something. */
     public abstract static class Wires extends INetworkManagementService.Stub { public boolean isNetworkActive() { return online(); } }
     public abstract static class Clip extends IClipboard.Stub {

@@ -237,8 +237,9 @@ public final class Apps {
         // what a link leads to stays
         try { if (android.system.OsConstants.S_ISLNK(android.system.Os.lstat(f.getPath()).st_mode)) { f.delete(); return; } } catch (android.system.ErrnoException e) { return; }
         File[] l = f.listFiles(); if (l != null) for (File x : l) rm(x); f.delete(); }
-    /** Forget everything an app has stored. */
-    public static void clear(App a) { rm(new File("/data/user/0/" + a.pkg)); rm(new File("/data/user_de/0/" + a.pkg)); rm(state(a.pkg)); }
+    /** Forget everything an app has stored, and what it has been allowed. */
+    public static void clear(App a) { clear(a.pkg); }
+    static void clear(String pkg) { for (File f : new File[] { new File("/data/user/0", pkg), new File("/data/user_de/0", pkg), state(pkg), new File(Pm.GRANTS, pkg), new File(Store.ROOT, "Android/data/" + pkg) }) rm(f); }
     /** What is known about a file is not true any more. */
     static void forget(App a) { lost(a.file); }
     /** What is known about an app that is not there any more, or not as it was */
@@ -247,10 +248,9 @@ public final class Apps {
         clear(a);
         rm(new File("/data/app-lib/" + a.pkg));
         forget(a);
-        new File(Pm.GRANTS, a.pkg).delete();
         Accounts.gone(a.pkg);
         Sync.gone(a.pkg);
-        rm(new File(a.file)); rm(new File(Bundles.OBB, a.pkg)); rm(new File(Store.ROOT, "Android/data/" + a.pkg));
+        rm(new File(a.file)); rm(new File(Bundles.OBB, a.pkg));
         turn++;
         Sys.host("removed " + a.file);
         Pm.get().changed(a.pkg);

@@ -700,9 +700,10 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         v.getLocationInWindow(inside);
         boolean x = seen && v.isShown() && v.getGlobalVisibleRect(part);
         part.offset(spot[0] - inside[0], spot[1] - inside[1]);
-        boolean over = x && Wm.get().covers(v.getWindowToken(), part);
+        // a display that the app has made for itself lies on no screen: there are only pictures of the page there, a new one every now and then
+        boolean aside = v.getDisplay() != null && v.getDisplay().getDisplayId() != 0, over = x && (aside || Wm.get().covers(v.getWindowToken(), part));
         // before it goes, its picture takes its place
-        if (over && !covered) { if (!asking) { asking = true; still(); } } else if (!over) covered = false;
+        if (over && (aside || !covered)) { if (!asking) { asking = true; if (covered) v.postDelayed(this::still, 400); else still(); } } else if (!over) covered = false;
         put(x && !(over && covered));
     }
     private void put(boolean x) {

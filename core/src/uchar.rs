@@ -52,6 +52,7 @@ pub const SPACE: u32 = 0;
 pub const ALPHABETIC: u32 = 8;
 pub const IDEOGRAPHIC: u32 = 9;
 pub const IGNORABLE: u32 = 19;
+pub const EXTEND: u32 = 13;
 pub const ID_START: u32 = 24;
 pub const ID_PART: u32 = 25;
 fn word(c: u32, k: usize) -> usize { ICU.get().map_or(0, |i| w32(i.words.0, i.words.1 + (i.more.get(c) + k) * 4)) }
@@ -136,6 +137,127 @@ pub fn lower(c: u32) -> u32 { if c < 128 { (c as u8).to_ascii_lowercase() as u32
 pub fn upper(c: u32) -> u32 { if c < 128 { (c as u8).to_ascii_uppercase() as u32 } else { turn(c, 2) } }
 pub fn title(c: u32) -> u32 { if c < 128 { (c as u8).to_ascii_uppercase() as u32 } else { turn(c, 3) } }
 
+/// A piece of ICU's data file
+pub fn part(name: &str) -> Option<&'static [u8]> { crate::natives::bundle::item(DATA.get()?, name) }
+// properties in ICU's numbers (UProperty)
+const BLOCK: u32 = 0x1001;
+const ORDER: u32 = 0x1002;
+const SCRIPT: u32 = 0x100a;
+const KINDS: u32 = 0x2000;
+/// Where the answers to those that say yes or no lie: which bit of the second word, from 32 on of the third; 99: somewhere else
+const BITS: [u8; 65] = [8, 7, 99, 99, 1, 19, 20, 10, 11, 99, 26, 13, 14, 6, 2, 25, 24, 9, 15, 16, 99, 21, 99, 5, 12, 3, 17, 99, 4, 18, 99, 0, 23, 22, 99, 27, 28, 99, 99, 99, 99, 99, 29, 30,
+    99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 60, 61, 62, 63, 59, 99, 31, 58];
+/// The number of a property, or of a value that the property `of` can have, by any of its names (pnames.icu). Case, spaces and lines do not count
+fn named(name: &str, of: Option<u32>) -> Option<u32> {
+    let d = part("pnames.icu")?;
+    let h = w16(d, 0);
+    let map = |k: usize| w32(d, h + w32(d, h) + k * 4);
+    let mut tree = 0;
+    if let Some(p) = of {
+        let (p, mut i, mut at) = (p as usize, 1, 0);
+        for _ in 0..map(0) { let (a, b) = (map(i), map(i + 1)); if (a..b).contains(&p) { at = map(i + 3 + (p - a) * 2); break; } i += 2 + (b - a) * 2; }
+        if at == 0 { return None; }
+        tree = map(at);
+    }
+    crate::gfx::words::find(d, h + w32(d, h + 4) + tree, name.bytes().filter(|c| !matches!(c, b'-' | b'_' | b' ' | 9..=13)).map(|c| c.to_ascii_lowercase())).map(|v| v as u32)
+}
+/// What Unicode calls a character (unames.icu); None for what has no name, as control characters. A name is made of words that many of them share and of single letters
+pub fn name(c: u32) -> Option<String> {
+    let d = part("unames.icu")?;
+    let d = &d[w16(d, 0)..];
+    let text = |o: usize| { crate::mem::at(d, o, 64); &d[o..o + d[o..].iter().position(|b| *b == 0).unwrap()] };
+    let done = |v: Vec<u8>| String::from_utf8(v).ok().filter(|s| !s.is_empty());
+    // large blocks follow a rule: some words and the number of the character, or a piece for each place, out of so many
+    let (n, mut o) = (w32(d, w32(d, 12)), w32(d, 12) + 4);
+    for _ in 0..n {
+        let (from, to, many) = (w32(d, o) as u32, w32(d, o + 4) as u32, d[o + 9] as usize);
+        if (from..=to).contains(&c) {
+            if d[o + 8] == 0 { return Some(format!("{}{c:0many$X}", std::str::from_utf8(text(o + 12)).ok()?)); }
+            let (mut k, mut which) = ((c - from) as usize, vec![(0, 0); many]);
+            for i in (0..many).rev() { let f = w16(d, o + 12 + i * 2); which[i] = (k % f, f); k /= f; }
+            let mut at = o + 12 + many * 2;
+            let mut v = text(at).to_vec(); at += v.len() + 1;
+            for (k, f) in which { for i in 0..f { let t = text(at); at += t.len() + 1; if i == k { v.extend(t); } } }
+            return done(v);
+        }
+        o += w16(d, o + 10);
+    }
+    // the others lie in groups of 32. First their lengths: half a byte, or, from 12 on, two bits of it and the next one
+    let g = w32(d, 4) + 2;
+    let (mut lo, mut hi) = (0, w16(d, g - 2));
+    while lo < hi { let m = (lo + hi) / 2; if w16(d, g + m * 6) < c as usize >> 5 { lo = m + 1; } else { hi = m; } }
+    if lo == w16(d, g - 2) || w16(d, g + lo * 6) != c as usize >> 5 { return None; }
+    let s = w32(d, 8) + (w16(d, g + lo * 6 + 2) << 16 | w16(d, g + lo * 6 + 4));
+    crate::mem::at(d, s, 1024.min(d.len() - s));
+    let (mut half, mut at, mut len) = (0, 0, 0);
+    let mut next = || { half += 1; let b = d[s + (half - 1) / 2] as usize; if half & 1 == 1 { b >> 4 } else { b & 15 } };
+    for i in 0..32 { let a = next(); let l = if a < 12 { a } else { ((a & 3) << 4 | next()) + 12 }; if i < c & 31 { at += l; } else if i == c & 31 { len = l; } }
+    let (s, mut i, mut v) = (&d[s + (half + 1) / 2 + at..][..len], 0, vec![]);
+    while i < len {
+        let mut k = s[i] as usize; i += 1;
+        let mut w = if k < w16(d, 16) { w16(d, 18 + k * 2) } else { 0xffff };
+        if w == 0xfffe && i < len { k = k << 8 | s[i] as usize; i += 1; w = w16(d, 18 + k * 2); }
+        // behind it come older names
+        if w == 0xffff { if k == b';' as usize { break; } v.push(k as u8); } else { v.extend(text(w32(d, 0) + w)); }
+    }
+    done(v)
+}
+/// The character with this name
+pub fn called(s: &str) -> Option<u32> {
+    let (s, d) = (s.to_ascii_uppercase(), part("unames.icu")?);
+    let is = |c: &u32| name(*c).as_deref() == Some(s.as_str());
+    if let Some(c) = s.rsplit('-').next().and_then(|n| u32::from_str_radix(n, 16).ok()).filter(is) { return Some(c); }
+    let g = w16(d, 0) + w32(d, w16(d, 0) + 4);
+    (0..w16(d, g)).flat_map(|i| { let a = (w16(d, g + 2 + i * 6) as u32) << 5; a..a + 32 }).chain(0xac00..=0xd7a3).find(is)
+}
+/// What a pattern can ask of a character, for `has`: a kind, a script or a property that says yes or no, or a property and its value (`Script`, `Greek`)
+pub fn property(name: &str, value: Option<&str>) -> Option<(u32, u32)> {
+    let (p, v) = match value {
+        Some(v) => { let p = match named(name, None)? { 0x1005 => KINDS, p => p }; (p, named(v, Some(p)).or_else(|| if p == ORDER { v.parse().ok() } else { None })?) }
+        None => [KINDS, SCRIPT].iter().find_map(|p| Some((*p, named(name, Some(*p))?))).or_else(|| Some((named(name, None).filter(|p| *p < 65)?, 1)))?,
+    };
+    (p == KINDS || says(65, p).is_some()).then_some((p, v))
+}
+pub fn has(c: u32, p: u32, v: u32) -> bool {
+    // ICU has no gap in its numbers for the kinds
+    if p == KINDS { let k = kind(c) as u32; return v >> (k - (k > 17) as u32) & 1 != 0; }
+    says(c, p) == Some(v)
+}
+/// What a property says of a character, in ICU's numbers; None for a property that nobody can ask for here
+fn says(c: u32, p: u32) -> Option<u32> {
+    let bits = |k: usize, at: u32, n: u32| (word(c, k) >> at) as u32 & (1 << n) - 1;
+    let way = |at: u32| ICU.get().map_or(0, |i| (i.ways.get(c) >> at) as u32 & 1);
+    let k = kind(c);
+    let seen = c > 32 && !matches!(k, 0 | 12..=15 | 19);
+    Some(match p {
+        2 => way(11),
+        3 => way(12),
+        20 => way(10),
+        22 => (case(c) == 1) as u32,
+        30 => (case(c) == 2) as u32,
+        44 => (k == 9 || is(c, ALPHABETIC)) as u32,
+        45 => (k == 12 || c == 9) as u32,
+        46 => seen as u32,
+        47 => (seen || k == 12) as u32,
+        48 => (k == 9 || letter(c).map_or(false, |v| v < 16)) as u32,
+        49 => (case(c) != 0) as u32,
+        50 => ignorable(c) as u32,
+        62 => (0x1f1e6..0x1f200).contains(&c) as u32,
+        0..=64 => match BITS[p as usize] { 99 => return None, b => bits(1 + b as usize / 32, b as u32 % 32, 1) },
+        0x1000 => way_icu(c) as u32,
+        BLOCK => bits(0, 8, 9),
+        ORDER => order(c) as u32,
+        0x1003 => bits(2, 0, 5),
+        0x1004 => bits(0, 17, 3),
+        0x1008 => bits(2, 20, 6),
+        SCRIPT => script_no(c) as u32,
+        0x1012 => bits(2, 5, 5),
+        0x1013 => bits(2, 15, 5),
+        0x1014 => bits(2, 10, 5),
+        _ => return None,
+    })
+}
+
 /// Another kind of table that ICU has, with a number for every character; `last`: how many entries it has, `high`: where one number holds for all that follow
 #[derive(Clone, Copy)]
 struct Trie { d: &'static [u8], ix: usize, data: usize, wide: bool, high: u32, last: usize, small: bool }
@@ -159,8 +281,7 @@ static MORE: OnceLock<Option<More>> = OnceLock::new();
 static DATA: OnceLock<&'static [u8]> = OnceLock::new();
 fn more() -> Option<&'static More> {
     MORE.get_or_init(|| {
-        let dat = *DATA.get()?;
-        let of = |n: &str| { let d = crate::natives::bundle::item(dat, n)?; Some((d, w16(d, 0))) };
+        let of = |n: &str| { let d = part(n)?; Some((d, w16(d, 0))) };
         let ((n, h), (l, i)) = (of("nfc.nrm")?, of("ulayout.icu")?);
         let ix = |k: usize| w32(n, h + k * 4);
         // yes and no, no and no, their end, maybe, and those of the first that have no list
@@ -231,12 +352,12 @@ pub type Script = [u8; 4];
 pub const COMMON: Script = *b"Zyyy";
 pub const INHERITED: Script = *b"Zinh";
 /// The script that a character belongs to
-pub fn script(c: u32) -> Script {
-    let Some(i) = ICU.get() else { return COMMON };
+pub fn script(c: u32) -> Script { let n = script_no(c) * 4; SCRIPTS.as_bytes().get(n..n + 4).map_or(COMMON, |s| s.try_into().unwrap()) }
+fn script_no(c: u32) -> usize {
+    let Some(i) = ICU.get() else { return 0 };
     let x = word(c, 0) & 0xf0_00ff;
     let k = x >> 12 & 0x300 | x & 255;
-    let n = match x { 0..=0x3f_ffff => k, 0x40_0000..=0x7f_ffff => 0, 0x80_0000..=0xbf_ffff => 1, _ => w16(i.words.0, i.exts + k * 2) };
-    SCRIPTS.as_bytes().get(n * 4..n * 4 + 4).map_or(COMMON, |s| s.try_into().unwrap())
+    match x { 0..=0x3f_ffff => k, 0x40_0000..=0x7f_ffff => 0, 0x80_0000..=0xbf_ffff => 1, _ => w16(i.words.0, i.exts + k * 2) }
 }
 
 #[cfg(test)]
@@ -260,6 +381,8 @@ mod tests {
         assert!(mirrored('(' as u32) && mirrored('≤' as u32) && !mirrored('a' as u32));
         for (c, l, u, t) in [('Ä', 'ä', 'Ä', 'Ä'), ('ß', 'ß', 'ß', 'ß'), ('ǆ', 'ǆ', 'Ǆ', 'ǅ'), ('İ', 'i', 'İ', 'İ'), ('ᾳ', 'ᾳ', 'ᾼ', 'ᾼ'), ('Ω', 'ω', 'Ω', 'Ω'), ('ÿ', 'ÿ', 'Ÿ', 'Ÿ'), ('字', '字', '字', '字'), ('𐐀', '𐐨', '𐐀', '𐐀'), ('Ა', 'ა', 'Ა', 'Ა'), ('ა', 'ა', 'Ა', 'ა')] { let c = c as u32; assert_eq!((lower(c), upper(c), title(c)), (l as u32, u as u32, t as u32), "{c:x}"); }
         assert!(is('字' as u32, IDEOGRAPHIC) && is('\u{345}' as u32, ALPHABETIC) && is(0xe0100, IGNORABLE) && is(0x85, SPACE) && !is('1' as u32, ID_START) && is('1' as u32, ID_PART));
+        for (c, n) in [('l' as u32, "LATIN SMALL LETTER L"), (0x3b1, "GREEK SMALL LETTER ALPHA"), (0xad, "SOFT HYPHEN"), (0x4e00, "CJK UNIFIED IDEOGRAPH-4E00"), (0xac00, "HANGUL SYLLABLE GA"), (0xac01, "HANGUL SYLLABLE GAG"), (0xd7a3, "HANGUL SYLLABLE HIH"), (0x1f600, "GRINNING FACE"), (0x17000, "TANGUT IDEOGRAPH-17000"), (0x2f800, "CJK COMPATIBILITY IDEOGRAPH-2F800")] { assert_eq!((name(c).as_deref(), called(&n.to_lowercase())), (Some(n), Some(c))); }
+        assert_eq!((name(7), name(0xe000), name(0x378), name(0x10ffff), called("nothing of this kind")), (None, None, None, None, None));
         assert_eq!((case('ª' as u32), case('Ⅷ' as u32), case('ǅ' as u32), wide('字' as u32), wide('ﾊ' as u32)), (1, 2, 3, 5, 2));
     }
     #[test]

@@ -24,6 +24,9 @@ $B --sys $I --data $T/h --log 4 --open '/data/app/suite.apk intent:#Intent;compo
 ok "an app that falls when it is brought back opens anew" "[ \$(grep -c 'falls: again' $T/log) = 1 ] && [ \$(grep -c 'it opens anew' $T/log) = 1 ] && ! grep -q '^ *[0-9.]* Crash' $T/log && grep -q 'Open(\"/data/app/suite.apk\")' $T/log && grep -q 'still there' $T/log"
 $B --sys $I --data $T/h --log 4 --open '/data/app/suite.apk intent:#Intent;component=id.tinydroid.suite/.Ulang%24Gagal;end' --app target/suite.apk --script "wait 1500" > $T/log2 2>&1
 ok "and can ask why it ended" "grep -q 'falls: new ends$' $T/log && grep -q 'falls: again ends 13$' $T/log && grep -q 'falls: new ends 4 13$' $T/log2"
+# an app that has all forgotten that it has stored ends with that, and begins the next time as if it had never been there
+for i in 1 2; do $B --sys $I --data $T/j --log 4 --open '/data/app/suite.apk intent:#Intent;component=id.tinydroid.suite/.Answers%24Forgets;end' --app target/suite.apk --script "wait 2500; say at home" >> $T/log3 2>&1; done
+ok "an app that forgets itself" "[ \$(grep -c 'forgets: new true false$' $T/log3) = 2 ] && [ \$(grep -c 'at home' $T/log3) = 2 ] && ! grep -q 'forgets: old' $T/log3 && [ ! -e $T/j/data/user/0/id.tinydroid.suite/files/note ]"
 # the name of an app on the home screen is in the language of the device, also if it came when that was another one
 H=target/hello.apk; [ -f $H ] && [ -z "$(find tests/hello -newer $H -type f)" ] || bash tests/apk.sh tests/hello $H > /dev/null; mkdir -p $T/i/data/app; cp $H $T/i/data/app/
 name() { $B --sys $I --data $T/i --log 4 --locale $1 --script "until tinydroid.home 20000; wait 3000" >> $T/log 2>&1; sed -n 3p $T/i/data/system/apps/data-app-hello.apk.txt; }

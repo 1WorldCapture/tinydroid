@@ -23,15 +23,15 @@ public final class Services {
         "input_method", "com.android.internal.view.IInputMethodManager", "iphonesubinfo", "com.android.internal.telephony.IPhoneSubInfo",
         "jobscheduler", "android.app.job.IJobScheduler", "location", "android.location.ILocationManager",
         "media.camera", "", "media.audio_policy", "",
-        "mount", "android.os.storage.IStorageManager", "netpolicy", "android.net.INetworkPolicyManager",
+        "mount", "android.os.storage.IStorageManager",
         "nfc", "", "permissionmgr", "android.permission.IPermissionManager", "phone", "com.android.internal.telephony.ITelephony",
         "platform_compat", "com.android.internal.compat.IPlatformCompat", "power", "android.os.IPowerManager", "procstats", "",
-        "search", "android.app.ISearchManager", "sensorservice", "", "statusbar", "com.android.internal.statusbar.IStatusBarService",
+        "sensorservice", "", "statusbar", "com.android.internal.statusbar.IStatusBarService",
         "storagestats", "android.app.usage.IStorageStatsManager", "telephony.registry", "com.android.internal.telephony.ITelephonyRegistry",
         "textclassification", "", "textservices", "com.android.internal.textservice.ITextServicesManager", "trust", "android.app.trust.ITrustManager",
         "uri_grants", "android.app.IUriGrantsManager", "user", "android.os.IUserManager",
         "wallpaper", "android.app.IWallpaperManager",
-        "euicc", "", "fingerprint", "", "consumer_ir", "android.hardware.IConsumerIrService", "simphonebook", "", "wifiscanner", "", "wifip2p", "", "incremental", "", "system_config", "", "network_score", "", "midi", "", "companiondevice", "", "persistent_data_block", "", "blob_store", "android.app.blob.IBlobStoreManager", "ipsec", "android.net.IIpSecService", "hardware_properties", "android.os.IHardwarePropertiesManager", "tethering", "", "vrmanager", "", "stats", "", "statscompanion", "", "gpu", "", "carrier_config", "com.android.internal.telephony.ICarrierConfigLoader", "imms", "", "ircs", "", "telephony_ims", "",
+        "euicc", "", "fingerprint", "", "consumer_ir", "android.hardware.IConsumerIrService", "simphonebook", "", "wifiscanner", "", "wifip2p", "", "incremental", "", "system_config", "", "network_score", "", "midi", "android.media.midi.IMidiManager", "companiondevice", "", "persistent_data_block", "", "blob_store", "android.app.blob.IBlobStoreManager", "ipsec", "android.net.IIpSecService", "hardware_properties", "android.os.IHardwarePropertiesManager", "tethering", "", "vrmanager", "", "stats", "", "statscompanion", "", "gpu", "", "imms", "", "ircs", "", "telephony_ims", "",
     };
 
     /** Called by the runtime in place of ServiceManager.getService. */
@@ -54,6 +54,7 @@ public final class Services {
             case "appops": return Sys.implement(Ops.class);
             case "power": return Sys.implement(Misc.Power.class);
             case "connectivity": return Sys.implement(Misc.Net.class);
+            case "netpolicy": return Sys.implement(Misc.Policy.class);
             case "network_management": return Sys.implement(Misc.Wires.class);
             case "clipboard": return Sys.implement(Misc.Clip.class);
             case "audio": return Sys.implement(Loud.class);
@@ -79,6 +80,8 @@ public final class Services {
             case "auth": return Sys.implement(Small.Auth.class);
             case "media_router": return Sys.implement(Small.Routes.class);
             case "batterystats": return Sys.implement(Extra.Stats.class);
+            case "carrier_config": return Sys.implement(Extra.Carrier.class);
+            case "search": return Sys.implement(Extra.Search.class);
             case "jobscheduler": return Jobs.get();
             case "wifi": return Sys.implement(Radio.Wifi.class);
             case "isub": return Sys.implement(Radio.Card.class);

@@ -23,6 +23,8 @@ import java.util.*;
 final class Small {
     public abstract static class Auth extends IAuthService.Stub {
         public int canAuthenticate(String pkg, int user, int kinds) { return BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE; }
+        /** Whoever asks for a finger all the same hears it, too, instead of waiting for ever. */
+        public void authenticate(IBinder token, long session, int user, IBiometricServiceReceiver r, String pkg, Bundle b) throws RemoteException { r.onError(0, BiometricConstants.BIOMETRIC_ERROR_HW_NOT_PRESENT, 0); }
     }
 
     /** Nobody manages this device, so nothing is laid down for an app; it gets an empty Bundle, never none */

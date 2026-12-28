@@ -380,6 +380,13 @@ public abstract class Am extends IActivityManager.Stub {
     public void getMemoryInfo(ActivityManager.MemoryInfo m) { m.totalMem = android.os.Process.getTotalMemory(); m.availMem = android.os.Process.getFreeMemory(); m.threshold = 32 << 20; m.lowMemory = false; }
     private ActivityManager.RunningAppProcessInfo proc() { ApplicationInfo a = Pm.get().app.applicationInfo; ActivityManager.RunningAppProcessInfo i = new ActivityManager.RunningAppProcessInfo(a.processName, android.os.Process.myPid(), new String[] { a.packageName }); i.uid = Pm.UID; i.importance = 100; i.processState = PROC_TOP; return i; }
     public List<ActivityManager.RunningAppProcessInfo> getRunningAppProcesses() { return new ArrayList<>(Arrays.asList(proc())); }
+    /** What `pm clear` does, asked for by the app itself: it ends with that. */
+    public boolean clearApplicationUserData(String pkg, boolean keep, IPackageDataObserver o, int user) {
+        if (!Pm.get().app.packageName.equals(pkg)) throw new SecurityException("PID " + android.os.Process.myPid() + " does not have permission android.permission.CLEAR_APP_USER_DATA to clear data of package " + pkg);
+        Apps.clear(pkg);
+        Sys.host("home");
+        return true;
+    }
     public void getMyMemoryState(ActivityManager.RunningAppProcessInfo i) { i.pid = android.os.Process.myPid(); i.uid = Pm.UID; i.importance = 100; i.lastTrimLevel = 0; }
     public Debug.MemoryInfo[] getProcessMemoryInfo(int[] pids) { Debug.MemoryInfo[] r = new Debug.MemoryInfo[pids.length]; for (int i = 0; i < r.length; i++) { r[i] = new Debug.MemoryInfo(); Debug.getMemoryInfo(r[i]); } return r; }
     public List<ActivityManager.RunningTaskInfo> getTasks(int max) { return Atm.get().getTasks(max); }

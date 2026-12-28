@@ -198,6 +198,22 @@ public abstract class Pm extends IPackageManager.Stub {
         if ((flags & (PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE)) == 0) flags |= PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE;
         return PackageParser.generatePackageInfo(p, null, flags, installed, installed, g, st, 0);
     }
+    public PackageInfo getPackageInfoVersioned(VersionedPackage v, int flags, int user) { return getPackageInfo(v.getPackageName(), flags, user); }
+    /** The groups of Linux that come with permissions: the one that may open sockets (AID_INET) */
+    public int[] getPackageGids(String n, int flags, int user) { return pkg(n) == null ? null : perm(android.Manifest.permission.INTERNET, n) == 0 ? new int[] { 3003 } : new int[0]; }
+    /** Who has at least one of these. Unless the caller wants to know all that they have asked for, he hears which. */
+    public ParceledListSlice getPackagesHoldingPermissions(String[] some, int flags, int user) {
+        ArrayList<PackageInfo> l = new ArrayList<>();
+        for (Object o : getInstalledPackages(flags, user).getList()) {
+            PackageInfo p = (PackageInfo) o;
+            ArrayList<String> has = new ArrayList<>();
+            for (String s : some) if (perm(s, p.packageName) == 0) has.add(s);
+            if (has.isEmpty()) continue;
+            if ((flags & PackageManager.GET_PERMISSIONS) == 0) p.requestedPermissions = has.toArray(new String[0]);
+            l.add(p);
+        }
+        return new ParceledListSlice<>(l);
+    }
     public InstrumentationInfo getInstrumentationInfo(ComponentName n, int flags) {
         PackageParser.Package p = pkg(n.getPackageName());
         if (p != null) for (PackageParser.Instrumentation i : p.instrumentation) if (i.info.name.equals(n.getClassName())) return PackageParser.generateInstrumentationInfo(i, flags);
@@ -246,6 +262,9 @@ public abstract class Pm extends IPackageManager.Stub {
     public boolean isPackageAvailable(String n, int user) { return pkg(n) != null; }
     public int checkSignatures(String a, String b) { return !there(a) || !there(b) ? PackageManager.SIGNATURE_UNKNOWN_PACKAGE : a.equals(b) ? PackageManager.SIGNATURE_MATCH : PackageManager.SIGNATURE_NO_MATCH; }
     public int checkUidSignatures(int a, int b) { return a == b ? 0 : -3; }
+    private static boolean signed(PackageParser.Package p, byte[] cert, int type) { return p != null && (type == PackageManager.CERT_INPUT_RAW_X509 ? p.mSigningDetails.hasCertificate(cert) : type == PackageManager.CERT_INPUT_SHA256 && p.mSigningDetails.hasSha256Certificate(cert)); }
+    public boolean hasSigningCertificate(String n, byte[] cert, int type) { return signed(pkg(n), cert, type); }
+    public boolean hasUidSigningCertificate(int uid, byte[] cert, int type) { String[] n = getPackagesForUid(uid); return n != null && signed(pkg(n[0]), cert, type); }
     /** Does the app that asks know this package? */
     private boolean there(String n) { return "android".equals(n) || app != null && app.packageName.equals(n) || sees() && Apps.find(n) != null; }
     public String getInstallerPackageName(String n) {
@@ -412,6 +431,7 @@ public abstract class Pm extends IPackageManager.Stub {
         public ApplicationInfo getApplicationInfo(String from, String pkg, int flags, android.os.UserHandle u) { return get().getApplicationInfo(pkg, flags, 0); }
         public boolean isPackageEnabled(String from, String pkg, android.os.UserHandle u) { return get().pkg(pkg) != null; }
         public boolean isActivityEnabled(String from, ComponentName n, android.os.UserHandle u) { return get().getActivityInfo(n, 0, 0) != null; }
+        public void showAppDetailsAsUser(android.app.IApplicationThread c, String from, String feat, ComponentName n, android.graphics.Rect at, android.os.Bundle o, android.os.UserHandle u) { Atm.get().start(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", n.getPackageName(), null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), null, null, -1, null, o); }
         public void startActivityAsUser(android.app.IApplicationThread c, String from, String feat, ComponentName n, android.graphics.Rect at, android.os.Bundle o, android.os.UserHandle u) { Atm.get().start(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(n).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), null, null, -1, null, o); }
     }
     List<ResolveInfo> receivers(Intent i, String type, int flags) { ArrayList<ResolveInfo> l = new ArrayList<>(); if (app != null) find(app.receivers, i, type, flags, l, act); return l; }

@@ -1,54 +1,68 @@
-// Some texts follow Android (Apache-2.0), see NOTICE
-//! Backtracking regular expressions over UTF-16 with ICU/Java syntax.
+// Some texts follow Android (Apache-2.0), sets and properties ICU (Unicode License), see NOTICE
+//! Backtracking regular expressions over UTF-16 with ICU/Java syntax. Android has them from ICU, so where that one and Java
+//! do not agree, this does what ICU does.
 //! The backtrack stack is explicit, so no pattern can overflow the host stack.
+use crate::gfx::breaks::Rules;
 use crate::uchar::{self, kind as ctype, lower, upper};
 use std::rc::Rc;
 
 #[derive(Clone, Debug)]
 enum Cs {
     Range(u32, u32),
-    Prop(u32), // bitmask of ctype values
+    Kinds(u32), // bitmask of ctype values
+    Prop(u32, u32), // what uchar::property has found
     Fun(fn(u32) -> bool),
     Not(Box<Cs>),
     Any(Vec<Cs>),
     Both(Box<Cs>, Box<Cs>),
+    Cased(Box<Cs>), // a letter is in it if another case of it is
 }
 impl Cs {
     fn has(&self, c: u32) -> bool {
         match self {
             Cs::Range(a, b) => c >= *a && c <= *b,
-            Cs::Prop(m) => m >> ctype(c) & 1 != 0,
+            Cs::Kinds(m) => m >> ctype(c) & 1 != 0,
+            Cs::Prop(p, v) => uchar::has(c, *p, *v),
             Cs::Fun(f) => f(c),
             Cs::Not(x) => !x.has(c),
             Cs::Any(v) => v.iter().any(|x| x.has(c)),
             Cs::Both(a, b) => a.has(c) && b.has(c),
+            Cs::Cased(x) => x.has(c) || !dots(c) && { let f = fold(c); [lower(c), upper(c), f, upper(f)].iter().any(|d| *d != c && x.has(*d)) || FAR.iter().any(|(d, to)| *to as u32 == f && x.has(*d as u32)) },
         }
     }
+    fn not(self) -> Cs { Cs::Not(Box::new(self)) }
 }
 #[derive(Debug)]
-struct Set { cs: Cs, ascii: [u32; 8], icase: bool }
+struct Set { cs: Cs, ascii: [u32; 8] }
 impl Set {
-    fn new(cs: Cs, icase: bool) -> Set {
-        let mut s = Set { cs, ascii: [0; 8], icase };
-        for c in 0..256 { if s.slow(c) { s.ascii[c as usize / 32] |= 1 << (c % 32); } }
+    fn new(cs: Cs) -> Set {
+        let mut s = Set { cs, ascii: [0; 8] };
+        for c in 0..256 { if s.cs.has(c) { s.ascii[c as usize / 32] |= 1 << (c % 32); } }
         s
     }
-    fn slow(&self, c: u32) -> bool { self.cs.has(c) || (self.icase && (self.cs.has(lower(c)) || self.cs.has(upper(c)))) }
     #[inline]
-    fn has(&self, c: u32) -> bool { if c < 256 { self.ascii[c as usize / 32] >> (c % 32) & 1 != 0 } else { self.slow(c) } }
+    fn has(&self, c: u32) -> bool { if c < 256 { self.ascii[c as usize / 32] >> (c % 32) & 1 != 0 } else { self.cs.has(c) } }
 }
-fn fold(c: u32) -> u32 { if c < 128 { if (65..=90).contains(&c) { c + 32 } else { c } } else { lower(upper(c)) } }
+/// Letters that no other case of them leads to, and what they are when folded: the long s, old forms of Greek and Cyrillic letters, the signs for kelvin and ohm
+const FAR: [(u16, u16); 31] = [(0xb5, 0x3bc), (0x17f, 0x73), (0x1c5, 0x1c6), (0x1c8, 0x1c9), (0x1cb, 0x1cc), (0x1f2, 0x1f3), (0x345, 0x3b9), (0x3c2, 0x3c3), (0x3d0, 0x3b2), (0x3d1, 0x3b8), (0x3d5, 0x3c6), (0x3d6, 0x3c0), (0x3f0, 0x3ba), (0x3f1, 0x3c1), (0x3f4, 0x3b8), (0x3f5, 0x3b5), (0x1c80, 0x432),
+    (0x1c81, 0x434), (0x1c82, 0x43e), (0x1c83, 0x441), (0x1c84, 0x442), (0x1c85, 0x442), (0x1c86, 0x44a), (0x1c87, 0x463), (0x1c88, 0xa64b), (0x1e9b, 0x1e61), (0x1e9e, 0xdf), (0x1fbe, 0x3b9), (0x2126, 0x3c9), (0x212a, 0x6b), (0x212b, 0xe5)];
+/// The I with a dot and the i without one are letters of their own, whatever the case
+fn dots(c: u32) -> bool { matches!(c, 0x130 | 0x131) }
+fn fold(c: u32) -> u32 { if c < 128 { if (65..=90).contains(&c) { c + 32 } else { c } } else if dots(c) { c } else { lower(upper(c)) } }
+/// What ends a line, if not only \n does
+fn nl(c: u32) -> bool { matches!(c, 10..=13 | 0x85 | 0x2028 | 0x2029) }
 
 #[derive(Clone, Debug)]
-enum One { Ch(u32), ChI(u32), Any, AnyNl, Set(Rc<Set>) }
+enum One { Ch(u32), ChI(u32), Any, /* line ends, too, and \r\n as if it were one character */ All, /* only those */ Nl, Set(Rc<Set>) }
 impl One {
     #[inline]
     fn ok(&self, c: u32) -> bool {
         match self {
             One::Ch(x) => *x == c,
             One::ChI(x) => fold(c) == *x,
-            One::Any => !matches!(c, 10 | 13 | 0x85 | 0x2028 | 0x2029),
-            One::AnyNl => true,
+            One::Any => !nl(c),
+            One::All => true,
+            One::Nl => nl(c),
             One::Set(s) => s.has(c),
         }
     }
@@ -59,9 +73,10 @@ enum I {
     Run(One, u32, u32, u8), // min, max, 0 greedy 1 lazy 2 possessive
     Split(usize, usize),
     Jmp(usize),
-    Save(usize),
-    Bol(bool), Eol(bool), // multiline
-    WordB(bool), Start, End, EndZ, Last,
+    Open(usize), Close(usize), // a group
+    Bol(bool, bool), Eol(bool, bool), // at every line; only \n ends one
+    WordB(bool), Start, End, Last,
+    Cluster, // what one sees as one character
     Back(usize, bool),
     Look(bool, bool, usize, usize, usize), // behind, negative, continue at; the least and the most it can be long, if behind
     LookEnd,
@@ -76,7 +91,7 @@ enum N {
     Empty, One(One), Cat(Vec<N>), Alt(Vec<N>), Group(usize, Box<N>), Rep(Box<N>, u32, u32, u8),
     Look(bool, bool, Box<N>), Atom(Box<N>), Back(usize, bool), Ins(I),
 }
-pub struct Regex { prog: Vec<I>, pub groups: usize, pub names: Vec<(String, usize)>, reps: usize, first: Option<Rc<Set>> }
+pub struct Regex { prog: Vec<I>, pub groups: usize, pub names: Vec<(String, usize)>, reps: usize, first: Option<Rc<Set>>, /* so many units at least */ least: usize, /* it can only be found where the text begins, or where a line does */ only: bool, line: bool }
 
 pub const F_LINES: u32 = 1;
 pub const F_ICASE: u32 = 2;
@@ -97,9 +112,9 @@ const FLAG: &str = "Invalid value for match mode flags";
 const BRACKET: &str = "Missing closing bracket in character class";
 const RANGE: &str = "In a character range [x-y], x is greater than y";
 const GROUP_NAME: &str = "U_REGEX_INVALID_CAPTURE_GROUP_NAME"; // it has no words for this one
-fn mask(v: &[u8]) -> Cs { Cs::Prop(v.iter().fold(0, |m, b| m | 1 << b)) }
-fn word() -> Cs { Cs::Fun(|c| c == 95 || (c < 128 && (c as u8 as char).is_ascii_alphanumeric()) || (c >= 128 && matches!(ctype(c), 1..=6 | 8 | 9 | 10 | 23))) }
-fn space() -> Cs { Cs::Fun(|c| matches!(c, 9..=13 | 32 | 0x85) || (c >= 128 && matches!(ctype(c), 12..=14))) }
+fn mask(v: &[u8]) -> Cs { Cs::Kinds(v.iter().fold(0, |m, b| m | 1 << b)) }
+fn is_word(c: u32) -> bool { if c < 128 { c == 95 || (c as u8).is_ascii_alphanumeric() } else { matches!(ctype(c), 1..=10 | 23) || matches!(c, 0x200c | 0x200d) || uchar::is(c, uchar::ALPHABETIC) } }
+fn is_space(c: u32) -> bool { matches!(c, 9..=13 | 32 | 0x85) || c >= 128 && matches!(ctype(c), 12..=14) }
 
 impl<'a> P<'a> {
     fn e<T>(&self, m: &str) -> R<T> { Err((m.to_string(), self.i as i32)) }
@@ -110,7 +125,7 @@ impl<'a> P<'a> {
         if self.fl & F_COMMENTS == 0 { return; }
         while let Some(c) = self.peek() {
             if matches!(c, 9..=13 | 32) { self.i += 1; }
-            else if c == 35 { while let Some(c) = self.peek() { self.i += 1; if c == 10 { break; } } }
+            else if c == 35 { while let Some(c) = self.peek() { self.i += 1; if matches!(c, 10 | 13 | 0x85 | 0x2028) { break; } } }
             else { break; }
         }
     }
@@ -165,12 +180,12 @@ impl<'a> P<'a> {
     fn atom(&mut self) -> R<N> {
         let c = self.peek().unwrap();
         self.i += 1;
-        let m = self.fl & F_MULTI != 0;
+        let (m, unix) = (self.fl & F_MULTI != 0, self.fl & F_LINES != 0);
         Ok(match char::from_u32(c).unwrap_or(' ') {
-            '.' => N::One(if self.fl & F_DOTALL != 0 { One::AnyNl } else if self.fl & F_LINES != 0 { One::Set(Rc::new(Set::new(Cs::Not(Box::new(Cs::Range(10, 10))), false))) } else { One::Any }),
-            '^' => N::Ins(I::Bol(m)),
-            '$' => N::Ins(I::Eol(m)),
-            '[' => { let s = self.class()?; N::One(One::Set(Rc::new(Set::new(s, self.fl & F_ICASE != 0)))) }
+            '.' => if self.fl & F_DOTALL != 0 { N::One(One::All) } else if unix { set(Cs::Range(10, 10).not()) } else { N::One(One::Any) },
+            '^' => N::Ins(I::Bol(m, unix)),
+            '$' => N::Ins(I::Eol(m, unix)),
+            '[' => set(self.class()?),
             '(' => return self.group(),
             '\\' => return self.escape(),
             '*' | '+' | '?' => { self.i -= 1; return self.e(SYNTAX); }
@@ -220,9 +235,12 @@ impl<'a> P<'a> {
     }
     fn hex(&mut self, n: usize) -> R<u32> {
         let mut v = 0;
-        for _ in 0..n { match self.peek().and_then(char::from_u32).and_then(|c| c.to_digit(16)) { Some(d) => { v = v * 16 + d; self.i += 1; } None => return self.e(ESCAPE) } }
+        // one digit is enough behind \x
+        for k in 0..n { match self.peek().and_then(char::from_u32).and_then(|c| c.to_digit(16)) { Some(d) => { v = v * 16 + d; self.i += 1; } None if n == 2 && k == 1 => break, None => return self.e(ESCAPE) } }
         Ok(v)
     }
+    /// What lies between braces, the first of which has been read
+    fn braced(&mut self) -> String { let mut n = String::new(); while let Some(c) = self.peek() { self.i += 1; if c == '}' as u32 { break; } n.push(char::from_u32(c).unwrap_or('?')); } n }
     /// Escapes that stand for one character; None if it is something else.
     fn esc_char(&mut self, c: char) -> R<Option<u32>> {
         Ok(Some(match c {
@@ -230,40 +248,42 @@ impl<'a> P<'a> {
             'x' => { if self.eat("{") { let mut v = 0; while let Some(d) = self.peek().and_then(char::from_u32).and_then(|c| c.to_digit(16)) { v = v * 16 + d; self.i += 1; } self.eat("}"); v } else { self.hex(2)? } }
             'u' => { let h = self.hex(4)?; if (0xd800..0xdc00).contains(&h) && self.is("\\u") { let s = self.i; self.i += 2; let l = self.hex(4)?; if (0xdc00..0xe000).contains(&l) { 0x10000 + ((h - 0xd800) << 10) + (l - 0xdc00) } else { self.i = s; h } } else { h } }
             'U' => self.hex(8)?,
-            'c' => { let c = self.peek().unwrap_or(0); self.i += 1; c ^ 64 }
+            'N' => { let c = if self.eat("{") { uchar::called(&self.braced()) } else { None }; match c { Some(c) => c, None => return self.e(PROPERTY) } }
+            'c' => { let c = self.peek().unwrap_or(0); self.i += 1; c & 31 }
             '0' => { let mut v = 0; for _ in 0..3 { match self.peek() { Some(c) if (48..56).contains(&c) && v * 8 + c - 48 < 256 => { v = v * 8 + c - 48; self.i += 1; } _ => break } } v }
             c if !c.is_ascii_alphanumeric() => c as u32,
             _ => return Ok(None),
         }))
     }
     fn esc_set(&mut self, c: char) -> R<Option<Cs>> {
-        let not = |c: Cs| Cs::Not(Box::new(c));
+        let blank = Cs::Fun(|c| c == 9 || ctype(c) == 12);
         Ok(Some(match c {
-            'd' => mask(&[9]), 'D' => not(mask(&[9])),
-            'w' => word(), 'W' => not(word()),
-            's' => space(), 'S' => not(space()),
-            'h' => Cs::Fun(|c| c == 9 || ctype(c) == 12), 'H' => not(Cs::Fun(|c| c == 9 || ctype(c) == 12)),
-            'v' => Cs::Fun(|c| matches!(c, 10..=13 | 0x85 | 0x2028 | 0x2029)), 'V' => not(Cs::Fun(|c| matches!(c, 10..=13 | 0x85 | 0x2028 | 0x2029))),
+            'd' => mask(&[9]), 'D' => mask(&[9]).not(),
+            'w' => Cs::Fun(is_word), 'W' => Cs::Fun(is_word).not(),
+            's' => Cs::Fun(is_space), 'S' => Cs::Fun(is_space).not(),
+            'h' => blank, 'H' => blank.not(),
+            'v' => Cs::Fun(nl), 'V' => Cs::Fun(nl).not(),
             'p' | 'P' => {
-                let mut n = String::new();
-                if self.eat("{") { while let Some(c) = self.peek() { self.i += 1; if c == '}' as u32 { break; } n.push(char::from_u32(c).unwrap_or('?')); } }
-                else { n.push(self.peek().and_then(char::from_u32).unwrap_or('?')); self.i += 1; }
-                let (inv, n) = if let Some(r) = n.strip_prefix('^') { (true, r.to_string()) } else { (false, n) };
-                let s = match prop(&n) { Some(s) => s, None => return self.e(PROPERTY) };
-                if (c == 'P') != inv { not(s) } else { s }
+                let n = if self.eat("{") { self.braced() } else { let c = self.peek(); self.i += 1; c.and_then(char::from_u32).unwrap_or('?').to_string() };
+                self.named(&n, c == 'P')?
             }
             _ => return Ok(None),
         }))
     }
+    /// The set behind the name of a property
+    fn named(&self, n: &str, not: bool) -> R<Cs> {
+        let Some(mut s) = prop(n) else { return self.e(PROPERTY) };
+        if self.fl & F_ICASE != 0 { s = Cs::Cased(Box::new(s)); }
+        Ok(if not { s.not() } else { s })
+    }
     fn escape(&mut self) -> R<N> {
         let c = match self.peek() { Some(c) => char::from_u32(c).unwrap_or(' '), None => return self.e(ESCAPE) };
         self.i += 1;
-        if let Some(s) = self.esc_set(c)? { return Ok(N::One(One::Set(Rc::new(Set::new(s, false))))); }
+        if let Some(s) = self.esc_set(c)? { return Ok(set(s)); }
         Ok(match c {
             'b' => N::Ins(I::WordB(true)), 'B' => N::Ins(I::WordB(false)),
-            'A' => N::Ins(I::Start), 'z' => N::Ins(I::End), 'Z' => N::Ins(I::EndZ), 'G' => N::Ins(I::Last),
-            'R' => N::Alt(vec![N::Cat(vec![N::One(One::Ch(13)), N::One(One::Ch(10))]), N::One(One::Set(Rc::new(Set::new(Cs::Fun(|c| matches!(c, 10..=13 | 0x85 | 0x2028 | 0x2029)), false))))]),
-            'X' => N::Cat(vec![N::One(One::AnyNl), N::Rep(Box::new(N::One(One::Set(Rc::new(Set::new(mask(&[6, 7, 8]), false))))), 0, u32::MAX, 0)]),
+            'A' => N::Ins(I::Start), 'z' => N::Ins(I::End), 'Z' => N::Ins(I::Eol(false, false)), 'G' => N::Ins(I::Last), 'X' => N::Ins(I::Cluster),
+            'R' => N::One(One::Nl),
             '1'..='9' => {
                 self.i -= 1;
                 let mut n = self.peek().unwrap() - 48;
@@ -280,109 +300,114 @@ impl<'a> P<'a> {
             c => match self.esc_char(c)? { Some(x) => N::One(self.lit(x)), None => { self.i -= 1; return self.e(ESCAPE); } },
         })
     }
+    /// What is between [ and ], in the grammar of ICU: && leaves what both sides have, -- what only the left one has. One & or - alone does
+    /// the same between two sets, and is a character anywhere else
     fn class(&mut self) -> R<Cs> {
+        if let Some(s) = self.posix()? { return Ok(s); }
         let neg = self.eat("^");
         let mut v: Vec<Cs> = Vec::new();
-        let mut left: Option<Cs> = None;
-        let mut first = true;
+        let mut left: Option<(Cs, bool)> = None;
+        // what came last: 0 nothing yet, 1 a character, a range or \w and its like, 2 a set
+        let mut was = 0;
+        let join = |left: Option<(Cs, bool)>, v: Vec<Cs>| match left { None => Cs::Any(v), Some((l, both)) => { let r = Cs::Any(v); Cs::Both(Box::new(l), Box::new(if both { r } else { r.not() })) } };
         loop {
+            self.skip_ws();
             let c = match self.peek() { Some(c) => c, None => return self.e(BRACKET) };
             let ch = char::from_u32(c).unwrap_or(' ');
-            if ch == ']' && !first { self.i += 1; break; }
-            if ch == ']' && first && self.s.get(self.i + 1..).map_or(true, |r| !r.contains(&93)) { self.i += 1; break; }
-            first = false;
-            if self.eat("&&") {
-                let l = Cs::Any(std::mem::take(&mut v));
-                left = Some(match left { Some(x) => Cs::Both(Box::new(x), Box::new(l)), None => l });
+            if was > 0 {
+                if ch == ']' { self.i += 1; break; }
+                let both = self.is("&&");
+                if both || self.is("--") { self.i += 2; left = Some((join(left, std::mem::take(&mut v)), both)); continue; }
+            }
+            if was == 2 && (self.is("&[") || self.is("-[")) {
+                self.i += 2;
+                let s = self.class()?;
+                v = vec![Cs::Both(Box::new(Cs::Any(v)), Box::new(if ch == '&' { s } else { s.not() }))];
                 continue;
             }
-            if self.is("[:") {
-                let s = self.i; self.i += 2;
-                let inv = self.eat("^");
-                let mut n = String::new();
-                while let Some(c) = self.peek() { if c == 58 { break; } n.push(char::from_u32(c).unwrap_or('?')); self.i += 1; }
-                if self.eat(":]") { if let Some(p) = prop(&n) { v.push(if inv { Cs::Not(Box::new(p)) } else { p }); continue; } }
-                self.i = s;
-            }
             self.i += 1;
-            if ch == '[' { v.push(self.class()?); continue; }
-            if self.fl & F_COMMENTS != 0 && matches!(c, 9..=13 | 32) { continue; }
+            if ch == '[' { v.push(self.class()?); was = 2; continue; }
+            was = 1;
             let mut lo = c;
             if ch == '\\' {
                 let e = match self.peek() { Some(c) => char::from_u32(c).unwrap_or(' '), None => return self.e(BRACKET) };
                 self.i += 1;
                 if e == 'Q' { while self.i < self.s.len() && !self.is("\\E") { let c = self.s[self.i]; v.push(Cs::Range(c, c)); self.i += 1; } self.eat("\\E"); continue; }
                 if e == 'E' { continue; }
-                if let Some(s) = self.esc_set(e)? { v.push(s); continue; }
+                if let Some(s) = self.esc_set(e)? { v.push(s); if e == 'p' || e == 'P' { was = 2; } continue; }
                 lo = match self.esc_char(e)? { Some(x) => x, None if e == 'b' => 8, None => return self.e(ESCAPE) };
             }
-            if self.is("-") && self.s.get(self.i + 1).map_or(false, |c| *c != 93 && *c != 91) {
+            self.skip_ws();
+            if self.is("-") && self.s.get(self.i + 1).map_or(false, |c| !matches!(c, 45 | 91 | 93)) {
                 self.i += 1;
-                let mut hi = self.s[self.i];
+                self.skip_ws();
+                let mut hi = match self.peek() { Some(c) => c, None => return self.e(BRACKET) };
                 self.i += 1;
                 if hi == 92 {
                     let e = self.peek().and_then(char::from_u32).unwrap_or(' ');
                     self.i += 1;
-                    if let Some(s) = self.esc_set(e)? { v.push(Cs::Range(lo, lo)); v.push(Cs::Range(45, 45)); v.push(s); continue; }
+                    // for ICU \h, \v and \p are plain letters here
+                    let s = if matches!(e, 's' | 'S' | 'w' | 'W' | 'd' | 'D') { self.esc_set(e)? } else { None };
+                    if let Some(s) = s { v.push(Cs::Range(lo, lo)); v.push(Cs::Range(45, 45)); v.push(s); continue; }
                     hi = self.esc_char(e)?.unwrap_or(e as u32);
                 }
                 if hi < lo { return self.e(RANGE); }
                 v.push(Cs::Range(lo, hi));
             } else { v.push(Cs::Range(lo, lo)); }
         }
-        let l = Cs::Any(v);
-        let r = match left { Some(x) => Cs::Both(Box::new(x), Box::new(l)), None => l };
-        Ok(if neg { Cs::Not(Box::new(r)) } else { r })
+        let mut r = join(left, v);
+        if self.fl & F_ICASE != 0 { r = Cs::Cased(Box::new(r)); }
+        Ok(if neg { r.not() } else { r })
+    }
+    /// [:alpha:] and [:^alpha:], if this is one
+    fn posix(&mut self) -> R<Option<Cs>> {
+        if !self.is(":") { return Ok(None); }
+        let not = self.s.get(self.i + 1) == Some(&94);
+        let at = self.i + 1 + not as usize;
+        let n: String = self.s[at..].iter().take_while(|c| !matches!(c, 58 | 92 | 93)).map(|c| char::from_u32(*c).unwrap_or('?')).collect();
+        let end = at + n.chars().count();
+        if n.is_empty() || !self.s[end..].starts_with(&[58, 93]) { return Ok(None); }
+        self.i = end + 2;
+        self.named(&n, not).map(Some)
     }
 }
-/// Blocks of Unicode, by names without signs between the words
-fn block(n: &str) -> Option<Cs> {
-    const B: &[(&str, u32, u32)] = &[("basiclatin", 0, 0x7f), ("latin1supplement", 0x80, 0xff), ("latinextendeda", 0x100, 0x17f), ("latinextendedb", 0x180, 0x24f), ("ipaextensions", 0x250, 0x2af), ("spacingmodifierletters", 0x2b0, 0x2ff), ("combiningdiacriticalmarks", 0x300, 0x36f),
-        ("greek", 0x370, 0x3ff), ("greekandcoptic", 0x370, 0x3ff), ("cyrillic", 0x400, 0x4ff), ("cyrillicsupplement", 0x500, 0x52f), ("armenian", 0x530, 0x58f), ("hebrew", 0x590, 0x5ff), ("arabic", 0x600, 0x6ff), ("syriac", 0x700, 0x74f), ("arabicsupplement", 0x750, 0x77f), ("thaana", 0x780, 0x7bf),
-        ("arabicextendeda", 0x8a0, 0x8ff), ("devanagari", 0x900, 0x97f), ("bengali", 0x980, 0x9ff), ("gurmukhi", 0xa00, 0xa7f), ("gujarati", 0xa80, 0xaff), ("oriya", 0xb00, 0xb7f), ("tamil", 0xb80, 0xbff), ("telugu", 0xc00, 0xc7f), ("kannada", 0xc80, 0xcff), ("malayalam", 0xd00, 0xd7f), ("sinhala", 0xd80, 0xdff),
-        ("thai", 0xe00, 0xe7f), ("lao", 0xe80, 0xeff), ("tibetan", 0xf00, 0xfff), ("myanmar", 0x1000, 0x109f), ("georgian", 0x10a0, 0x10ff), ("hanguljamo", 0x1100, 0x11ff), ("ethiopic", 0x1200, 0x137f), ("khmer", 0x1780, 0x17ff), ("mongolian", 0x1800, 0x18af), ("latinextendedadditional", 0x1e00, 0x1eff), ("greekextended", 0x1f00, 0x1fff),
-        ("generalpunctuation", 0x2000, 0x206f), ("superscriptsandsubscripts", 0x2070, 0x209f), ("currencysymbols", 0x20a0, 0x20cf), ("combiningmarksforsymbols", 0x20d0, 0x20ff), ("letterlikesymbols", 0x2100, 0x214f), ("numberforms", 0x2150, 0x218f), ("arrows", 0x2190, 0x21ff), ("mathematicaloperators", 0x2200, 0x22ff),
-        ("miscellaneoustechnical", 0x2300, 0x23ff), ("enclosedalphanumerics", 0x2460, 0x24ff), ("boxdrawing", 0x2500, 0x257f), ("blockelements", 0x2580, 0x259f), ("geometricshapes", 0x25a0, 0x25ff), ("miscellaneoussymbols", 0x2600, 0x26ff), ("dingbats", 0x2700, 0x27bf), ("braillepatterns", 0x2800, 0x28ff),
-        ("cjkradicalssupplement", 0x2e80, 0x2eff), ("kangxiradicals", 0x2f00, 0x2fdf), ("cjksymbolsandpunctuation", 0x3000, 0x303f), ("hiragana", 0x3040, 0x309f), ("katakana", 0x30a0, 0x30ff), ("bopomofo", 0x3100, 0x312f), ("hangulcompatibilityjamo", 0x3130, 0x318f), ("kanbun", 0x3190, 0x319f), ("bopomofoextended", 0x31a0, 0x31bf),
-        ("katakanaphoneticextensions", 0x31f0, 0x31ff), ("enclosedcjklettersandmonths", 0x3200, 0x32ff), ("cjkcompatibility", 0x3300, 0x33ff), ("cjkunifiedideographsextensiona", 0x3400, 0x4dbf), ("cjkunifiedideographs", 0x4e00, 0x9fff), ("yisyllables", 0xa000, 0xa48f), ("hangulsyllables", 0xac00, 0xd7af), ("privateusearea", 0xe000, 0xf8ff),
-        ("cjkcompatibilityideographs", 0xf900, 0xfaff), ("alphabeticpresentationforms", 0xfb00, 0xfb4f), ("arabicpresentationformsa", 0xfb50, 0xfdff), ("variationselectors", 0xfe00, 0xfe0f), ("cjkcompatibilityforms", 0xfe30, 0xfe4f), ("smallformvariants", 0xfe50, 0xfe6f), ("arabicpresentationformsb", 0xfe70, 0xfeff),
-        ("halfwidthandfullwidthforms", 0xff00, 0xffef), ("specials", 0xfff0, 0xffff), ("miscellaneoussymbolsandpictographs", 0x1f300, 0x1f5ff), ("emoticons", 0x1f600, 0x1f64f), ("transportandmapsymbols", 0x1f680, 0x1f6ff), ("supplementalsymbolsandpictographs", 0x1f900, 0x1f9ff), ("cjkunifiedideographsextensionb", 0x20000, 0x2a6df)];
-    let n = n.strip_prefix("In").or_else(|| n.strip_prefix("blk=")).or_else(|| n.strip_prefix("block="))?;
-    let n: String = n.chars().filter(|c| c.is_alphanumeric()).map(|c| c.to_ascii_lowercase()).collect();
-    B.iter().find(|b| b.0 == n).map(|b| Cs::Range(b.1, b.2))
-}
+fn set(s: Cs) -> N { N::One(One::Set(Rc::new(Set::new(s)))) }
+/// The name in \p{…}: first what ICU knows by it, then what Java does
 fn prop(n: &str) -> Option<Cs> {
-    if let Some(b) = block(n) { return Some(b); }
-    let n2 = n.strip_prefix("Is").or_else(|| n.strip_prefix("In")).unwrap_or(n);
-    let n2 = n2.split('=').last().unwrap();
-    let a = |f: fn(u32) -> bool| Some(Cs::Fun(f));
-    match n2 {
-        "L" | "Letter" => Some(mask(&[1, 2, 3, 4, 5])), "LC" => Some(mask(&[1, 2, 3])), "Lu" | "Uppercase_Letter" => Some(mask(&[1])), "Ll" => Some(mask(&[2])), "Lt" => Some(mask(&[3])), "Lm" => Some(mask(&[4])), "Lo" => Some(mask(&[5])),
-        "M" | "Mark" => Some(mask(&[6, 7, 8])), "Mn" => Some(mask(&[6])), "Me" => Some(mask(&[7])), "Mc" => Some(mask(&[8])),
-        "N" | "Number" => Some(mask(&[9, 10, 11])), "Nd" => Some(mask(&[9])), "Nl" => Some(mask(&[10])), "No" => Some(mask(&[11])),
-        "P" => Some(mask(&[20, 21, 22, 23, 24, 29, 30])), "Punctuation" => Some(mask(&[20, 21, 22, 23, 24, 29, 30])), "Pd" => Some(mask(&[20])), "Ps" => Some(mask(&[21])), "Pe" => Some(mask(&[22])), "Pc" => Some(mask(&[23])), "Po" => Some(mask(&[24])), "Pi" => Some(mask(&[29])), "Pf" => Some(mask(&[30])),
-        "S" | "Symbol" => Some(mask(&[25, 26, 27, 28])), "Sm" => Some(mask(&[25])), "Sc" => Some(mask(&[26])), "Sk" => Some(mask(&[27])), "So" => Some(mask(&[28])),
-        "Z" => Some(mask(&[12, 13, 14])), "Zs" => Some(mask(&[12])), "Zl" => Some(mask(&[13])), "Zp" => Some(mask(&[14])),
-        "C" => Some(mask(&[0, 15, 16, 18, 19])), "Cc" => Some(mask(&[15])), "Cf" => Some(mask(&[16])), "Co" => Some(mask(&[18])), "Cn" => Some(mask(&[0])), "Cs" => Some(mask(&[19])),
-        "Lower" | "lower" | "Lowercase" | "javaLowerCase" => a(|c| uchar::case(c) == 1),
-        "Upper" | "upper" | "Uppercase" | "javaUpperCase" => a(|c| uchar::case(c) == 2),
-        "ASCII" | "BasicLatin" => Some(Cs::Range(0, 127)), "ASSIGNED" | "Any" | "ANY" => a(|_| true),
-        "Alpha" | "alpha" | "Alphabetic" | "javaAlphabetic" => a(|c| uchar::is(c, uchar::ALPHABETIC)), "javaLetter" => a(|c| matches!(ctype(c), 1..=5)),
-        "Digit" | "digit" | "javaDigit" => Some(mask(&[9])),
-        "Alnum" | "alnum" | "javaLetterOrDigit" => a(|c| matches!(ctype(c), 1..=5 | 9)),
-        "Punct" | "punct" => a(|c| if c < 128 { (c as u8).is_ascii_punctuation() } else { matches!(ctype(c), 20..=24 | 29 | 30) }),
-        "Graph" | "graph" => a(|c| c > 32 && !matches!(ctype(c), 0 | 12..=15 | 19)), "Print" | "print" => a(|c| c >= 32 && !matches!(ctype(c), 0 | 13..=15 | 19)),
-        "Blank" | "blank" => a(|c| c == 9 || ctype(c) == 12), "Cntrl" | "cntrl" => Some(mask(&[15])), "XDigit" | "xdigit" | "Hex_Digit" => a(|c| c < 128 && (c as u8).is_ascii_hexdigit()),
-        "Space" | "space" | "White_Space" | "javaWhitespace" | "javaSpaceChar" => Some(space()),
-        "Latin" | "LATIN" | "script=Latin" => a(|c| matches!(c, 65..=90 | 97..=122 | 0xaa | 0xba | 0xc0..=0x24f | 0x1e00..=0x1eff | 0x2c60..=0x2c7f | 0xa720..=0xa7ff | 0xff21..=0xff5a) && c != 0xd7 && c != 0xf7),
-        "Han" | "Ideographic" | "CJKUnifiedIdeographs" | "CJK_Unified_Ideographs" => a(|c| matches!(c, 0x2e80..=0x2fdf | 0x3005 | 0x3007 | 0x3400..=0x4dbf | 0x4e00..=0x9fff | 0xf900..=0xfaff | 0x20000..=0x3ffff)),
-        "Hiragana" => Some(Cs::Range(0x3041, 0x309f)), "Katakana" => Some(Cs::Range(0x30a0, 0x30ff)), "Hangul" => a(|c| matches!(c, 0x1100..=0x11ff | 0x3130..=0x318f | 0xac00..=0xd7af)),
-        "Arabic" => a(|c| matches!(c, 0x600..=0x6ff | 0x750..=0x77f | 0x8a0..=0x8ff | 0xfb50..=0xfdff | 0xfe70..=0xfeff)), "Hebrew" => Some(Cs::Range(0x591, 0x5f4)),
-        "Cyrillic" => Some(Cs::Range(0x400, 0x52f)), "Greek" => Some(Cs::Range(0x370, 0x3ff)), "Thai" => Some(Cs::Range(0xe01, 0xe5b)), "Devanagari" => Some(Cs::Range(0x900, 0x97f)),
-        "Emoji" | "Extended_Pictographic" | "Emoji_Presentation" => a(|c| matches!(c, 0x1f000..=0x1faff | 0x2600..=0x27bf | 0x2300..=0x23ff)),
-        "CombiningDiacriticalMarks" | "COMBINING_DIACRITICAL_MARKS" => Some(Cs::Range(0x300, 0x36f)),
-        _ => None,
-    }
+    let all = || Cs::Range(0, 0x10ffff);
+    let icu = |n: &str| {
+        let (k, v) = n.split_once('=').map_or((n, None), |(k, v)| (k, Some(v)));
+        if let Some((p, v)) = uchar::property(k, v) { return Some(Cs::Prop(p, v)); }
+        if v.is_some() { return None; }
+        Some(match k.to_ascii_lowercase().as_str() { "any" => all(), "ascii" => Cs::Range(0, 127), "assigned" => mask(&[0]).not(), _ => return None })
+    };
+    // what may stand in a name without being seen
+    let hidden = || Cs::Fun(|c| matches!(c, 0..=8 | 14..=27 | 127..=159) || ctype(c) == 16);
+    if let Some(s) = icu(n) { return Some(s); }
+    if n.eq_ignore_ascii_case("word") { return Some(Cs::Fun(is_word)); }
+    if let Some(b) = n.strip_prefix("In") { return icu(&format!("Block={b}")); }
+    if let Some(k) = n.strip_prefix("Is") { return icu(if k.eq_ignore_ascii_case("titlecase") { "Lt" } else { k }); }
+    Some(match n {
+        "all" | "javaValidCodePoint" => all(),
+        "javaDefined" => mask(&[0]).not(),
+        "javaDigit" => mask(&[9]),
+        "javaIdentifierIgnorable" => hidden(),
+        "javaISOControl" => mask(&[15]),
+        "javaJavaIdentifierPart" => Cs::Any(vec![mask(&[1, 2, 3, 4, 5, 6, 8, 9, 10, 23, 26]), hidden()]),
+        "javaJavaIdentifierStart" => mask(&[1, 2, 3, 4, 5, 10, 23, 26]),
+        "javaLetter" => mask(&[1, 2, 3, 4, 5]),
+        "javaLetterOrDigit" => mask(&[1, 2, 3, 4, 5, 9]),
+        "javaLowerCase" => mask(&[2]),
+        "javaMirrored" => Cs::Fun(uchar::mirrored),
+        "javaSpaceChar" => mask(&[12, 13, 14]),
+        "javaSupplementaryCodePoint" => Cs::Range(0x10000, 0x10ffff),
+        "javaTitleCase" => mask(&[3]),
+        "javaUnicodeIdentifierPart" => Cs::Any(vec![mask(&[1, 2, 3, 4, 5, 6, 8, 9, 10, 23]), hidden()]),
+        "javaUnicodeIdentifierStart" => mask(&[1, 2, 3, 4, 5, 10]),
+        "javaUpperCase" => mask(&[1]),
+        "javaWhitespace" => Cs::Fun(|c| matches!(c, 9..=13 | 28..=31) || matches!(ctype(c), 12..=14) && !matches!(c, 0xa0 | 0x2007 | 0x202f)),
+        _ => return None,
+    })
 }
 
 struct C { p: Vec<I>, reps: usize }
@@ -407,7 +432,7 @@ impl C {
                 let e = self.p.len();
                 for j in ends { self.p[j] = I::Jmp(e); }
             }
-            N::Group(g, x) => { self.emit(I::Save(g * 2)); self.go(x); self.emit(I::Save(g * 2 + 1)); }
+            N::Group(g, x) => { self.emit(I::Open(*g)); self.go(x); self.emit(I::Close(*g)); }
             N::Back(g, i) => { self.emit(I::Back(*g, *i)); }
             N::Look(b, neg, x) => { let l = self.emit(I::Match); self.go(x); self.emit(I::LookEnd); let (lo, hi) = width(x); self.p[l] = I::Look(*b, *neg, self.p.len(), lo, hi); }
             N::Atom(x) => { let l = self.emit(I::Match); self.go(x); self.emit(I::AtomEnd); self.p[l] = I::Atom(self.p.len()); }
@@ -437,15 +462,28 @@ fn first(n: &N, out: &mut Vec<One>) -> bool {
     match n {
         N::One(o) => { out.push(o.clone()); true }
         N::Cat(v) => v.iter().any(|x| first(x, out)),
-        N::Alt(v) => v.iter().all(|x| first(x, out)),
+        N::Alt(v) => v.iter().fold(true, |all, x| first(x, out) && all),
         N::Group(_, x) | N::Atom(x) => first(x, out),
         N::Rep(x, lo, _, _) => first(x, out) && *lo > 0,
+        N::Back(..) | N::Ins(I::Cluster) => { out.push(One::All); true }
         N::Look(..) | N::Ins(_) | N::Empty => false,
-        N::Back(..) => { out.push(One::AnyNl); true }
     }
 }
 
-enum Bt { Go(usize, usize), Save(usize, i32), Run(usize, usize, usize), Lazy(usize, usize, usize, u32), Rep(usize, u32, i32), Mark }
+/// With what it begins, if that takes no character: `^`, which says where it can be found, or None for what says nothing about that
+fn head(n: &N) -> Option<&N> {
+    match n {
+        N::Look(..) | N::Back(..) | N::Empty | N::Rep(_, _, 0, _) => None,
+        N::Ins(I::Bol(..) | I::Start | I::Cluster) => Some(n),
+        N::Ins(_) => None,
+        N::Cat(v) => v.iter().find_map(head),
+        N::Group(_, x) | N::Atom(x) => head(x),
+        N::Rep(x, lo, _, _) if *lo > 0 => head(x).or(Some(n)),
+        _ => Some(n),
+    }
+}
+
+enum Bt { Go(usize, usize), Save(usize, i32), Open(usize, i32), Run(usize, usize, usize), Lazy(usize, usize, usize, u32), Rep(usize, u32, i32) }
 
 /// A pattern that was checked but not compiled yet. Programs are many times
 /// bigger than their source, and most patterns of an app never see any text.
@@ -460,7 +498,31 @@ impl Pattern {
     }
     pub fn get(&self) -> Rc<Regex> { self.re.borrow_mut().get_or_insert_with(|| Rc::new(Regex::new(&self.pat, self.flags).unwrap_or_else(|_| unreachable!()))).clone() }
 }
-pub struct Matcher { pub re: Rc<Regex>, pub text: Vec<u16>, pub start: usize, pub end: usize, pub caps: Vec<i32>, pub hit_end: bool, pub matched: bool, last_end: usize, /* what may still be tried for this answer: nothing else runs meanwhile */ left: u64 }
+pub struct Matcher {
+    pub re: Rc<Regex>,
+    pub text: Vec<u16>,
+    /// The region: what is looked at
+    pub start: usize,
+    pub end: usize,
+    /// Beginning and end of every group, the whole match first; -1 for one that has no part in it
+    pub caps: Vec<i32>,
+    /// Where the groups begin that are not complete yet
+    open: Vec<i32>,
+    /// The search came to the end, so that more text could change its answer; and could take the match away
+    pub hit_end: bool,
+    pub need_end: bool,
+    /// ^ and $ hold where the region begins and ends, not only where the text does; and what looks around sees beyond the region
+    pub anchored: bool,
+    pub clear: bool,
+    matched: bool,
+    /// After the last match there was none
+    over: bool,
+    last_end: usize,
+    /// So far characters can be taken at the moment
+    lim: usize,
+    /// What may still be tried for this answer: nothing else runs meanwhile
+    left: u64,
+}
 
 impl Regex {
     pub fn new(pat: &[u16], flags: u32) -> R<Regex> {
@@ -472,42 +534,74 @@ impl Regex {
         c.go(&n);
         c.emit(I::Match);
         let mut f = Vec::new();
-        let first = if first(&n, &mut f) && !f.iter().any(|o| matches!(o, One::AnyNl | One::Any)) {
-            let mut v = Vec::new();
-            for o in f { v.push(match o { One::Ch(c) => Cs::Range(c, c), One::ChI(c) => Cs::Any(vec![Cs::Range(c, c), Cs::Range(upper(c), upper(c))]), One::Set(s) => { let i = s.icase; let c = s.cs.clone(); if i { return Ok(Regex { prog: c_done(&n), groups: p.groups, names: p.names, reps: c_reps(&n), first: None }); } c } _ => unreachable!() }); }
-            Some(Rc::new(Set::new(Cs::Any(v), false)))
+        let (only, line) = match head(&n) { Some(N::Ins(I::Bol(m, _))) => (!m, *m), Some(N::Ins(I::Start)) => (true, false), _ => (false, false) };
+        let first = if !only && first(&n, &mut f) && !f.iter().any(|o| matches!(o, One::All | One::Any)) {
+            let v = f.into_iter().map(|o| match o { One::Ch(c) => Cs::Range(c, c), One::ChI(c) => Cs::Cased(Box::new(Cs::Range(c, c))), One::Set(s) => s.cs.clone(), _ => Cs::Fun(nl) }).collect();
+            Some(Rc::new(Set::new(Cs::Any(v))))
         } else { None };
-        Ok(Regex { prog: c.p, groups: p.groups, names: p.names, reps: c.reps, first })
+        Ok(Regex { prog: c.p, groups: p.groups, names: p.names, reps: c.reps, first, least: width(&n).0, only, line })
     }
 }
 /// How long what matches can be at least and at most, in units of UTF-16
 fn width(n: &N) -> (usize, usize) {
     match n {
+        N::Ins(I::Cluster) => (1, usize::MAX),
         N::Empty | N::Look(..) | N::Ins(_) => (0, 0),
         N::One(One::Ch(c)) => { let k = if *c > 0xffff { 2 } else { 1 }; (k, k) }
         N::One(_) => (1, 2),
-        N::Cat(v) => v.iter().map(width).fold((0, 0), |a, b| (a.0 + b.0, a.1.saturating_add(b.1))),
+        N::Cat(v) => v.iter().map(width).fold((0, 0), |a, b| (a.0.saturating_add(b.0), a.1.saturating_add(b.1))),
         N::Alt(v) => v.iter().map(width).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))).unwrap_or((0, 0)),
         N::Group(_, x) | N::Atom(x) => width(x),
         N::Rep(x, lo, hi, _) => { let (a, b) = width(x); (a.saturating_mul(*lo as usize), if *hi == u32::MAX && b > 0 { usize::MAX } else { b.saturating_mul(*hi as usize) }) }
         N::Back(..) => (0, usize::MAX),
     }
 }
-fn c_done(n: &N) -> Vec<I> { let mut c = C { p: vec![], reps: 0 }; c.go(n); c.emit(I::Match); c.p }
-fn c_reps(n: &N) -> usize { let mut c = C { p: vec![], reps: 0 }; c.go(n); c.reps }
+/// The character at `i`, and how many units it takes
+fn point(t: &[u16], i: usize, end: usize) -> (u32, usize) {
+    let c = t[i] as u32;
+    if c & 0xfc00 == 0xd800 && i + 1 < end { let l = t[i + 1] as u32; if l & 0xfc00 == 0xdc00 { return (0x10000 + ((c - 0xd800) << 10) + (l - 0xdc00), 2); } }
+    (c, 1)
+}
+/// Whether `i` is between the two halves of a character
+fn within(t: &[u16], i: usize) -> bool { i > 0 && i < t.len() && t[i] & 0xfc00 == 0xdc00 && t[i - 1] & 0xfc00 == 0xd800 }
+/// Where the character ends that one sees at `i`
+fn cluster(t: &[u16], i: usize) -> usize {
+    static RULES: std::sync::OnceLock<Option<Rules>> = std::sync::OnceLock::new();
+    match RULES.get_or_init(|| uchar::part("brkitr/char.brk").and_then(Rules::open)) { Some(r) => r.next(t, i), None => i + point(t, i, t.len()).1 }
+}
 
 impl Matcher {
-    pub fn new(re: Rc<Regex>) -> Matcher { let n = re.groups; Matcher { re, text: vec![], start: 0, end: 0, caps: vec![-1; (n + 1) * 2], hit_end: false, matched: false, last_end: 0, left: 0 } }
-    pub fn set_input(&mut self, t: Vec<u16>, s: usize, e: usize) { self.text = t; self.start = s; self.end = e; self.matched = false; self.last_end = s; self.hit_end = false; }
+    pub fn new(re: Rc<Regex>) -> Matcher { let n = re.groups; Matcher { re, text: vec![], start: 0, end: 0, caps: vec![-1; (n + 1) * 2], open: vec![-1; n + 1], hit_end: false, need_end: false, anchored: true, clear: false, matched: false, over: false, last_end: 0, lim: 0, left: 0 } }
+    pub fn set_input(&mut self, t: Vec<u16>, s: usize, e: usize) { self.text = t; self.region(s, e); }
+    /// Looks at this part only, and begins anew
+    pub fn region(&mut self, s: usize, e: usize) { self.start = s; self.end = e; self.lim = e; self.last_end = s; self.matched = false; self.over = false; self.hit_end = false; self.need_end = false; }
     #[inline]
-    fn cp(&self, i: usize) -> (u32, usize) {
-        let c = self.text[i] as u32;
-        if c & 0xfc00 == 0xd800 && i + 1 < self.end { let l = self.text[i + 1] as u32; if l & 0xfc00 == 0xdc00 { return (0x10000 + ((c - 0xd800) << 10) + (l - 0xdc00), 2); } }
-        (c, 1)
+    fn cp(&self, i: usize) -> (u32, usize) { point(&self.text, i, self.lim) }
+    /// How many units `o` takes at `i`; none if what is there does not fit
+    #[inline]
+    fn step(&self, o: &One, i: usize) -> usize {
+        let (c, n) = self.cp(i);
+        if !o.ok(c) { 0 } else if c == 13 && matches!(o, One::All | One::Nl) && i + 1 < self.lim && self.text[i + 1] == 10 { 2 } else { n }
     }
-    fn is_word(&self, i: usize) -> bool { let c = self.text[i] as u32; c == 95 || matches!(ctype(c), 1..=6 | 8..=10) }
-    /// mode 0: anywhere it ends, 1: must end at `self.end`
-    pub fn run_at(&mut self, at: usize, full: bool) -> bool { self.fresh(); self.try_at(at, full) }
+    /// Whether a word begins or ends at `i`. Marks belong to what they stand on
+    fn edge(&mut self, i: usize, from: usize, to: usize) -> bool {
+        let mark = |c: u32| c >= 0xad && (ctype(c) == 16 || uchar::is(c, uchar::EXTEND));
+        let mut here = false;
+        if i < to {
+            let c = point(&self.text, i, to).0;
+            if mark(c) { return false; }
+            here = is_word(c);
+        } else { self.hit_end = true; }
+        let mut k = i;
+        while k > from {
+            k -= if k - 1 > from && within(&self.text, k - 1) { 2 } else { 1 };
+            let c = point(&self.text, k, i).0;
+            if !mark(c) { return here != is_word(c); }
+        }
+        here
+    }
+    /// From where the region begins on: the whole of it, or as much as fits
+    pub fn run(&mut self, full: bool) -> bool { self.region(self.start, self.end); self.fresh(); self.try_at(self.start, full) }
     fn fresh(&mut self) { self.left = 40_000_000 + self.text.len() as u64 * 32; }
     fn try_at(&mut self, at: usize, full: bool) -> bool {
         self.caps.iter_mut().for_each(|c| *c = -1);
@@ -519,24 +613,36 @@ impl Matcher {
         let re = self.re.clone();
         let mut i = from;
         self.fresh();
-        while i <= self.end && self.left > 0 {
+        self.matched = false;
+        while i.saturating_add(re.least) <= self.end && self.left > 0 {
+            if re.only { return i == self.start && self.try_at(i, false); }
             if let Some(f) = &re.first {
                 while i < self.end { let (c, n) = self.cp(i); if f.has(c) { break; } i += n; }
-                if i >= self.end { self.hit_end = true; break; }
+                if i.saturating_add(re.least) > self.end || i >= self.end { break; }
             }
+            // ^ holds between \r and \n, too, but nothing is looked for there that begins with it
+            if re.line && i > 0 && i < self.end && self.text[i] == 10 && self.text[i - 1] == 13 && i != self.start { i += 1; continue; }
             if self.try_at(i, false) { return true; }
             if i >= self.end { break; }
             i += self.cp(i).1;
         }
-        self.matched = false;
+        self.hit_end = true;
         false
     }
     pub fn find_next(&mut self) -> bool {
-        let mut f = self.last_end;
-        if self.matched && self.caps[0] == self.caps[1] { if f >= self.end { self.matched = false; return false; } f += self.cp(f).1; }
-        self.find_from(f)
+        if self.over { return false; }
+        let (was, mut f) = (self.matched, self.last_end);
+        // behind a match of nothing the search goes on one character further
+        if was && self.caps[0] == self.caps[1] { f += if f < self.end { self.cp(f).1 } else { 1 }; }
+        let ok = self.find_from(f);
+        self.over = was && !ok;
+        ok
     }
     fn exec(&mut self, re: &Regex, pc0: usize, at: usize, full: bool, must: Option<usize>, reps: &mut Vec<(u32, i32)>) -> Option<usize> {
+        let all = (0, self.text.len());
+        // where ^ and $ hold, and how far what looks around sees
+        let (a0, a1) = if self.anchored { (self.start, self.end) } else { all };
+        let (l0, l1) = if self.clear { all } else { (self.start, self.end) };
         let mut st: Vec<Bt> = Vec::new();
         let (mut pc, mut i) = (pc0, at);
         macro_rules! fail { () => {{
@@ -545,19 +651,19 @@ impl Matcher {
                     None => return None,
                     Some(Bt::Go(p, x)) => { pc = p; i = x; break; }
                     Some(Bt::Save(k, v)) => self.caps[k] = v,
+                    Some(Bt::Open(g, v)) => self.open[g] = v,
                     Some(Bt::Rep(k, c, l)) => reps[k] = (c, l),
-                    Some(Bt::Mark) => {}
                     Some(Bt::Run(p, lo, cur)) => {
                         // give one character back
                         let mut c = cur - 1;
-                        if c > lo && self.text[c] & 0xfc00 == 0xdc00 && self.text[c - 1] & 0xfc00 == 0xd800 { c -= 1; }
+                        if c > lo && (within(&self.text, c) || self.text[c] == 10 && self.text[c - 1] == 13 && matches!(re.prog[p - 1], I::Run(One::All | One::Nl, ..))) { c -= 1; }
                         if c > lo { st.push(Bt::Run(p, lo, c)); }
                         pc = p; i = c;
                         break;
                     }
                     Some(Bt::Lazy(q, p, cur, left)) => {
                         // take one more character
-                        if cur < self.end { if let I::Run(o, ..) = &re.prog[q] { let (c, n) = self.cp(cur); if o.ok(c) { if left > 1 { st.push(Bt::Lazy(q, p, cur + n, left.saturating_sub(1))); } pc = p; i = cur + n; break; } } } else { self.hit_end = true; }
+                        if cur < self.lim { if let I::Run(o, ..) = &re.prog[q] { let n = self.step(o, cur); if n > 0 { if left > 1 { st.push(Bt::Lazy(q, p, cur + n, left.saturating_sub(1))); } pc = p; i = cur + n; break; } } } else { self.hit_end = true; }
                     }
                 }
             }
@@ -568,25 +674,25 @@ impl Matcher {
             self.left -= 1;
             match &re.prog[pc] {
                 I::One(o) => {
-                    if i >= self.end { self.hit_end = true; fail!() }
-                    let (c, n) = self.cp(i);
-                    if o.ok(c) { i += n; pc += 1; } else { fail!() }
+                    if i >= self.lim { self.hit_end = true; fail!() }
+                    let n = self.step(o, i);
+                    if n > 0 { i += n; pc += 1; } else { fail!() }
                 }
                 I::Run(o, lo, hi, k) => {
                     let mut n = 0;
                     while n < *lo {
-                        if i >= self.end { self.hit_end = true; break; }
-                        let (c, w) = self.cp(i);
-                        if !o.ok(c) { break; }
+                        if i >= self.lim { self.hit_end = true; break; }
+                        let w = self.step(o, i);
+                        if w == 0 { break; }
                         i += w; n += 1;
                     }
                     if n < *lo { fail!() }
                     if *k == 1 { if *hi > *lo { st.push(Bt::Lazy(pc, pc + 1, i, (*hi).saturating_sub(*lo))); } pc += 1; continue; }
                     let base = i;
                     while n < *hi {
-                        if i >= self.end { self.hit_end = true; break; }
-                        let (c, w) = self.cp(i);
-                        if !o.ok(c) { break; }
+                        if i >= self.lim { self.hit_end = true; break; }
+                        let w = self.step(o, i);
+                        if w == 0 { break; }
                         i += w; n += 1;
                     }
                     self.left = self.left.saturating_sub(n as u64 / 8);
@@ -595,37 +701,57 @@ impl Matcher {
                 }
                 I::Split(a, b) => { st.push(Bt::Go(*b, i)); pc = *a; }
                 I::Jmp(a) => pc = *a,
-                I::Save(k) => { st.push(Bt::Save(*k, self.caps[*k])); self.caps[*k] = i as i32; pc += 1; }
-                I::Bol(m) => { if i == self.start || (*m && i < self.end && matches!(self.text[i - 1], 10 | 13 | 0x85 | 0x2028 | 0x2029) && !(self.text[i - 1] == 13 && self.text[i] == 10)) { pc += 1 } else { fail!() } }
-                I::Eol(m) => {
-                    if i >= self.end { self.hit_end = true; pc += 1; continue; }
-                    let c = self.text[i];
-                    let nl = matches!(c, 10 | 13 | 0x85 | 0x2028 | 0x2029) && !(c == 10 && i > self.start && self.text[i - 1] == 13);
-                    if nl && (*m || i + 1 == self.end || (c == 13 && i + 2 == self.end && self.text[i + 1] == 10)) { pc += 1 } else { fail!() }
+                // until a group is complete, \1 in it means what it was the last time
+                I::Open(g) => { st.push(Bt::Open(*g, self.open[*g])); self.open[*g] = i as i32; pc += 1; }
+                I::Close(g) => { for (k, v) in [(g * 2, self.open[*g]), (g * 2 + 1, i as i32)] { st.push(Bt::Save(k, self.caps[k])); self.caps[k] = v; } pc += 1; }
+                I::Bol(m, unix) => {
+                    let new = || { let p = self.text[i - 1] as u32; if *unix { p == 10 } else { i < a1 && nl(p) } };
+                    if i == a0 || *m && i > 0 && new() { pc += 1 } else { fail!() }
                 }
-                I::WordB(want) => {
-                    let a = i > self.start && self.is_word(i - 1);
-                    let b = if i < self.end { self.is_word(i) } else { self.hit_end = true; false };
-                    if (a != b) == *want { pc += 1 } else { fail!() }
+                I::Eol(m, unix) => {
+                    if i < a1 {
+                        let c = self.text[i] as u32;
+                        let ends = if *unix { c == 10 } else { nl(c) && !(c == 10 && i > a0 && self.text[i - 1] == 13) };
+                        if !ends { fail!() }
+                        if *m { pc += 1; continue; }
+                        if i + 1 < a1 && (*unix || c != 13 || i + 2 < a1 || self.text[i + 1] != 10) { fail!() }
+                    }
+                    self.hit_end = true;
+                    self.need_end = true;
+                    pc += 1;
                 }
-                I::Start => if i == self.start { pc += 1 } else { fail!() },
-                I::End => if i >= self.end { self.hit_end = true; pc += 1 } else { fail!() },
-                I::EndZ => { let r = self.end - i; if r == 0 || (r == 1 && matches!(self.text[i], 10 | 13 | 0x85 | 0x2028 | 0x2029)) || (r == 2 && self.text[i] == 13 && self.text[i + 1] == 10) { pc += 1 } else { fail!() } }
+                I::WordB(want) => if self.edge(i, l0, l1) == *want { pc += 1 } else { fail!() },
+                I::Cluster => {
+                    if i >= self.lim { self.hit_end = true; fail!() }
+                    i = cluster(&self.text, i).min(self.lim);
+                    self.hit_end |= i >= self.lim;
+                    pc += 1;
+                }
+                I::Start => if i == a0 { pc += 1 } else { fail!() },
+                I::End => if i >= a1 { self.hit_end = true; self.need_end = true; pc += 1 } else { fail!() },
                 I::Last => if i == self.last_end { pc += 1 } else { fail!() },
                 I::Back(g, ic) => {
                     if g * 2 + 1 >= self.caps.len() { fail!() }
                     let (s, e) = (self.caps[g * 2], self.caps[g * 2 + 1]);
                     if s < 0 || e < 0 { fail!() }
                     let n = (e - s) as usize;
-                    if i + n > self.end { self.hit_end = true; fail!() }
-                    let ok = (0..n).all(|k| { let (a, b) = (self.text[s as usize + k] as u32, self.text[i + k] as u32); a == b || (*ic && fold(a) == fold(b)) });
-                    if ok { i += n; pc += 1 } else { fail!() }
+                    let same = |a: u16, b: u16| a == b || *ic && fold(a as u32) == fold(b as u32);
+                    let ok = (0..n).take_while(|k| i + k < self.lim && same(self.text[s as usize + k], self.text[i + k])).count();
+                    if ok == n { i += n; pc += 1 } else { self.hit_end |= i + ok >= self.lim; fail!() }
                 }
                 I::Look(behind, neg, next, lo, hi) => {
                     let saved = self.caps.clone();
                     let mut ok = false;
-                    if *behind { if i - self.start >= *lo { for s in (self.start.max(i.saturating_sub(*hi))..=i - lo).rev() { if self.exec(re, pc + 1, s, false, Some(i), reps).is_some() { ok = true; break; } self.caps = saved.clone(); } } }
-                    else { ok = self.exec(re, pc + 1, i, false, None, reps).is_some(); }
+                    let lim = std::mem::replace(&mut self.lim, if *behind { i } else { l1 });
+                    if *behind {
+                        // it sees what is in front of the region in any case: ICU has it so
+                        if i >= *lo { for s in (i.saturating_sub(*hi)..=i - lo).rev() {
+                            if within(&self.text, s) { continue; }
+                            if self.exec(re, pc + 1, s, false, Some(i), reps).is_some() { ok = true; break; }
+                            self.caps = saved.clone();
+                        } }
+                    } else { ok = self.exec(re, pc + 1, i, false, None, reps).is_some(); }
+                    self.lim = lim;
                     if ok != *neg {
                         if ok { for (k, v) in saved.iter().enumerate() { if self.caps[k] != *v { st.push(Bt::Save(k, *v)); } } } else { self.caps = saved; }
                         pc = *next;
@@ -666,7 +792,12 @@ impl Matcher {
 #[cfg(test)]
 mod t {
     use super::*;
-    fn m(p: &str, t: &str) -> Option<Vec<i32>> { let r = Regex::new(&p.encode_utf16().collect::<Vec<_>>(), 0).unwrap_or_else(|e| panic!("{p}: {e:?}")); let mut x = Matcher::new(Rc::new(r)); let u: Vec<u16> = t.encode_utf16().collect(); let n = u.len(); x.set_input(u, 0, n); if x.find_from(0) { Some(x.caps.clone()) } else { None } }
+    fn on(p: &str, t: &str) -> Matcher { let r = Regex::new(&p.encode_utf16().collect::<Vec<_>>(), 0).unwrap_or_else(|e| panic!("{p}: {e:?}")); let mut x = Matcher::new(Rc::new(r)); let u: Vec<u16> = t.encode_utf16().collect(); let n = u.len(); x.set_input(u, 0, n); x }
+    fn m(p: &str, t: &str) -> Option<Vec<i32>> { let mut x = on(p, t); x.find_next().then(|| x.caps.clone()) }
+    /// Everything that is found, as text, with a bar between the parts
+    fn every(p: &str, t: &str) -> String { let mut x = on(p, t); let mut v = vec![]; while x.find_next() { v.push(String::from_utf16_lossy(&x.text[x.caps[0] as usize..x.caps[1] as usize])); } v.join("|") }
+    /// Where something is found that takes no place
+    fn spots(p: &str, t: &str) -> Vec<i32> { let mut x = on(p, t); let mut v = vec![]; while x.find_next() { v.push(x.caps[0]); } v }
     #[test]
     fn basics() {
         assert_eq!(m("a+b", "xaaab"), Some(vec![1, 5]));
@@ -684,14 +815,111 @@ mod t {
         assert_eq!(m("\\bfoo\\b", "a foo b"), Some(vec![2, 5]));
         assert_eq!(m("[a-z&&[^aeiou]]+", "aebcd"), Some(vec![2, 5]));
         assert_eq!(m("(?!foo)...", "foobar"), Some(vec![1, 4]));
-        assert_eq!(m("\\p{Lu}\\p{L}*", "der Weg"), Some(vec![4, 7]));
         assert_eq!(m("(?>a+)ab", "aaab"), None);
         assert_eq!(m("(?:(a)|b)*", "ab"), Some(vec![0, 2, 0, 1]));
+    }
+    // What follows is what ICU says to the same questions
+    #[test]
+    fn regions() {
+        // anchored, clear: found in the region, and does it fit from its beginning on
+        let at = |p: &str, anchored: bool, clear: bool| { let mut x = on(p, "xfoo!"); x.anchored = anchored; x.clear = clear; x.region(1, 4); let a = x.find_next(); assert_eq!(x.run(true), a, "{p}"); a };
+        for (p, v) in [("\\bfoo\\b", [true, false, true, false]), ("foo(?=!)", [false, true, false, true]), ("foo(?!!)", [true, false, true, false]), ("^foo$", [true, true, false, false]), ("\\Afoo\\z", [true, true, false, false]), ("(?<=x)foo", [true; 4]), ("(?<!x)foo", [false; 4])] {
+            assert_eq!([at(p, true, false), at(p, true, true), at(p, false, false), at(p, false, true)], v, "{p}");
+        }
+        // more text could change the answer, and could take the match away
+        for (p, t, hit, need) in [("a$", "a", true, true), ("a$", "a\n", true, true), ("a", "a", false, false), ("a*", "a", true, false), ("a\\b", "a", true, false), ("(?m)a$", "a\n", false, false), ("(?<=(.{1,3}))o", "xo!", true, false)] {
+            let mut x = on(p, t);
+            assert!(x.find_next(), "{p}");
+            assert_eq!((x.hit_end, x.need_end), (hit, need), "{p}");
+        }
+        // after the last match there is none, whatever was the last thing
+        let mut x = on("a|(?=b)", "ab");
+        assert_eq!([x.find_next(), x.find_next(), x.find_next(), x.find_next()], [true, true, false, false]);
+        assert!(x.run(false) && x.find_next());
+    }
+    #[test]
+    fn lines() {
+        assert_eq!((spots("(?m)^", "a\r\nb\n"), spots("(?m)$", "a\r\nb\n"), spots("$", "a\r\n"), spots("\\Z", "a\r\n")), (vec![0, 3], vec![1, 4, 5], vec![1, 3], vec![1, 3]));
+        assert_eq!((spots("(?md)^", "a\r\nb\n"), spots("(?md)$", "a\r\nb\n"), spots("(?d)$", "a\r\n")), (vec![0, 3, 5], vec![2, 4, 5], vec![2, 3]));
+        assert_eq!((every(".", "\x0c\x0b\r\u{85}\u{2028}a"), every("(?s).", "\r\na\n\r"), every("(?s)a.b", "a\r\nb"), every("\\R", "\r\n\x0c"), every("\\R\\n", "\r\n")), ("a".into(), "\r\n|a|\n|\r".into(), "a\r\nb".into(), "\r\n|\x0c".into(), String::new()));
+        assert_eq!((m("(?s).*\\n", "\r\n"), m("(?s).{2}", "\r\na")), (Some(vec![1, 2]), Some(vec![0, 3])));
+        // between \r and \n a line begins as well, but nothing is looked for there that begins with ^; \Z knows all ends of lines
+        assert_eq!((spots("(?m)(?:x|^)", "a\r\nb"), spots("(?m)(^)", "a\r\nb\r\n"), spots("(?m)(?=a)^b?", "x\r\nab"), spots("(?d)\\Z", "a\u{2028}")), (vec![0, 2, 3], vec![0, 3], vec![3], vec![1, 2]));
+    }
+    #[test]
+    fn sets() {
+        for (p, t, v) in [("(?i)[^a-z]", "Ab1", "1"), ("(?i)[a-z]", "\u{17f}\u{212a}\u{131}", "\u{17f}|\u{212a}"), ("(?i)i", "I\u{130}\u{131}", "I"), ("[a-z--[b]]+", "abc-", "a|c"), ("[[a-z]-[b]]+", "abc-", "a|c"), ("[a-z-[b]]+", "abc-", "abc-"), ("[\\w-[b]]+", "abc-", "abc-"), ("[[a-z]&[b]]+", "abc&", "b"), ("[a-z&[b]]+", "abc&", "abc&"),
+            ("[a-c&&b-d]+", "abcd", "bc"), ("[a-d&&[b-c]--c]+", "abcd", "b"), ("[]a]+", "]a", "]a"), ("[a-]+", "a-", "a-"), ("(?x)[a - c]+", "a-c b", "a|c|b"), ("[+--b]", "+b", "+"), ("(?<=(.))b", "\u{1f600}b", "b"), ("\\w+", "a\u{200c}b c", "a\u{200c}b|c"),
+            ("(?i)[\u{1e9e}\u{3d0}]+", "\u{df}\u{392}b", "\u{df}\u{392}"), ("(?i)[K\u{1c5}]+", "\u{212a}\u{1c6}", "\u{212a}\u{1c6}"), ("[\\n-\\v]+", "bz", "b"), ("(?:a?|b)c", "bc xc", "bc|c")] {
+            assert_eq!(every(p, t), v, "{p}");
+        }
+        assert_eq!(m("(?<=(.))b", "\u{1f600}b"), Some(vec![2, 3, 0, 2]));
+    }
+    /// Needs a system image: TINYDROID_SYS=<image>
+    #[test]
+    fn properties() {
+        let Ok(p) = std::env::var("TINYDROID_SYS") else { return };
+        uchar::open(Box::leak(std::fs::read(p + "/apex/com.android.i18n/etc/icu/icudt66l.dat").unwrap().into_boxed_slice()));
+        assert_eq!(m("\\p{Lu}\\p{L}*", "der Weg"), Some(vec![4, 7]));
+        let t = "$A_a1 +\u{e9}\u{431}\u{995}\u{5b57}\u{1f600}\u{301}";
+        for (p, v) in [("Punct", "_"), ("IsPunctuation", "_"), ("Lu", "A"), ("gc=Lu", "A"), ("IsUppercase_Letter", "A"), ("Alpha", "Aa\u{e9}\u{431}\u{995}\u{5b57}"), ("IsBengali", "\u{995}"), ("InBengali", "\u{995}"), ("sc=Beng", "\u{995}"), ("script=cyrillic", "\u{431}"), ("blk=Cyrillic", "\u{431}"), ("InLatin-1Supplement", "\u{e9}"), ("IsHan", "\u{5b57}"),
+            ("IsIdeographic", "\u{5b57}"), ("Emoji_Presentation", "\u{1f600}"), ("Sm", "+"), ("javaJavaIdentifierStart", "$A_aé\u{431}\u{995}\u{5b57}"), ("xdigit", "Aa1"), ("ccc=230", "\u{301}"), ("Mn", "\u{301}"), ("White_Space", " "), ("word", "A_a1é\u{431}\u{995}\u{5b57}\u{301}")] {
+            assert_eq!(every(&format!("\\p{{{p}}}"), t).replace('|', ""), v, "{p}");
+        }
+        assert_eq!((every("(?i)\\p{Lu}", "aB1"), every("(?i)[^\\p{Lu}]", "aB1"), every("[:alpha:]+", "a:lx"), every("[[:^alpha:]a]+", "a:lx"), every("[\\p{L}-[b]]+", "abc-")), ("a|B".into(), "1".into(), "a|lx".into(), "a:".into(), "a|c".into()));
+        assert_eq!(every("[\\N{SNOWMAN}\\N{digit one}]|\\N{HANGUL SYLLABLE HAN}", "a\u{2603}b1\u{d55c}2"), "\u{2603}|1|\u{d55c}");
+        for p in ["CJKUnifiedIdeographs", "InHan", "IsWord=1", "javaAlphabetic", "Script=Nobody"] { assert!(prop(p).is_none(), "{p}"); }
+        // a mark belongs to what it stands on
+        assert_eq!(spots("\\b", "\u{2764}\u{fe0f} a\u{301}b"), [3, 6]);
+        assert_eq!(every("\\X", "e\u{301}\u{1f468}\u{200d}\u{1f469}\u{1f1ee}\u{1f1e9}\u{1f1ee}\u{1f1e9}\r\n"), "e\u{301}|\u{1f468}\u{200d}\u{1f469}|\u{1f1ee}\u{1f1e9}|\u{1f1ee}\u{1f1e9}|\r\n");
+    }
+    /// Everything that tests/patterns.py has asked the real ICU. Needs its file and a system image: TINYDROID_PATTERNS=<file> TINYDROID_SYS=<image>
+    #[test]
+    fn patterns() {
+        let (Ok(f), Ok(p)) = (std::env::var("TINYDROID_PATTERNS"), std::env::var("TINYDROID_SYS")) else { return };
+        uchar::open(Box::leak(std::fs::read(p + "/apex/com.android.i18n/etc/icu/icudt66l.dat").unwrap().into_boxed_slice()));
+        let f = std::fs::read_to_string(f).unwrap();
+        let units = |h: &str| -> Vec<u16> { (0..h.len() / 4).map(|i| u16::from_str_radix(&h[i * 4..i * 4 + 4], 16).unwrap().swap_bytes()).collect() };
+        let all = units(f.lines().last().unwrap().trim_start_matches("=\t"));
+        let said = |m: &Matcher, ok: bool| format!("{}{}{}", if ok { m.caps.chunks(2).map(|c| format!("{}-{}", c[0], c[1])).collect::<Vec<_>>().join(",") } else { "no".into() }, if m.hit_end { "h" } else { "" }, if m.need_end { "r" } else { "" });
+        let (mut asked, mut wrong, mut ends, mut newer, mut more) = (0, 0, 0, 0, 0);
+        for q in f.lines().filter(|l| !l.starts_with('=')) {
+            let v: Vec<&str> = q.split('\t').collect();
+            let n = |i: usize| v[i].parse::<usize>().unwrap();
+            let (pat, one) = (units(v[5]), v[6] != "=");
+            let we = match Regex::new(&pat, n(0) as u32) {
+                Err(e) => format!("E {}", e.0),
+                Ok(_) if v[7] == "E" => { more += 1; continue; }
+                Ok(r) => {
+                    let mut m = Matcher::new(Rc::new(r));
+                    m.set_input(if one { units(v[6]) } else { all.clone() }, n(1), n(2));
+                    (m.anchored, m.clear) = (n(3) == 1, n(4) == 1);
+                    let mut o = vec![];
+                    loop { let ok = m.find_next(); o.push(said(&m, ok)); if !ok || one && o.len() == 20 { break; } }
+                    if one { for full in [false, true] { let ok = m.run(full); o.push(format!("{} {}", if full { 'M' } else { 'L' }, said(&m, ok))); } }
+                    o.join(" ")
+                }
+            };
+            asked += 1;
+            if we == v[7] || v[7] == "E" { continue; }
+            // whether the end was hit depends on how ICU packs a pattern, as with sets that have nothing in them; it says so too often rather than too seldom
+            let bare = |s: &str| s.replace(['h', 'r'], "");
+            // and Unicode has thought better of a few characters since the version that the image has
+            let spots = |s: &str| -> Vec<usize> { s.split(' ').filter_map(|s| s.split_once('-')).flat_map(|(a, b)| a.parse().unwrap()..b.trim_end_matches(['h', 'r']).parse().unwrap()).collect() };
+            if bare(&we) == bare(v[7]) { ends += 1; } else if !one && { let (a, b) = (spots(&we), spots(v[7])); a.iter().filter(|x| b.binary_search(x).is_err()).count() + b.iter().filter(|x| a.binary_search(x).is_err()).count() < 100 } { newer += 1; } else { wrong += 1; }
+            if wrong + ends + newer > 60 { continue; }
+            // of a long answer the first thing that differs
+            let k = we.split(' ').zip(v[7].split(' ')).position(|(a, b)| a != b).unwrap_or(0);
+            let part = |s: &str| if one { s.to_string() } else { format!("{} at {k}: {}", s.split(' ').count(), s.split(' ').skip(k).take(4).collect::<Vec<_>>().join(" ")) };
+            println!("{:?} on {:?} {:?}\n    ICU {}\n    we  {}", String::from_utf16_lossy(&pat), if one { String::from_utf16_lossy(&units(v[6])) } else { "=".into() }, &v[..5], part(v[7]), part(&we));
+        }
+        println!("{asked} questions, {wrong} answers differ, {ends} only in whether the end was hit, {newer} in what Unicode says of some characters; {more} patterns that ICU refuses");
+        assert!(wrong == 0 && ends * 100 < asked);
     }
     /// Apps and their logs know the words of Android for what a pattern has wrong
     #[test]
     fn mistakes() {
-        for (p, m) in [("*a", SYNTAX), ("(?z)", SYNTAX), ("(?iz)", FLAG), ("(a", PAREN), ("(?i:a", PAREN), ("a)", PAREN), ("\\", ESCAPE), ("\\y", ESCAPE), ("[\\y]", ESCAPE), ("\\xg", ESCAPE), ("\\p{Nix}", PROPERTY),
+        for (p, m) in [("*a", SYNTAX), ("(?z)", SYNTAX), ("(?iz)", FLAG), ("(a", PAREN), ("(?i:a", PAREN), ("a)", PAREN), ("\\", ESCAPE), ("\\y", ESCAPE), ("[\\y]", ESCAPE), ("\\xg", ESCAPE), ("\\p{Nix}", PROPERTY), ("\\N{NIX}", PROPERTY), ("\\N", PROPERTY),
             ("[a", BRACKET), ("[\\", BRACKET), ("[b-a]", RANGE), ("a{x}", INTERVAL), ("a{3,1}", MAX_MIN), ("\\k<n>", GROUP_NAME)] {
             assert_eq!(Pattern::new(&p.encode_utf16().collect::<Vec<_>>(), 0).err().map(|e| e.0).as_deref(), Some(m), "{p}");
         }

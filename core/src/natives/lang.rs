@@ -701,6 +701,8 @@ pub fn register(n: &mut Nats) {
     yes!("isUnicodeIdentifierPartImpl", c => u::is(c, u::ID_PART) || matches!(c, 0..=8 | 0xe..=0x1b | 0x7f..=0x9f) || u::kind(c) == 16);
     // Java's numbers leave out 17, ICU's do not; the caller adds the one again
     n.l("getTypeImpl", |_, a| { let t = u::kind(a.u(0)); Ok(if t > 16 { t - 1 } else { t } as u64) });
+    // control characters have no name, but ICU's word for that
+    n.n("getNameImpl", |vm, a| { let c = a.u(0); Ok(match u::name(c) { Some(s) => vm.str_new(&s) as u64, None if u::kind(c) == 15 => vm.str_new(&format!("<control-{c:04X}>")) as u64, None => 0 }) });
     n.l("getNumericValueImpl", |_, a| Ok(u::numeric(a.u(0)) as u32 as u64));
     n.l("digitImpl", |_, a| Ok(u::digit(a.u(0), a.u(1)) as u32 as u64));
     n.l("getDirectionalityImpl", |_, a| Ok(u::way_icu(a.u(0)) as u64));

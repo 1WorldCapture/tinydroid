@@ -337,7 +337,7 @@ pub fn register(n: &mut Nats) {
     n.n("realpath", |vm, a| { let p = path(vm, a.r(1))?; sys!(vm, "realpath", crate::a64::proc::stat_path(vm, &p, true)); let s = vm.ext.files.real(&p); Ok(vm.str_new(&s) as u64) });
     for s in ["chown", "lchown", "fchown", "setsockoptLinger", "setsockoptByte", "setsockoptGroupReq", "setsockoptIpMreqn", "madvise", "msync", "mlock", "munlock", "tcdrain", "prctl"] { n.n(s, |_, _| Ok(0)); }
     n.n("ftruncate", |vm, a| { let fd = fd_int(vm, a.r(1)); let f = sys!(vm, "ftruncate", vm.ext.files.get(fd)); let h = if let FKind::File(h) = f.borrow().kind { h } else { return errno(vm, "ftruncate", EINVAL) }; sys!(vm, "ftruncate", vm.ext.files.fs.truncate(h, a.j(2) as u64)); Ok(0) });
-    n.n("posix_fallocate", |_, _| Ok(0));
+    n.n("posix_fallocate", |vm, a| { let fd = fd_int(vm, a.r(1)); sys!(vm, "posix_fallocate", vm.ext.files.reserve(fd, a.j(2) as i64, a.j(4) as i64)); Ok(0) });
     for s in ["fsync", "fdatasync"] { n.n(s, |vm, a| { let fd = fd_int(vm, a.r(1)); match crate::fw::proxy::native(vm, |vm, new| crate::fw::proxy::sync(vm, fd, new))? { Ok(_) => Ok(0), Err(e) => errno(vm, "fsync", e) } }); }
     n.n("dup", |vm, a| { let f = sys!(vm, "dup", vm.ext.files.get(fd_int(vm, a.r(1)))); let fd = vm.ext.files.add_fd(f); Ok(new_fd(vm, fd) as u64) });
     // (Java ends every connection this way: first its number becomes that of something that has ended already, for those who still wait for it, and then it is closed)
@@ -709,15 +709,16 @@ pub fn register(n: &mut Nats) {
     n.n("updateBytes", |vm, a| Ok(adler32(a.u(0), vm.cut(a.r(1), a.u(2), a.u(3))?) as u64));
     n.n("updateByteBuffer", |_, a| Ok(adler32(a.u(0), unsafe { std::slice::from_raw_parts((a.j(1) as usize + a.i(3) as usize) as *const u8, a.i(4) as usize) }) as u64));
     n.class("Ljava/util/zip/Inflater;");
-    n.n("init(Z)J", |_, a| Ok(Box::into_raw(Box::new(Inf::new(a.z(0)))) as u64));
-    n.n("end(J)V", |_, a| { unsafe { drop(Box::from_raw(a.j(0) as usize as *mut Inf)) } Ok(0) });
-    n.n("reset(J)V", |_, a| { let i = unsafe { &mut *(a.j(0) as usize as *mut Inf) }; let raw = i.raw; *i = Inf::new(raw); Ok(0) });
-    n.n("getAdler", |_, _| Ok(1));
-    n.n("setDictionary", |_, _| Ok(0));
+    fn inf(h: i64) -> &'static mut Inf { unsafe { &mut *(h as usize as *mut Inf) } }
+    n.n("init(Z)J", |_, a| Ok(crate::handle(Inf::new(a.z(0)))));
+    n.n("end(J)V", |_, a| { crate::free::<Inf>(a.j(0)); Ok(0) });
+    n.n("reset(J)V", |_, a| { let i = inf(a.j(0)); *i = Inf::new(i.raw); Ok(0) });
+    n.n("getAdler(J)I", |_, a| Ok(inf(a.j(0)).sum() as u64));
+    n.n("setDictionary(J[BII)V", |vm, a| if inf(a.j(0)).knows(vm.cut(a.r(2), a.u(3), a.u(4))?) { Ok(0) } else { err("Ljava/lang/IllegalArgumentException;", "") });
     n.n("inflateBytes", |vm, a| {
         // this: buf, off, len, finished, needDict; args: addr J, byte[] b, off, len
         let this = a.r(0);
-        let i = unsafe { &mut *(a.j(1) as usize as *mut Inf) };
+        let i = inf(a.j(1));
         let (buf, off, len) = (vm.get_field(this, "buf") as Ref, vm.get_field(this, "off") as usize, vm.get_field(this, "len") as usize);
         let input = if buf == 0 { &[][..] } else { &vm.heap.bytes(buf)[off..off + len] };
         let out = vm.cut(a.r(3), a.u(4), a.u(5))?;
@@ -726,6 +727,7 @@ pub fn register(n: &mut Nats) {
                 vm.set_field(this, "off", (off + c) as u64);
                 vm.set_field(this, "len", (len - c) as u64);
                 if done { vm.set_field(this, "finished", 1); }
+                if i.at == At::Asks { vm.set_field(this, "needDict", 1); }
                 Ok(p as u64)
             }
             Err(()) => err("Ljava/util/zip/DataFormatException;", "invalid stored block lengths"),
@@ -736,8 +738,8 @@ pub fn register(n: &mut Nats) {
     n.n("init(IIZ)J", |_, a| Ok(crate::handle(Def::new(a.i(0), a.z(2)))));
     n.n("end(J)V", |_, a| { crate::free::<Def>(a.j(0)); Ok(0) });
     n.n("reset(J)V", |_, a| { let d = def(a.j(0)); *d = Def::new(d.level, d.raw); Ok(0) });
-    n.n("getAdler", |_, a| Ok(def(a.j(0)).sum as u64));
-    n.n("setDictionary", |_, _| Ok(0));
+    n.n("getAdler(J)I", |_, a| Ok(def(a.j(0)).sum as u64));
+    n.n("setDictionary(J[BII)V", |vm, a| if def(a.j(0)).knows(vm.cut(a.r(2), a.u(3), a.u(4))?) { Ok(0) } else { err("Ljava/lang/IllegalArgumentException;", "") });
     n.n("deflateBytes", |vm, a| {
         // this: buf, off, len, finish, finished, level; args: addr J, byte[] b, off, len, flush
         let this = a.r(0);
@@ -780,7 +782,7 @@ pub fn register(n: &mut Nats) {
     n.n("getTotal", |_, a| Ok(z(a).count as u64));
     n.n("getFileDescriptor", |_, _| Ok(-1i64 as u64));
     n.n("startsWithLOC", |_, _| Ok(1));
-    n.n("getCommentBytes", |_, _| Ok(0));
+    n.n("getCommentBytes", |vm, a| Ok(match z(a).comment() { [] => 0, c => vm.arr_bytes(c) as u64 }));
     n.n("getZipMessage", |_, _| Ok(0));
     n.n("getEntry(J[BZ)J", |vm, a| {
         let mut name = vm.heap.bytes(a.r(2)).to_vec();
@@ -796,7 +798,7 @@ pub fn register(n: &mut Nats) {
     n.n("getEntryTime", |_, a| Ok(e(a).time as u64));
     n.n("getEntryMethod", |_, a| Ok(e(a).method as u64));
     n.n("getEntryFlag", |_, a| Ok(e(a).flags as u64));
-    n.n("getEntryBytes", |vm, a| Ok(match a.i(2) { 0 => { let x = e(a); vm.arr_bytes(x.name) as u64 } _ => 0 }));
+    n.n("getEntryBytes", |vm, a| Ok(match crate::zip::Entry::part(a.j(0) as usize as *const u8, a.i(2)) { [] => 0, b => vm.arr_bytes(b) as u64 }));
     n.n("read(JJJ[BII)I", |vm, a| {
         let zp = z(a);
         let x = crate::zip::Entry::at(a.j(2) as usize as *const u8);
@@ -871,33 +873,106 @@ fn adler32(a: u32, b: &[u8]) -> u32 {
     for c in b.chunks(5552) { for &v in c { x += v as u32; y += x; } x %= 65521; y %= 65521; }
     y << 16 | x
 }
-pub struct Inf { raw: bool, s: Box<miniz_oxide::inflate::stream::InflateState>, done: bool }
+use miniz_oxide::{inflate::stream::{inflate, InflateState}, DataFormat, MZError, MZFlush, MZStatus};
+/// Where a stream is: nobody has seen yet how it begins; in the middle; it waits for the dictionary that it was packed with; it has that; what is left is the sum of all
+#[derive(PartialEq)]
+enum At { Head, Body, Asks, Own, End }
+/// What is unpacked piece by piece. The crate knows nothing of dictionaries, so the first and the last bytes of a stream with one are read here (RFC 1950). `edge`: those that have come
+pub struct Inf { raw: bool, s: Box<InflateState>, done: bool, at: At, edge: Vec<u8>, sum: u32 }
 impl Inf {
-    pub fn new(raw: bool) -> Inf { Inf { raw, s: miniz_oxide::inflate::stream::InflateState::new_boxed(if raw { miniz_oxide::DataFormat::Raw } else { miniz_oxide::DataFormat::Zlib }), done: false } }
+    pub fn new(raw: bool) -> Inf { Inf { raw, s: InflateState::new_boxed(if raw { DataFormat::Raw } else { DataFormat::Zlib }), done: false, at: if raw { At::Body } else { At::Head }, edge: vec![], sum: 0 } }
     pub fn run(&mut self, i: &[u8], o: &mut [u8]) -> Result<(usize, usize, bool), ()> {
-        if self.done || o.is_empty() { return Ok((0, 0, self.done)); }
+        if self.done || o.is_empty() || self.at == At::Asks { return Ok((0, 0, self.done)); }
         // a piece of input at a time, so that a lazily mapped file is not read ahead
         let i = &i[..i.len().min(32 << 10)];
         crate::mem::all(i);
-        let r = miniz_oxide::inflate::stream::inflate(&mut self.s, i, o, miniz_oxide::MZFlush::None);
-        match r.status {
-            Ok(miniz_oxide::MZStatus::StreamEnd) => { self.done = true; Ok((r.bytes_consumed, r.bytes_written, true)) }
-            Ok(_) | Err(miniz_oxide::MZError::Buf) => Ok((r.bytes_consumed, r.bytes_written, false)),
-            Err(_) => Err(()),
+        let (mut used, mut w) = (0, 0);
+        if self.at == At::Head {
+            // two bytes, and four more that say which dictionary it was, if there was one
+            let whole = |e: &[u8]| if e.len() > 1 && e[1] & 32 != 0 { 6 } else { 2 };
+            while self.edge.len() < whole(&self.edge) {
+                let Some(b) = i.get(used) else { return Ok((used, 0, false)) };
+                self.edge.push(*b);
+                used += 1;
+            }
+            let e = std::mem::take(&mut self.edge);
+            if e.len() == 6 {
+                if e[0] & 15 != 8 || u16::from_be_bytes([e[0], e[1]]) % 31 != 0 { return Err(()); }
+                (self.at, self.sum) = (At::Asks, u32::from_be_bytes([e[2], e[3], e[4], e[5]]));
+                return Ok((used, 0, false));
+            }
+            self.at = At::Body;
+            if inflate(&mut self.s, &e, &mut [], MZFlush::None).status == Err(MZError::Data) { return Err(()); }
         }
+        if self.at != At::End {
+            let r = inflate(&mut self.s, &i[used..], o, MZFlush::None);
+            used += r.bytes_consumed;
+            w = r.bytes_written;
+            if self.at == At::Own { self.sum = adler32(self.sum, &o[..w]); }
+            match r.status {
+                Ok(MZStatus::StreamEnd) => if self.at == At::Own { self.at = At::End; } else { self.done = true; },
+                Ok(_) | Err(MZError::Buf) => {}
+                Err(_) => return Err(()),
+            }
+        }
+        if self.at == At::End {
+            while self.edge.len() < 4 && used < i.len() { self.edge.push(i[used]); used += 1; }
+            self.done = self.edge.len() == 4;
+            if self.done && self.edge != self.sum.to_be_bytes() { return Err(()); }
+        }
+        Ok((used, w, self.done))
     }
+    /// The dictionary: what both sides know goes in as if it had come first, in a block that is not packed. False if this is not the one
+    fn knows(&mut self, d: &[u8]) -> bool {
+        if !self.raw {
+            if self.at != At::Asks || adler32(1, d) != self.sum { return false; }
+            (self.at, self.sum, self.s) = (At::Own, 1, InflateState::new_boxed(DataFormat::Raw));
+        }
+        let d = &d[d.len().saturating_sub(32 << 10)..];
+        let n = (d.len() as u16).to_le_bytes();
+        let b = [&[0, n[0], n[1], !n[0], !n[1]][..], d].concat();
+        let (mut i, mut left, mut o) = (&b[..], d.len(), [0; 4096]);
+        while left > 0 {
+            let r = inflate(&mut self.s, i, &mut o, MZFlush::None);
+            if r.status.is_err() { break; }
+            i = &i[r.bytes_consumed..];
+            left -= r.bytes_written;
+        }
+        true
+    }
+    /// The sum of what has come out, or which dictionary is wanted
+    fn sum(&mut self) -> u32 { if self.raw { 0 } else if matches!(self.at, At::Head | At::Body) { self.s.decompressor().adler32().unwrap_or(1) } else { self.sum } }
 }
-/// `c`: comes with the first bytes. `out`: what did not fit into the app's buffer, from `at` on. `flushed`: which flush was the last thing that happened
-pub struct Def { level: i32, raw: bool, c: Option<Box<miniz_oxide::deflate::core::CompressorOxide>>, out: Vec<u8>, at: usize, flushed: i32, done: bool, sum: u32 }
+/// `c`: comes with the first bytes. `out`: what did not fit into the app's buffer, from `at` on. `flushed`: which flush was the last thing that happened. `own`: there is a dictionary, so the first and the last bytes are written here
+pub struct Def { level: i32, raw: bool, c: Option<Box<miniz_oxide::deflate::core::CompressorOxide>>, out: Vec<u8>, at: usize, flushed: i32, done: bool, sum: u32, own: bool }
 impl Def {
-    pub fn new(level: i32, raw: bool) -> Def { Def { level, raw, c: None, out: vec![], at: 0, flushed: 0, done: false, sum: 1 } }
+    pub fn new(level: i32, raw: bool) -> Def { Def { level, raw, c: None, out: vec![], at: 0, flushed: 0, done: false, sum: 1, own: false } }
+    fn packer(level: i32, raw: bool) -> Box<miniz_oxide::deflate::core::CompressorOxide> { use miniz_oxide::deflate::core::*; Box::new(CompressorOxide::new(create_comp_flags_from_zip_params(if level < 0 { 6 } else { level }, !raw as i32, 0))) }
+    /// A dictionary goes in as if it had come first, and what comes out of that nobody gets to see. False if it comes too late
+    fn knows(&mut self, d: &[u8]) -> bool {
+        if self.c.is_some() || self.done { return false; }
+        let (mut c, mut b, mut i) = (Def::packer(self.level, true), [0u8; 8192], &d[d.len().saturating_sub(32 << 10)..]);
+        loop {
+            let r = miniz_oxide::deflate::stream::deflate(&mut c, i, &mut b, MZFlush::Sync);
+            i = &i[r.bytes_consumed..];
+            if r.bytes_written < b.len() { break; }
+        }
+        self.c = Some(c);
+        if !self.raw {
+            self.own = true;
+            let h = 0x7820 | match self.level { 0 | 1 => 0u16, 2..=5 => 1, -1 | 6 => 2, _ => 3 } << 6;
+            self.out.extend((h + 31 - h % 31).to_be_bytes());
+            self.out.extend(adler32(1, d).to_be_bytes());
+        }
+        true
+    }
     fn set(&mut self, level: i32) { self.level = level; if let Some(c) = &mut self.c { c.set_compression_level_raw(if level < 0 { 6 } else { level as u8 }); } }
     fn over(&self) -> bool { self.done && self.out.is_empty() }
     /// Is there already enough for `n` bytes, so that nothing has to be compressed?
     fn full(&self, n: usize) -> bool { self.done || self.out.len() - self.at >= n }
     /// `flush`: 0 only when there is enough of it, 2 and 3 so that everything until now can be read, 4 the end. How much was taken and how much was given
     pub fn run(&mut self, input: &[u8], o: &mut [u8], flush: i32) -> (usize, usize) {
-        use miniz_oxide::{deflate::*, MZFlush, MZStatus};
+        use miniz_oxide::deflate::stream;
         let (mut used, mut w) = (0, 0);
         loop {
             let k = (self.out.len() - self.at).min(o.len() - w);
@@ -910,7 +985,7 @@ impl Def {
             let n = (input.len() - used).min(64 << 10);
             let (mut part, last) = (&input[used..used + n], used + n == input.len());
             let how = match flush { 0 => MZFlush::None, _ if !last => MZFlush::None, 4 => MZFlush::Finish, 3 => MZFlush::Full, _ => MZFlush::Sync };
-            let c = self.c.get_or_insert_with(|| Box::new(core::CompressorOxide::new(core::create_comp_flags_from_zip_params(if self.level < 0 { 6 } else { self.level }, !self.raw as i32, 0))));
+            let c = self.c.get_or_insert_with(|| Def::packer(self.level, self.raw));
             let mut b = [0u8; 8192];
             loop {
                 let r = stream::deflate(c, part, &mut b, how);
@@ -919,7 +994,7 @@ impl Def {
                 if r.status == Ok(MZStatus::StreamEnd) { self.done = true; }
                 if self.done || r.bytes_written < b.len() { break; }
             }
-            if !self.raw { self.sum = c.adler32(); }
+            if self.own { self.sum = adler32(self.sum, &input[used..used + n]); if self.done { self.out.extend(self.sum.to_be_bytes()); } } else if !self.raw { self.sum = c.adler32(); }
             if self.done { self.c = None; }
             used += n;
             self.flushed = if last { flush } else { 0 };

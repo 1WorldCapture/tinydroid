@@ -151,6 +151,20 @@ final class Tahan {
             eq("satu12dua345".replaceAll("(?<=\\d)(?=\\D)|(?<=\\D)(?=\\d)", "-"), "satu-12-dua-345"); eq("hargaRp5".replaceAll("(?<=Rp)\\d", "9"), "hargaRp9");
             char[] a = new char[60]; Arrays.fill(a, 'a'); quick(9000, () -> Pattern.compile("(a+)+b").matcher(new String(a)).find());
         });
+        s.test("tahan: patterns as a phone has them", () -> {
+            // lexers look at one part of a text after the other (and Kotlin's matchAt does it so): the edges of that part are no edges of the text then
+            java.util.regex.Matcher m = Pattern.compile("\\bfoo\\b").matcher("xfoo!").region(1, 4); eq(m.lookingAt(), true); eq(m.useTransparentBounds(true).region(1, 4).lookingAt(), false); eq(m.hasTransparentBounds(), true);
+            m = Pattern.compile("^foo$").matcher("xfoo!").region(1, 4); eq(m.lookingAt(), true); eq(m.requireEnd() && m.hitEnd(), true); eq(m.useAnchoringBounds(false).region(1, 4).lookingAt(), false); eq(m.region(0, 5).find(), false);
+            m = Pattern.compile("foo(?=!)").matcher("xfoo!").region(1, 4); eq(m.find(), false); eq(m.useTransparentBounds(true).region(1, 4).matches(), true); eq(m.find(0), true); eq(m.start(), 1);
+            Scanner c = new Scanner("satu, dua,tiga"); c.useDelimiter(",\\s*"); StringBuilder o = new StringBuilder(); while (c.hasNext()) o.append(c.next()).append('|'); eq(o.toString(), "satu|dua|tiga|"); c = new Scanner("7 kata 3,5\nakhir").useLocale(new Locale("id")); eq(c.nextInt(), 7); eq(c.next("\\w+"), "kata"); eq(c.nextDouble(), 3.5); eq(c.nextLine(), ""); eq(c.findInLine("^a\\w"), null); eq(c.findInLine("\\ba\\w"), "ak"); eq(c.nextLine(), "hir");
+            // names of files are made safe this way; the case of what must not stand there does not count
+            eq(Pattern.compile("[^a-z0-9]", Pattern.CASE_INSENSITIVE).matcher("Hello World 1").replaceAll("_"), "Hello_World_1"); eq("abc-".replaceAll("[[a-z]-[b]]", "*"), "*b*-"); eq("abcd".replaceAll("[a-c&&b-d]", "*"), "a**d");
+            // properties: kinds, scripts, blocks and what is true or false of a character
+            for (String[] t : new String[][] { { "IsBengali", "\u0995" }, { "InTamil", "\u0b95" }, { "IsGeorgian", "\u10d0" }, { "script=Armenian", "\u0561" }, { "gc=Lu", "A" }, { "IsEmoji", "\ud83d\ude00" }, { "InMathematicalOperators", "\u2200" }, { "IsUppercase", "\u00c9" }, { "javaMirrored", "(" }, { "IsHex_Digit", "f" }, { "InCJK_Unified_Ideographs", "\u5b57" } }) { eq(Pattern.matches("\\p{" + t[0] + "}", t[1]), true); eq(Pattern.matches("\\P{" + t[0] + "}", t[1]), false); eq(Pattern.matches("\\p{" + t[0] + "}", "\u0e01"), false); }
+            bad(java.util.regex.PatternSyntaxException.class, () -> Pattern.compile("\\p{IsNobody}")); eq("a$b+c.d".replaceAll("\\p{Punct}", ""), "a$b+cd");
+            // what one sees as one character, and where words end beside marks
+            m = Pattern.compile("\\X").matcher("e\u0301\ud83d\udc68\u200d\ud83d\udc69\ud83c\uddee\ud83c\udde9\r\n"); int n = 0; while (m.find()) n++; eq(n, 4); m = Pattern.compile("\\b").matcher("a\u0301b \u2764\ufe0f"); n = 0; while (m.find()) n = n * 10 + m.start(); eq(n, 3);
+        });
         s.test("tahan: sleep for ever", () -> {
             AtomicInteger n = new AtomicInteger(); Thread[] t = { new Thread(() -> { try { while (true) { Thread.sleep(Long.MAX_VALUE); n.incrementAndGet(); } } catch (InterruptedException e) { } }), new Thread(() -> { Object o = new Object(); try { synchronized (o) { while (true) { o.wait(Long.MAX_VALUE); n.incrementAndGet(); } } } catch (InterruptedException e) { } }), new Thread(() -> { while (!Thread.interrupted()) { java.util.concurrent.locks.LockSupport.parkNanos(Long.MAX_VALUE); if (!Thread.currentThread().isInterrupted()) n.incrementAndGet(); } }) };
             for (Thread x : t) x.start(); Thread.sleep(100); for (Thread x : t) { x.interrupt(); x.join(2000); eq(x.isAlive(), false); } eq(n.get(), 0);
@@ -265,6 +279,25 @@ final class Tahan {
             // all at once and piece by piece, at every level
             byte[] big = new byte[300000]; new Random(5).nextBytes(big); for (int j = 0; j < big.length; j++) if (j % 3 != 0) big[j] = 7;
             for (int v = 0; v < 10; v++) { Deflater e = new Deflater(v); o.reset(); try (DeflaterOutputStream x = new DeflaterOutputStream(o, e, 777)) { x.write(big, 0, 1000); x.write(big, 1000, big.length - 1000); } eq(e.getTotalIn(), big.length); eq(e.getTotalOut(), o.size()); e.end(); eq(Arrays.equals(Suite.all(new InflaterInputStream(new ByteArrayInputStream(o.toByteArray()))), big), true); }
+        });
+        s.test("tahan: packed with a dictionary", () -> {
+            byte[] k = "the quick brown fox jumps over the lazy dog".getBytes(), t = "over the lazy dog jumps the quick brown fox".getBytes(), r = new byte[200];
+            for (int piece : new int[] { 1, 4, 50 }) for (boolean raw : new boolean[] { false, true }) {
+                // what zlib itself has made of it
+                byte[] z = new java.math.BigInteger("1" + (raw ? "c310802a2cc1340200" : "78f9613c0ffac310802a2cc13402005e280ffa"), 16).toByteArray(); Inflater i = new Inflater(raw); int n = 0; if (raw) i.setDictionary(k);
+                for (int at = 1; at < z.length; at += piece) {
+                    i.setInput(z, at, Math.min(piece, z.length - at));
+                    while (!i.needsInput() && !i.finished()) {
+                        if (i.needsDictionary()) { eq(i.getAdler(), 0x613c0ffa); Galeri.fails(IllegalArgumentException.class, null, () -> i.setDictionary(t)); i.setDictionary(k); }
+                        n += i.inflate(r, n, r.length - n);
+                    }
+                }
+                eq(i.finished() + " " + new String(r, 0, n), "true " + new String(t)); eq(i.getAdler(), raw ? 0 : 0x5e280ffa); i.end();
+            }
+            for (boolean raw : new boolean[] { false, true }) {
+                Deflater d = new Deflater(9, raw); d.setDictionary(k); d.setInput(t); d.finish(); byte[] b = new byte[200]; int n = d.deflate(b); if (!d.finished() || n > 30) throw new AssertionError(n + " bytes"); d.end();
+                Inflater i = new Inflater(raw); i.setInput(b, 0, n); if (!raw) { eq(i.inflate(r), 0); eq(i.needsDictionary(), true); } i.setDictionary(k); eq(new String(r, 0, i.inflate(r)), new String(t)); eq(i.finished(), true); i.end();
+            }
         });
         s.test("tahan: output buffers as they used to be", () -> {
             MediaCodec c = MediaCodec.createDecoderByType("video/avc"); c.configure(MediaFormat.createVideoFormat("video/avc", 64, 48), null, null, 0); c.start(); ByteBuffer[] in = c.getInputBuffers(), out = c.getOutputBuffers(); MediaCodec.BufferInfo b = new MediaCodec.BufferInfo(); int at = 0, got = 0;

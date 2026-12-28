@@ -58,8 +58,13 @@ public class Browse extends Activity {
     }
     /** A screen that is only a question lets what lies behind it show, also behind the status bar. */
     static void clear(Activity a) { Window w = a.getWindow(); w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS); w.setStatusBarColor(0); w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_STABLE); }
-    /** Dialogs in the colours of the rest */
-    public static void show(AlertDialog.Builder b) { AlertDialog d = b.show(); for (int i = -3; i < 0; i++) if (d.getButton(i) != null) d.getButton(i).setTextColor(BLUE); }
+    /** Dialogs in the colours of the rest. A title is often a question with the name of an app in it, and what matters may be its last word: Android would end it in dots after two lines. */
+    public static void show(AlertDialog.Builder b) {
+        AlertDialog d = b.show();
+        TextView t = d.findViewById(com.android.internal.R.id.alertTitle);
+        if (t != null) { t.setSingleLine(false); t.setMaxLines(6); }
+        for (int i = -3; i < 0; i++) if (d.getButton(i) != null) d.getButton(i).setTextColor(BLUE);
+    }
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         if (b != null) { dir = new File(b.getString("dir", dir.getPath())); sort = b.getInt("sort"); ArrayList<String> m = b.getStringArrayList("marked"); if (m != null) for (String s : m) marked.add(new File(s)); }

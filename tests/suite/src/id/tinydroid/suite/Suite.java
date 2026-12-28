@@ -82,7 +82,7 @@ public class Suite extends Activity {
     }
     void all() {
         if (prop("debug.tes").equals("few")) World.few(this);
-        Read.all(this); Kunci.all(this); Galeri.all(this); Lain.all(this); World.all(this); Letters.all(this); Tabel.all(this); Jari.all(this); Kabar.all(this); Buku.all(this); Layanan.all(this); Rakit.all(this); Suara.all(this); Sistem.all(this); Crowd.all(this); Google.all(this); Parts.all(this); Asli.all(this); Simpan.all(this); Putar.all(this); Gambar.all(this); Pembaca.all(this); Rekening.all(this); Ponsel.all(this); Teks.all(this); Tahan.all(this); Kebal.all(this);
+        Read.all(this); Kunci.all(this); Galeri.all(this); Lain.all(this); Answers.all(this); World.all(this); Letters.all(this); Tabel.all(this); Jari.all(this); Kabar.all(this); Buku.all(this); Layanan.all(this); Rakit.all(this); Suara.all(this); Sistem.all(this); Crowd.all(this); Google.all(this); Parts.all(this); Asli.all(this); Simpan.all(this); Putar.all(this); Gambar.all(this); Pembaca.all(this); Rekening.all(this); Ponsel.all(this); Teks.all(this); Tahan.all(this); Kebal.all(this);
         test("keys", () -> {
             KeyPairGenerator g = KeyPairGenerator.getInstance("EC"); g.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));
             KeyPair a = g.generateKeyPair(), b = g.generateKeyPair();
@@ -143,6 +143,9 @@ public class Suite extends Activity {
             android.os.storage.StorageManager m = getSystemService(android.os.storage.StorageManager.class);
             eq(m.getStorageVolumes().size(), 1); android.os.storage.StorageVolume v = m.getPrimaryStorageVolume(); eq(v.isPrimary(), true); eq(v.getState(), "mounted"); eq(v.getDirectory(), r); eq(v.getMediaStoreVolumeName(), "external_primary");
             eq(m.getUuidForPath(getFilesDir()), android.os.storage.StorageManager.UUID_DEFAULT); eq(m.getAllocatableBytes(android.os.storage.StorageManager.UUID_DEFAULT) > 0, true);
+            // room that an app asks for before it writes, as those do that load big files
+            File room = new File(getCacheDir(), "ruang"); try (RandomAccessFile w = new RandomAccessFile(room, "rw")) { w.write(7); m.allocateBytes(w.getFD(), 70000); eq(w.length(), 70000L); w.seek(0); eq(w.read(), 7); eq(w.read(), 0); android.system.Os.posix_fallocate(w.getFD(), 10, 20); eq(w.length(), 70000L);
+                try { android.system.Os.posix_fallocate(w.getFD(), 0, 0); eq(1, 2); } catch (android.system.ErrnoException e) { eq(e.errno, android.system.OsConstants.EINVAL); } } room.delete();
             android.os.StatFs f = new android.os.StatFs(r.getPath()); eq(f.getTotalBytes() >= f.getAvailableBytes() && f.getAvailableBytes() > 1 << 20, true); eq(r.getTotalSpace(), f.getTotalBytes());
             eq(getExternalFilesDir(null).getPath(), r + "/Android/data/id.tinydroid.suite/files"); eq(getExternalFilesDir("Pictures").isDirectory(), true); eq(getExternalFilesDirs(null).length, 1);
             eq(getExternalCacheDir().canWrite(), true); eq(getObbDir().getPath(), r + "/Android/obb/id.tinydroid.suite"); eq(getExternalMediaDirs()[0].isDirectory(), true);
@@ -298,6 +301,10 @@ public class Suite extends Activity {
             ByteArrayOutputStream o = new ByteArrayOutputStream();
             try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(o)) { for (int i = 0; i < 20; i++) { z.putNextEntry(new java.util.zip.ZipEntry("f" + i)); z.write(new byte[5000 + i]); z.closeEntry(); } }
             int n = 0; try (java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(new ByteArrayInputStream(o.toByteArray()))) { while (z.getNextEntry() != null) { eq(all(z).length, 5000 + n); n++; } } eq(n, 20);
+            // what an archive and its entries say about themselves
+            File f = new File(getCacheDir(), "kata.zip"); java.util.zip.ZipEntry e = new java.util.zip.ZipEntry("satu"); e.setComment("bagian"); e.setExtra(new byte[] { 1, 90, 2, 0, 7, 8 });
+            try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(new FileOutputStream(f))) { z.setComment("semua \u00e9"); z.putNextEntry(e); z.write(5); z.putNextEntry(new java.util.zip.ZipEntry("dua")); z.closeEntry(); }
+            try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(f)) { eq(z.getComment(), "semua \u00e9"); eq(z.getEntry("satu").getComment(), "bagian"); eq(Arrays.toString(z.getEntry("satu").getExtra()), "[1, 90, 2, 0, 7, 8]"); eq(z.getEntry("dua").getComment(), null); eq(z.getEntry("dua").getExtra(), null); } f.delete();
         });
         // Compose asks this way whether a touch belongs to something with round corners
         test("a point in a shape", () -> {

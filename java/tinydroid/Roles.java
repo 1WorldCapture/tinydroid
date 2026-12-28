@@ -60,6 +60,7 @@ public abstract class Roles extends IRoleManager.Stub {
         private static void no(PendingIntent p) { if (p != null) try { p.send(android.telephony.SmsManager.RESULT_ERROR_NO_SERVICE); } catch (PendingIntent.CanceledException e) { } }
         private static void no(List<PendingIntent> l) { if (l != null) for (PendingIntent p : l) no(p); }
         public int getPreferredSmsSubscription() { return Radio.Card.in() ? 1 : -1; }
+        public android.os.Bundle getCarrierConfigValuesForSubscriber(int sub) { return new android.os.Bundle(android.telephony.CarrierConfigManager.getDefaultConfig()); }
         public void sendDataForSubscriber(int sub, String pkg, String feat, String to, String sc, int port, byte[] b, PendingIntent sent, PendingIntent got) { no(sent); }
         public void sendTextForSubscriber(int sub, String pkg, String feat, String to, String sc, String text, PendingIntent sent, PendingIntent got, boolean keep, long id) { no(sent); }
         public void sendTextForSubscriberWithOptions(int sub, String pkg, String feat, String to, String sc, String text, PendingIntent sent, PendingIntent got, boolean keep, int prio, boolean more, int valid) { no(sent); }

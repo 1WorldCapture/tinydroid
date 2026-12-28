@@ -655,6 +655,10 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         next();
         return true;
     }
+    /** Whatever this one has started with that number ends. */
+    public synchronized void finishSubActivity(IBinder t, String who, int req) { Act a = of(t); if (a != null) for (Act b : stack) if (b.to == a && b.req == req && java.util.Objects.equals(b.who, who)) finishActivity(b.token, 0, null, 0); }
+    /** There is none, and whoever wants to know when it is away hears that. */
+    public void dismissKeyguard(IBinder t, com.android.internal.policy.IKeyguardDismissCallback cb, CharSequence text) { if (cb != null) try { cb.onDismissError(); } catch (RemoteException e) { } }
     public void onBackPressedOnTaskRoot(IBinder t, IRequestFinishCallback cb) { try { cb.requestFinish(); } catch (RemoteException e) { } }
 
     public int startActivity(IApplicationThread c, String pkg, String feat, Intent i, String type, IBinder to, String who, int req, int flags, ProfilerInfo pi, Bundle o) { return start(i, type, to, req, who, o); }

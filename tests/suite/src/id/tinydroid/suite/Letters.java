@@ -159,6 +159,12 @@ public class Letters {
             d.setLayoutDirection(0); d.draw(new Canvas(x)); d.setLayoutDirection(1); d.draw(new Canvas(y)); int off = 0; if (x.sameAs(y)) throw new AssertionError("not mirrored");
             for (int i = 0; i < 48 * 48; i++) if (Math.abs((x.getPixel(i % 48, i / 48) >>> 24) - (y.getPixel(47 - i % 48, i / 48) >>> 24)) > 40) off++; if (off > 20) throw new AssertionError(off + " points differ");
         });
+        s.test("letters: a question that needs more than two lines", () -> {
+            android.app.AlertDialog[] d = { null }; java.util.concurrent.FutureTask<Object> f = new java.util.concurrent.FutureTask<>(() -> Class.forName("tinydroid.Browse").getMethod("show", android.app.AlertDialog.Builder.class).invoke(null,
+                new android.app.AlertDialog.Builder(s) { @Override public android.app.AlertDialog create() { return d[0] = super.create(); } }.setTitle("Allow an app with a rather long name to move these 12345 items to trash?").setPositiveButton("Allow", null)));
+            s.runOnUiThread(f); f.get(); TextView t = d[0].findViewById(s.getResources().getIdentifier("alertTitle", "id", "android"));
+            try { Buku.until(s, () -> t.getHeight() > 0); int n = t.getLineCount(); eq(n > 2, true); eq(t.getLayout().getEllipsisCount(n - 1), 0); } finally { s.runOnUiThread(d[0]::dismiss); }
+        });
         s.test("letters: the device in another place", () -> {
             Class<?> c = Class.forName("tinydroid.Setelan");
             java.util.function.BiConsumer<String, String> set = (what, v) -> { java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1); s.runOnUiThread(() -> { try { c.getMethod(what, String.class).invoke(null, v); } catch (Exception e) { throw new RuntimeException(e); } finally { l.countDown(); } }); try { l.await(); } catch (InterruptedException e) { } };
@@ -179,10 +185,13 @@ public class Letters {
                 eq(Locale.getDefault(), new Locale("ar", "EG")); eq(android.os.LocaleList.getDefault().size(), 2);
                 eq(s.getResources().getConfiguration().getLayoutDirection(), 1); for (int i = 0; i < 100 && s.getWindow().getDecorView().getLayoutDirection() != 1; i++) Thread.sleep(20); eq(s.getWindow().getDecorView().getLayoutDirection(), 1);
                 eq(android.text.format.DateFormat.is24HourFormat(s), day); eq(android.provider.Settings.System.getString(s.getContentResolver(), "system_locales"), "ar-EG,de-DE");
-                set.accept("languages", "de-AT"); wait(told, "app de-AT 0"); eq(android.text.format.DateFormat.is24HourFormat(s), !said || day); eq(Calendar.getInstance().getFirstDayOfWeek(), Calendar.MONDAY);
+                set.accept("languages", "de-AT"); wait(told, "app de-AT 0");
+                // (the app hears of it before its activities do)
+                for (int i = 0; i < 100 && !s.getResources().getConfiguration().locale.equals(new Locale("de", "AT")); i++) Thread.sleep(20);
+                eq(android.text.format.DateFormat.is24HourFormat(s), !said || day); eq(Calendar.getInstance().getFirstDayOfWeek(), Calendar.MONDAY);
                 set.accept("zone", "Asia/Kathmandu"); wait(told, "TIMEZONE_CHANGED"); wait(heard, "android.intent.action.TIMEZONE_CHANGED"); eq(TimeZone.getDefault().getID(), "Asia/Kathmandu"); eq(TimeZone.getDefault().getRawOffset(), 20700000);
                 // the clock of a database is on the same wall
-                try (android.database.sqlite.SQLiteDatabase d = android.database.sqlite.SQLiteDatabase.create(null); android.database.Cursor q = d.rawQuery("select datetime(1600000000, 'unixepoch', 'localtime')", null)) { q.moveToFirst(); eq(q.getString(0), "2020-09-13 18:11:40"); }
+                try (android.database.sqlite.SQLiteDatabase d = android.database.sqlite.SQLiteDatabase.create(null); android.database.Cursor q = d.rawQuery("select datetime(1600000000, 'unixepoch', 'localtime')", null)) { q.moveToFirst(); String at = q.getString(0); if (!at.equals("2020-09-13 18:11:40")) { q.requery(); q.moveToFirst(); throw new AssertionError("the clock of a database says " + at + " in " + Suite.prop("persist.sys.timezone") + ", and then " + q.getString(0)); } }
                 // what the device says itself is in its language from then on, and in English for the log
                 Class<?> h = Class.forName("tinydroid.Sys"); java.lang.reflect.Method tr = h.getMethod("tr", String.class, Object[].class), en = h.getDeclaredMethod("en", String.class, Object[].class); en.setAccessible(true); String n = "Allow {0} to delete {1} {1|item|items}?";
                 set.accept("languages", "id-ID"); wait(told, "app id-ID 0"); eq(tr.invoke(null, "Cancel", new Object[0]), "Batal"); eq(tr.invoke(null, n, new Object[] { "Suite", 1 }), "Izinkan Suite untuk menghapus 1 item?"); eq(tr.invoke(null, n, new Object[] { "Suite", 2 }), "Izinkan Suite untuk menghapus 2 item?"); eq(en.invoke(null, n, new Object[] { "Suite", 2 }), "Allow Suite to delete 2 items?"); eq(tr.invoke(null, "no such text", new Object[0]), "no such text");

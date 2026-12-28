@@ -59,6 +59,13 @@ impl Words {
         (v, n)
     }
 }
+/// The number behind a word in a tree of another kind, which begins at `tree`
+pub fn find(d: &'static [u8], tree: usize, word: impl Iterator<Item = u8>) -> Option<usize> {
+    let w = Words { d, tree, shift: 0 };
+    let mut p = Place(tree, 0);
+    for c in word { p = w.next(p, c as usize)?; }
+    (p.1 == 0 && w.b(p.0) >= 0x20).then(|| w.value(p.0).0)
+}
 /// Which of the four a character belongs to
 pub fn which(c: u16) -> Option<usize> { match c { 0xe01..=0xe7f => Some(0), 0xe80..=0xeff => Some(1), 0x1780..=0x17ff => Some(2), 0x1000..=0x109f | 0xa9e0..=0xa9ff | 0xaa60..=0xaa7f => Some(3), _ => None } }
 pub const FILES: [&str; 4] = ["thaidict", "laodict", "khmerdict", "burmesedict"];
