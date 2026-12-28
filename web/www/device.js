@@ -150,6 +150,8 @@ async function fetchPack(i, tell) {
   const b = new Blob(parts);
   return src[i] ||= { size: b.size, blob: b };
 }
+// languages, time zone and clock of the browser
+function here() { const o = Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions(); return [navigator.languages.join(','), o.locale, o.timeZone, /h2[34]/.test(o.hourCycle) ? 24 : 12].join(' '); }
 async function start(what) {
   stop();
   const path = what.split(' ')[0], k = cfg.apps[path];
@@ -164,7 +166,7 @@ async function start(what) {
   ex = i.exports; mem = ex.memory;
   const t = performance.now();
   turned = [W, H];
-  const r = ex.boot(W, H, cfg.dpi, cfg.level || 5, ...put(what), ...put([...apks].map(a => a[0] + ' ' + a[1]).join('\n')));
+  const r = ex.boot(W, H, cfg.dpi, cfg.level || 5, ...put(what), ...put([here(), ...[...apks].map(a => a[0] + ' ' + a[1])].join('\n')));
   post({ booted: r, ms: performance.now() - t, at: t, path });
   if (r) { stop(); return; }
   if (cfg.trace) ex.trace(cfg.trace);
@@ -201,6 +203,7 @@ const on = {
   wheel(m) { if (running) { ex.wheel(m.x, m.y, m.dx, m.dy, m.notch); loop(); } },
   key(m) { if (running) { ex.key(m.a, m.code, m.meta || 0); loop(); } },
   text(m) { if (running) { ex.text(...put(m.s)); loop(); } },
+  compose(m) { if (running) { ex.compose(...put(m.s)); loop(); } },
   save() { if (running) save(); },
   sound() { heard = true; if (running) ex.sound(); },
 };

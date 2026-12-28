@@ -1,6 +1,8 @@
 //! Native methods, written against the same leaf-function interface.
 pub mod bn;
+pub mod bundle;
 pub mod charset;
+pub mod dates;
 pub mod dump;
 pub mod expat;
 pub mod icu;
@@ -13,6 +15,7 @@ pub mod reflect;
 pub mod sqlite;
 pub mod ssl;
 pub mod unsafe_;
+pub mod world;
 use crate::class::*;
 use crate::vm::*;
 
@@ -27,6 +30,7 @@ pub fn register(n: &mut Nats) {
     nio::register(n);
     icu::register(n);
     names::register(n);
+    world::register(n);
     ssl::register(n);
     sqlite::register(n);
     bn::register(n);

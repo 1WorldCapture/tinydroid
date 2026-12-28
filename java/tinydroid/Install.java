@@ -56,7 +56,7 @@ public final class Install extends Activity {
         h.setGravity(Gravity.CENTER_VERTICAL); h.setPadding(dp(24), 0, dp(24), dp(12));
         if (b != null) { ImageView i = new ImageView(this); i.setImageBitmap(b); h.addView(i, new LinearLayout.LayoutParams(dp(48), dp(48))); }
         LinearLayout c = new LinearLayout(this);
-        c.setOrientation(LinearLayout.VERTICAL); c.setPadding(b == null ? 0 : dp(16), 0, 0, 0);
+        c.setOrientation(LinearLayout.VERTICAL); c.setPaddingRelative(b == null ? 0 : dp(16), 0, 0, 0);
         c.addView(text(name, 20, Browse.DEEP, "sans-serif-medium"));
         if (sub != null) c.addView(text(sub, 13, Browse.SOFT, "sans-serif"));
         h.addView(c, new LinearLayout.LayoutParams(0, -2, 1));

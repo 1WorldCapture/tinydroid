@@ -21,17 +21,17 @@ public final class Services {
         "connectivity", "android.net.IConnectivityManager", "content", "android.content.IContentService", "content_capture", "", "country_detector", "android.location.ICountryDetector",
         "device_policy", "android.app.admin.IDevicePolicyManager", "deviceidle", "android.os.IDeviceIdleController", "dropbox", "com.android.internal.os.IDropBoxManagerService", "graphicsstats", "",
         "input_method", "com.android.internal.view.IInputMethodManager", "iphonesubinfo", "com.android.internal.telephony.IPhoneSubInfo",
-        "jobscheduler", "android.app.job.IJobScheduler", "launcherapps", "android.content.pm.ILauncherApps", "location", "android.location.ILocationManager",
+        "jobscheduler", "android.app.job.IJobScheduler", "location", "android.location.ILocationManager",
         "media.camera", "", "media.audio_policy", "",
         "mount", "android.os.storage.IStorageManager", "netpolicy", "android.net.INetworkPolicyManager",
         "nfc", "", "permissionmgr", "android.permission.IPermissionManager", "phone", "com.android.internal.telephony.ITelephony",
         "platform_compat", "com.android.internal.compat.IPlatformCompat", "power", "android.os.IPowerManager", "procstats", "",
-        "restrictions", "android.content.IRestrictionsManager", "search", "android.app.ISearchManager", "sensorservice", "", "statusbar", "com.android.internal.statusbar.IStatusBarService",
+        "search", "android.app.ISearchManager", "sensorservice", "", "statusbar", "com.android.internal.statusbar.IStatusBarService",
         "storagestats", "android.app.usage.IStorageStatsManager", "telephony.registry", "com.android.internal.telephony.ITelephonyRegistry",
         "textclassification", "", "textservices", "com.android.internal.textservice.ITextServicesManager", "trust", "android.app.trust.ITrustManager",
         "uri_grants", "android.app.IUriGrantsManager", "user", "android.os.IUserManager",
-        "vibrator", "android.os.IVibratorService", "wallpaper", "android.app.IWallpaperManager",
-        "euicc", "", "fingerprint", "", "consumer_ir", "android.hardware.IConsumerIrService", "simphonebook", "", "wifiscanner", "", "wifip2p", "", "device_identifiers", "android.os.IDeviceIdentifiersPolicyService", "incremental", "", "system_config", "", "network_score", "", "midi", "", "companiondevice", "", "persistent_data_block", "", "slice", "", "tethering", "", "vrmanager", "", "stats", "", "statscompanion", "", "gpu", "", "carrier_config", "com.android.internal.telephony.ICarrierConfigLoader", "imms", "", "ircs", "", "telephony_ims", "",
+        "wallpaper", "android.app.IWallpaperManager",
+        "euicc", "", "fingerprint", "", "consumer_ir", "android.hardware.IConsumerIrService", "simphonebook", "", "wifiscanner", "", "wifip2p", "", "incremental", "", "system_config", "", "network_score", "", "midi", "", "companiondevice", "", "persistent_data_block", "", "blob_store", "android.app.blob.IBlobStoreManager", "ipsec", "android.net.IIpSecService", "hardware_properties", "android.os.IHardwarePropertiesManager", "tethering", "", "vrmanager", "", "stats", "", "statscompanion", "", "gpu", "", "carrier_config", "com.android.internal.telephony.ICarrierConfigLoader", "imms", "", "ircs", "", "telephony_ims", "",
     };
 
     /** Called by the runtime in place of ServiceManager.getService. */
@@ -67,6 +67,7 @@ public final class Services {
             case "storagestats": return Sys.implement(Misc.Sizes.class);
             case "uri_grants": return Sys.implement(Misc.Grants.class);
             case "permissionmgr": return Sys.implement(Misc.Perm.class);
+            case "appwidget": return Sys.implement(Widgets.class);
             case "deviceidle": return Sys.implement(Misc.Idle.class);
             case "accessibility": return Sys.implement(Access.class);
             case "alarm": return Sys.implement(Misc.Alarm.class);
@@ -89,6 +90,14 @@ public final class Services {
             case "uimode": return Sys.implement(Small.Modes.class);
             case "usagestats": return Sys.implement(Small.Usage.class);
             case "autofill": return Sys.implement(Small.Fill.class);
+            case "restrictions": return Sys.implement(Small.Rules.class);
+            case "vibrator": return Sys.implement(Small.Shake.class);
+            case "launcherapps": return Sys.implement(Pm.Starters.class);
+            case "print": return Sys.implement(Paper.Manager.class);
+            case "crossprofileapps": return Sys.implement(Small.Profiles.class);
+            case "file_integrity": return Sys.implement(Small.Whole.class);
+            case "slice": return Sys.implement(Small.Slices.class);
+            case "device_identifiers": return Sys.implement(Small.Serial.class);
             case "account": return Accounts.get();
             case "webviewupdate": return Sys.implement(Web.Update.class);
         }

@@ -42,6 +42,24 @@ final class Gl {
         glUniformMatrix4fv(glGetUniformLocation(h, "m"), 1, false, m, 0); all();
     }
     static void run(Suite s) {
+        s.test("media effects", () -> {
+            open(2);
+            // left half dark red, right half light blue
+            Bitmap b = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888); for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) b.setPixel(x, y, x < 16 ? 0xff602010 : 0xffa0b0f0);
+            int from = texture(GL_TEXTURE_2D); GLUtils.texImage2D(GL_TEXTURE_2D, 0, b, 0);
+            android.media.effect.EffectContext e = android.media.effect.EffectContext.createWithCurrentGlContext(); android.media.effect.EffectFactory f = e.getFactory();
+            int[] fbo = new int[1]; glGenFramebuffers(1, fbo, 0);
+            Object[][] all = { { "EFFECT_NEGATIVE", 0x9fdfefff, 0x5f4f0fff }, { "EFFECT_GRAYSCALE", 0x343434ff, 0xb2b2b2ff }, { "EFFECT_FLIP", 0xa0b0f0ff, 0x602010ff, "horizontal", true }, { "EFFECT_BRIGHTNESS", 0xc04020ff, 0xffffffff, "brightness", 2f }, { "EFFECT_AUTOFIX", 0, 0, "scale", .5f } };
+            for (Object[] a : all) {
+                android.media.effect.Effect x = f.createEffect((String) android.media.effect.EffectFactory.class.getField((String) a[0]).get(null)); if (a.length > 3) x.setParameter((String) a[3], a[4]);
+                // nobody has given this one a size or a filter
+                int[] n = new int[1]; glGenTextures(1, n, 0); int to = n[0]; x.apply(from, 32, 32, to); x.release(); eq(glGetError(), 0);
+                glBindTexture(GL_TEXTURE_2D, to); glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, n, 0); eq(n[0], GL_LINEAR);
+                glBindFramebuffer(GL_FRAMEBUFFER, fbo[0]); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, to, 0); int l = pixel(4, 9), r = pixel(27, 9); glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                if ((Integer) a[1] != 0) { near(l, (Integer) a[1], 3); near(r, (Integer) a[2], 3); } else if (l >>> 24 < 0x20 || (r >>> 8 & 255) < 0x80) throw new AssertionError("fixed: " + Integer.toHexString(l) + " " + Integer.toHexString(r));
+            }
+            e.release(); close();
+        });
         s.test("egl", () -> {
             open(2);
             if (!glGetString(GL_VERSION).startsWith("OpenGL ES 2") && !glGetString(GL_VERSION).startsWith("OpenGL ES 3")) throw new AssertionError(glGetString(GL_VERSION));
@@ -108,6 +126,19 @@ final class Gl {
             for (int i = 0; i < 100 && x.getTimestamp() == 0; i++) { Thread.sleep(2); x.updateTexImage(); }
             outer(x); near(pixel(8, 40), 0xff0000ff, 0); near(pixel(8, 8), 0x102030ff, 0); near(pixel(40, 40), 0x102030ff, 0);
             u.release(); x.release(); close();
+        });
+        s.test("one picture after a window has got another size", () -> {
+            // Flutter does this when the device is turned: it asks for the size, draws once, and the page stays like that
+            open(2); SurfaceTexture t = new SurfaceTexture(false); t.setDefaultBufferSize(64, 32); Surface w = new Surface(t);
+            EGLSurface z = EGL14.eglCreateWindowSurface(d, f, w, new int[] { EGL14.EGL_NONE }, 0); eq(EGL14.eglMakeCurrent(d, z, z, c), true); int[] n = { 0 };
+            glViewport(0, 0, 64, 32); glClearColor(0, 1, 0, 1); glClear(GL_COLOR_BUFFER_BIT); eq(EGL14.eglSwapBuffers(d, z), true);
+            t.setDefaultBufferSize(32, 64);
+            EGL14.eglQuerySurface(d, z, EGL14.EGL_WIDTH, n, 0); eq(n[0], 32); EGL14.eglQuerySurface(d, z, EGL14.EGL_HEIGHT, n, 0); eq(n[0], 64);
+            glViewport(0, 0, 32, 64); glClearColor(1, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
+            ByteBuffer b = ByteBuffer.allocateDirect(4); glReadPixels(5, 60, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, b); eq(b.get(0) & 255, 255); eq(b.get(1) & 255, 0);
+            // in the middle of a picture nothing changes: it is finished as it was begun
+            t.setDefaultBufferSize(16, 16); b.clear(); glReadPixels(5, 60, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, b); eq(b.get(0) & 255, 255); eq(EGL14.eglSwapBuffers(d, z), true);
+            EGL14.eglMakeCurrent(d, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT); EGL14.eglDestroySurface(d, z); w.release(); t.release();
         });
         s.test("opengl contexts", () -> {
             open(3);

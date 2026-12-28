@@ -324,6 +324,56 @@ pub fn g_free(u: u64) {
 fn b<'a>(p: u64, n: u64) -> &'a [u8] { if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(p as usize as *const u8, n as usize) } } }
 fn len(p: u64) -> u64 { unsafe { std::ffi::CStr::from_ptr(p as usize as *const _).to_bytes().len() as u64 } }
 fn null(c: &Ctx, p: u64) -> Result<(), Trap> { if p < 4096 { Err(Trap::New("Ljava/lang/InternalError;", format!("SIGSEGV at 0x{p:x} in libc, called from 0x{:x}", c.cpu.x[30]))) } else { Ok(()) } }
+/// Name service: numbers are read here, names are asked from the host, which knows IPv4 only. `o`: where the arguments of getaddrinfo begin.
+fn named_hosts(vm: &mut Vm, c: &mut Ctx, o: usize) -> NRes {
+    const UNSPEC: u32 = 0; const INET: u32 = 2; const INET6: u32 = 10;
+    let (h, s) = unsafe { (cstr(c.cpu.x[o]), cstr(c.cpu.x[o + 1])) };
+    let hints = c.cpu.x[o + 2];
+    let at = |o: u64| if hints == 0 { 0 } else { unsafe { *((hints + o) as usize as *const u32) } };
+    let (flags, fam, ty, proto) = (at(0), at(4), at(8), at(12));
+    if h.is_empty() && s.is_empty() { return Ok(8); } // EAI_NONAME
+    if ![UNSPEC, INET, INET6].contains(&fam) { return Ok(5); } // EAI_FAMILY
+    let port: u16 = match s.parse() { Ok(p) => p, Err(_) if s.is_empty() => 0, Err(_) if flags & 8 != 0 => return Ok(8), Err(_) => match s.as_str() { "https" => 443, "http" => 80, "domain" => 53, "ftp" => 21, "smtp" => 25, "imap" => 143, "imaps" => 993, "pop3" => 110, "ntp" => 123, "ssh" => 22, _ => return Ok(9) } };
+    let mut scope = 0;
+    let ips: Vec<Vec<u8>> = if h.is_empty() {
+        let any = flags & 1 != 0;
+        let mut v = vec![];
+        if fam != INET { v.push(if any { vec![0; 16] } else { std::net::Ipv6Addr::LOCALHOST.octets().to_vec() }); }
+        if fam != INET6 { v.push(if any { vec![0; 4] } else { vec![127, 0, 0, 1] }); }
+        v
+    } else if let Some((a, i)) = crate::natives::io::numeric(&h) { if fam == if a.len() == 4 { INET6 } else { INET } { return Ok(8); } scope = i; vec![a] }
+    else if flags & 4 != 0 { return Ok(8); } // only a number would have done
+    else if h == "localhost" { if fam == INET6 { vec![std::net::Ipv6Addr::LOCALHOST.octets().to_vec()] } else { vec![vec![127, 0, 0, 1]] } }
+    else if fam == INET6 { return Ok(7); } // EAI_NODATA
+    else { match crate::natives::io::resolve(vm, &h) { Ok(v) => v, Err(11) => return Err(crate::natives::io::look_again(vm, u64::MAX)), Err(_) => vec![] } };
+    // who does not say what kind of socket he wants gets an entry for each
+    let kinds: Vec<(u32, u32)> = match (ty, proto) { (0, 0) => vec![(1, 6), (2, 17)], (0, 17) => vec![(2, 17)], (0, p) => vec![(1, p)], (1, 0) => vec![(1, 6)], (2, 0) => vec![(2, 17)], k => vec![k] };
+    let all: Vec<_> = ips.iter().filter(|i| i.len() == 4 || i.len() == 16).flat_map(|i| kinds.iter().map(move |k| (i, *k))).collect();
+    if all.is_empty() { return Ok(7); }
+    let mut next = 0;
+    for (n, (ip, (ty, proto))) in all.iter().enumerate().rev() {
+        let six = ip.len() == 16;
+        let name = n == 0 && flags & 2 != 0;
+        let size = 48 + 32 + if name { h.len() as u64 + 1 } else { 0 };
+        let p = g_alloc(size, 16);
+        unsafe {
+            std::ptr::write_bytes(p as usize as *mut u8, 0, size as usize);
+            let w = p as usize as *mut u32;
+            *w.add(1) = if six { INET6 } else { INET }; *w.add(2) = *ty; *w.add(3) = *proto; *w.add(4) = if six { 28 } else { 16 };
+            let q = p as usize as *mut u64;
+            if name { std::ptr::copy_nonoverlapping(h.as_ptr(), (p + 80) as usize as *mut u8, h.len()); *q.add(3) = p + 80; }
+            *q.add(4) = p + 48; *q.add(5) = next;
+            let a = (p + 48) as usize as *mut u8;
+            *(a as *mut u16) = if six { INET6 } else { INET } as u16;
+            a.add(2).copy_from(port.to_be_bytes().as_ptr(), 2);
+            a.add(if six { 8 } else { 4 }).copy_from(ip.as_ptr(), ip.len());
+            if six { *(a.add(24) as *mut u32) = scope; }
+        }
+        next = p;
+    }
+    unsafe { *(c.cpu.x[o + 3] as usize as *mut u64) = next; }
+    Ok(0)
+}
 fn libc(r: &mut dyn Table) {
     macro_rules! x { ($c:ident, $i:expr) => { $c.cpu.x[$i] } }
     r.f("memcpy", |_, c| { let (d, s, n) = (x!(c, 0), x!(c, 1), x!(c, 2)); if n != 0 { null(c, d)?; null(c, s)?; if n >= 256 && ghost::copy(d as usize, s as usize, n as usize) { return Ok(d); } unsafe { std::ptr::copy(s as usize as *const u8, d as usize as *mut u8, n as usize); } } Ok(d) });
@@ -386,56 +436,9 @@ fn libc(r: &mut dyn Table) {
         Ok(cookie)
     });
     for n in ["__system_property_foreach", "__system_property_set", "__system_properties_init", "__system_property_serial", "__system_property_area_serial"] { r.f(n, |_, _| Ok(0)); }
-    // name service: numbers are read here, names are asked from the host, which knows IPv4 only
-    r.f("getaddrinfo", |vm, c| {
-        const UNSPEC: u32 = 0; const INET: u32 = 2; const INET6: u32 = 10;
-        let (h, s) = unsafe { (cstr(x!(c, 0)), cstr(x!(c, 1))) };
-        let hints = x!(c, 2);
-        let at = |o: u64| if hints == 0 { 0 } else { unsafe { *((hints + o) as usize as *const u32) } };
-        let (flags, fam, ty, proto) = (at(0), at(4), at(8), at(12));
-        if h.is_empty() && s.is_empty() { return Ok(8); } // EAI_NONAME
-        if ![UNSPEC, INET, INET6].contains(&fam) { return Ok(5); } // EAI_FAMILY
-        let port: u16 = match s.parse() { Ok(p) => p, Err(_) if s.is_empty() => 0, Err(_) if flags & 8 != 0 => return Ok(8), Err(_) => match s.as_str() { "https" => 443, "http" => 80, "domain" => 53, "ftp" => 21, "smtp" => 25, "imap" => 143, "imaps" => 993, "pop3" => 110, "ntp" => 123, "ssh" => 22, _ => return Ok(9) } };
-        let mut scope = 0;
-        let ips: Vec<Vec<u8>> = if h.is_empty() {
-            let any = flags & 1 != 0;
-            let mut v = vec![];
-            if fam != INET { v.push(if any { vec![0; 16] } else { std::net::Ipv6Addr::LOCALHOST.octets().to_vec() }); }
-            if fam != INET6 { v.push(if any { vec![0; 4] } else { vec![127, 0, 0, 1] }); }
-            v
-        } else if let Some((a, i)) = crate::natives::io::numeric(&h) { if fam == if a.len() == 4 { INET6 } else { INET } { return Ok(8); } scope = i; vec![a] }
-        else if flags & 4 != 0 { return Ok(8); } // only a number would have done
-        else if h == "localhost" { if fam == INET6 { vec![std::net::Ipv6Addr::LOCALHOST.octets().to_vec()] } else { vec![vec![127, 0, 0, 1]] } }
-        else if fam == INET6 { return Ok(7); } // EAI_NODATA
-        else { match crate::natives::io::resolve(vm, &h) { Ok(v) => v, Err(11) => return Err(crate::natives::io::look_again(vm, u64::MAX)), Err(_) => vec![] } };
-        // who does not say what kind of socket he wants gets an entry for each
-        let kinds: Vec<(u32, u32)> = match (ty, proto) { (0, 0) => vec![(1, 6), (2, 17)], (0, 17) => vec![(2, 17)], (0, p) => vec![(1, p)], (1, 0) => vec![(1, 6)], (2, 0) => vec![(2, 17)], k => vec![k] };
-        let all: Vec<_> = ips.iter().filter(|i| i.len() == 4 || i.len() == 16).flat_map(|i| kinds.iter().map(move |k| (i, *k))).collect();
-        if all.is_empty() { return Ok(7); }
-        let mut next = 0;
-        for (n, (ip, (ty, proto))) in all.iter().enumerate().rev() {
-            let six = ip.len() == 16;
-            let name = n == 0 && flags & 2 != 0;
-            let size = 48 + 32 + if name { h.len() as u64 + 1 } else { 0 };
-            let p = g_alloc(size, 16);
-            unsafe {
-                std::ptr::write_bytes(p as usize as *mut u8, 0, size as usize);
-                let w = p as usize as *mut u32;
-                *w.add(1) = if six { INET6 } else { INET }; *w.add(2) = *ty; *w.add(3) = *proto; *w.add(4) = if six { 28 } else { 16 };
-                let q = p as usize as *mut u64;
-                if name { std::ptr::copy_nonoverlapping(h.as_ptr(), (p + 80) as usize as *mut u8, h.len()); *q.add(3) = p + 80; }
-                *q.add(4) = p + 48; *q.add(5) = next;
-                let a = (p + 48) as usize as *mut u8;
-                *(a as *mut u16) = if six { INET6 } else { INET } as u16;
-                a.add(2).copy_from(port.to_be_bytes().as_ptr(), 2);
-                a.add(if six { 8 } else { 4 }).copy_from(ip.as_ptr(), ip.len());
-                if six { *(a.add(24) as *mut u32) = scope; }
-            }
-            next = p;
-        }
-        unsafe { *(x!(c, 3) as usize as *mut u64) = next; }
-        Ok(0)
-    });
+    r.f("getaddrinfo", |vm, c| named_hosts(vm, c, 0));
+    // the same for one network, whose number comes first: there is only one
+    r.f("android_getaddrinfofornetwork", |vm, c| named_hosts(vm, c, 1));
     r.f("freeaddrinfo", |_, c| { let mut p = x!(c, 0); while p != 0 { let n = unsafe { *((p + 40) as usize as *const u64) }; g_free(p); p = n; } Ok(0) });
     r.f("getifaddrs", |_, c| { unsafe { *(x!(c, 0) as usize as *mut u64) = 0; } Ok(0) });
     r.f("freeifaddrs", |_, _| Ok(0));

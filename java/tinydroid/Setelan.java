@@ -104,6 +104,25 @@ public final class Setelan {
     public static boolean straight() { return !get("langsung", "1").equals("0"); }
     public static void straight(boolean on) { put("langsung", on ? null : "0"); }
 
+    // ---- where the device is (Tempat) ----
+    /** Languages, the best one first, with commas between them; "": those of the computer */
+    public static String languages() { return get("bahasa", ""); }
+    public static void languages(String v) { put("bahasa", v.isEmpty() ? null : v); Boot.speaks(v.isEmpty() ? android.os.SystemProperties.get("tinydroid.bahasa") : v); }
+    /** "": that of the computer */
+    public static String zone() { return get("zona", ""); }
+    public static void zone(String v) { put("zona", v.isEmpty() ? null : v); Settings.get().put("global", "auto_time_zone", v.isEmpty() ? "1" : "0"); Boot.stands(v.isEmpty() ? android.os.SystemProperties.get("tinydroid.zona") : v); }
+    /** An app that starts hears what has changed since it was here, as it would have on a phone. */
+    static void moved() {
+        String now = android.os.SystemProperties.get("persist.sys.locale") + " " + android.os.SystemProperties.get("persist.sys.timezone"), first = get("tempat", "");
+        if (first.isEmpty()) { put("tempat", now); return; }
+        String was = get(own("tempat"), first);
+        if (was.equals(now)) return;
+        put(own("tempat"), now);
+        String[] a = was.split(" "), b = now.split(" ");
+        if (!a[0].equals(b[0])) Am.get().news(new android.content.Intent(android.content.Intent.ACTION_LOCALE_CHANGED));
+        if (!a[a.length - 1].equals(b[b.length - 1])) Am.get().news(new android.content.Intent(android.content.Intent.ACTION_TIMEZONE_CHANGED).putExtra("time-zone", b[1]).putExtra("android.intent.extra.TIMEZONE", b[1]));
+    }
+
     /** Says something once for each app. */
     static void once(String k, String say) { if (get(own(k), "0").equals("1")) return; put(own(k), "1"); Sys.host("toast 6000 " + say); }
 

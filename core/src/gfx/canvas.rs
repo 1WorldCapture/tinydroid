@@ -607,10 +607,7 @@ impl Ren {
         let mut k = Mask::of(&p.flatten(&m, 0.2), p.even_odd, &c);
         if op == 0 || p.inverse {
             // difference: invert inside the current clip
-            let w = c.w() as usize;
-            let mut d = vec![255u8; w * c.h() as usize];
-            for y in k.r.t..k.r.b { for x in k.r.l..k.r.r { d[(y - c.t) as usize * w + (x - c.l) as usize] = 255 - k.at(x, y); } }
-            k = Mask { r: c, d };
+            k = k.rest(&c);
         }
         let s = self.s();
         k.r = k.r.by(s.p.o.0, s.p.o.1);
@@ -624,12 +621,19 @@ impl Ren {
         if let Some((r, dx, dy, c)) = pt.shadow { let q = Paint { blur: r * 0.57735 + 0.5, color: if c >> 24 == 255 { c & 0xff_ffff | pt.color & 0xff00_0000 } else { c }, shadow: None, shader: None, ..pt.clone() }; self.save(); let m = self.matrix(); self.s().p.m = Matrix::translate(dx, dy).mul(&m); self.path(p, &q); self.restore(); }
         let m = self.matrix();
         let b = m.map_rect(&p.bounds()).grow(pt.width * m.mean_scale() * 2. + pt.blur * 3. + 2.);
-        if !p.inverse && IRect::of(&b).sect(&self.clip()).empty() { return; }
+        let c = self.clip();
+        if c.empty() || !p.inverse && IRect::of(&b).sect(&c).empty() { return; }
         let sc = m.mean_scale().max(1e-6);
         let mut q;
         let mut src = p;
         let mut full = false;
         if let Some(e) = &pt.effect { (q, full) = e.of(p, pt.style == 1, 0.25 / sc); src = &q; }
+        if p.inverse {
+            // all that lies outside of the shape, up to the edges of the clip
+            let mut f = if pt.style != 1 || full { src.flatten(&m, 0.2) } else { vec![] };
+            if pt.style != 0 && !full { f.extend(src.stroke(if pt.width * sc < 1. { 1. / sc } else { pt.width }, pt.cap, pt.join, pt.miter, 0.2 / sc).flatten(&m, 0.2)); }
+            return self.mask(Rc::new(Mask::of(&f, p.even_odd && pt.style == 0, &c).rest(&c)), 0, 0, pt);
+        }
         if pt.style != 1 || full { let f = src.flatten(&m, 0.2); self.polys(&f, p.even_odd, pt); }
         if pt.style != 0 && !full {
             let w = if pt.width * sc < 1. { 1. / sc } else { pt.width };
@@ -710,12 +714,12 @@ impl Ren {
         let ink = match self.source(pt) { Sh::Solid(c) => Ink::Solid(c), Sh::Shade(sh, inv) => Ink::Shade(sh, inv, Rc::new(pt.clone()), self.alpha), Sh::None => return };
         let whole = Rc::new(pt.clone());
         for g in &r.gs {
-            let (f, bold, slant) = &r.fonts[g.f as usize];
+            let (f, bold, slant) = &r.fonts[g.f()];
             let gx = x + g.x;
             if f.is_color() { if let Some(c) = f.color(g.g) { self.emoji(f, g.g, c, gx, y, r.size, pt); continue; } if self.painted(f, g.g, gx, y, r.size, pt) { continue; } }
             let skew = r.skew + if *slant { -0.25 } else { 0. };
             let gm = Matrix([r.size * r.sx, -skew.abs() * r.size * if skew > 0. { -1. } else { 1. }, 0., 0., r.size, 0., 0., 0., 1.]);
-            let gy = y + g.y as f32;
+            let gy = y + g.y() * r.size;
             let (dx, dy) = m.map(gx, gy);
             if dy + r.size * m.0[4] * 0.6 < clip.t as f32 && plain { continue; }
             if plain {
@@ -1278,6 +1282,21 @@ mod tests {
             r.clip_rect(&Rect::new(-far, 5., far, far), 1);
             r.rect(&Rect::new(-50., -50., 50., 50.), &Paint { color: 0xff00_ff00, ..Default::default() });
             for y in 0..40 { for x in 0..40 { assert_eq!(px[y * 40 + x] != 0, y >= 13, "{x},{y}, {far}"); } }
+        }
+    }
+    /// The outside of a shape: all of the clip but what the shape covers, and with a line around it a little less
+    #[test]
+    fn shapes_turned_inside_out() {
+        for style in 0..3u8 {
+            let mut px = vec![0u32; 40 * 40];
+            let mut r = Ren::new(Target { p: px.as_mut_ptr() as *mut u8, w: 40, h: 40, stride: 160, fmt: Fmt::Rgba }, IRect::new(0, 0, 40, 40));
+            r.concat(&Matrix::translate(4., 0.));
+            r.clip_rect(&Rect::new(0., 0., 30., 40.), 1);
+            let mut o = Path::default(); o.inverse = true;
+            o.rect(&Rect::new(6., 10., 16., 20.), true);
+            r.path(&o, &Paint { color: 0xff00_ff00, style, width: 4., ..Default::default() });
+            let inside = |x: i32, y: i32, by: i32| x >= 10 - by && x < 20 + by && y >= 10 - by && y < 20 + by;
+            for y in 0..40 { for x in 0..40 { assert_eq!(px[(y * 40 + x) as usize] != 0, (4..34).contains(&x) && !match style { 0 => inside(x, y, 0), 1 => inside(x, y, 2) && !inside(x, y, -2), _ => inside(x, y, 2) }, "{x},{y}, {style}"); } }
         }
     }
     /// Four pixels at a time give the same as one after the other.

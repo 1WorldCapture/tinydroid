@@ -760,8 +760,8 @@ fn case(vm: &mut Vm, a: A, up: bool) -> NRes {
     let b = vm.get_field(l, "baseLocale") as Ref;
     let k = if b == 0 { 0 } else { vm.get_field(b, "language") as Ref };
     let lang = if k == 0 { String::new() } else { vm.str_get(k) };
-    let turk = lang == "tr" || lang == "az";
-    if !vm.str_wide(s) && !turk {
+    let own = matches!(&*lang, "tr" | "az" | "lt");
+    if !vm.str_wide(s) && !own {
         let d = vm.str_bytes(s);
         if d.is_ascii() {
             if !d.iter().any(|c| if up { c.is_ascii_lowercase() } else { c.is_ascii_uppercase() }) { return Ok(s as u64); }
@@ -770,18 +770,7 @@ fn case(vm: &mut Vm, a: A, up: bool) -> NRes {
         }
     }
     let old = vm.str_to16(s);
-    // halves of a pair that stand alone stay as they are
-    let mut v: Vec<u16> = Vec::with_capacity(old.len());
-    let mut run = String::new();
-    let turn = |run: &mut String, v: &mut Vec<u16>| {
-        let t = if turk { run.chars().map(|c| match (c, up) { ('i', true) => 'İ', ('I', false) => 'ı', ('İ', false) => 'i', _ => c }).collect() } else { std::mem::take(run) };
-        run.clear();
-        // Greek loses its accents in capitals
-        let t = if up && lang == "el" { t.chars().map(|c| match c { 'ά' | 'Ά' => 'Α', 'έ' | 'Έ' => 'Ε', 'ή' | 'Ή' => 'Η', 'ί' | 'Ί' => 'Ι', 'ό' | 'Ό' => 'Ο', 'ύ' | 'Ύ' => 'Υ', 'ώ' | 'Ώ' => 'Ω', 'ΐ' => 'Ϊ', 'ΰ' => 'Ϋ', _ => c }).collect() } else { t };
-        v.extend(if up { t.to_uppercase() } else { t.to_lowercase() }.encode_utf16());
-    };
-    for c in char::decode_utf16(old.iter().copied()) { match c { Ok(c) => run.push(c), Err(e) => { turn(&mut run, &mut v); v.push(e.unpaired_surrogate()); } } }
-    turn(&mut run, &mut v);
+    let v = crate::casing::turn(&old, up, &lang);
     if v == old { return Ok(s as u64); }
     Ok(vm.str_utf16(&v) as u64)
 }

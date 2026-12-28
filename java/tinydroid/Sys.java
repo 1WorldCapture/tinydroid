@@ -36,6 +36,10 @@ public final class Sys {
     static native boolean busy();
     /** The file with the volumes has changed. */
     static native void loud();
+    /** Languages with commas between them, as far as the image has their words and rules: English for others. */
+    static native String spoken(String languages);
+    /** How the clock in the status bar counts: up to 12, to 24, or as the language has it (0); and whether the bar begins on the right. */
+    static native void hours(int n, boolean back);
     /** How many pictures a second there can be (0: up to 60), and whether the status bar shows how many there were. */
     static native void pulse(int rate, boolean meter, boolean game);
     /** What is on the screen, a number for every point; null while a picture is being made. */

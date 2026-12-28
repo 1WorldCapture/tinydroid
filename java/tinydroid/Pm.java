@@ -28,7 +28,7 @@ public abstract class Pm extends IPackageManager.Stub {
     PackageParser.Package app;
     long installed;
 
-    static final String[] FEATURES = { "android.hardware.touchscreen", "android.hardware.touchscreen.multitouch", "android.hardware.touchscreen.multitouch.distinct", "android.hardware.faketouch", "android.hardware.screen.portrait", "android.hardware.screen.landscape", "android.hardware.wifi", "android.hardware.ram.low", "android.hardware.audio.output", "android.software.input_methods" };
+    static final String[] FEATURES = { "android.hardware.touchscreen", "android.hardware.touchscreen.multitouch", "android.hardware.touchscreen.multitouch.distinct", "android.hardware.faketouch", "android.hardware.screen.portrait", "android.hardware.screen.landscape", "android.hardware.wifi", "android.hardware.ram.low", "android.hardware.audio.output", "android.software.input_methods", "android.software.print" };
 
     PackageParser.Package install(String path) throws Exception {
         PackageParser.Package p = read(path);
@@ -128,15 +128,24 @@ public abstract class Pm extends IPackageManager.Stub {
     boolean sees() { return app != null && (app.applicationInfo.targetSdkVersion < 30 || app.requestedPermissions.contains("android.permission.QUERY_ALL_PACKAGES") || home()); }
     /** Something happened to this app. */
     void changed(String n) { if (app == null || !n.equals(app.packageName)) pkgs.remove(n); }
+    /** Where the files of another app lie: on a phone none of these is missing, and apps that list what is installed make a File of each */
+    static void place(ApplicationInfo a, String file) {
+        a.sourceDir = a.publicSourceDir = file;
+        a.nativeLibraryRootDir = file.startsWith("/system/") ? "/system/lib/" + a.packageName : "/data/app-lib/" + a.packageName; a.nativeLibraryDir = a.nativeLibraryRootDir;
+        a.primaryCpuAbi = "arm64-v8a"; a.seInfo = "default";
+        a.initForUser(0);
+    }
     PackageParser.Package pkg(String n) {
         PackageParser.Package p = pkgs.get(n);
-        if (p == null && n != null && !"android".equals(n) && sees()) { Apps.App a = Apps.find(n); if (a != null) try { p = new PackageParser().parsePackage(new File(a.file), 0); sign(p, a.file); p.applicationInfo.flags |= ApplicationInfo.FLAG_INSTALLED | (a.system ? ApplicationInfo.FLAG_SYSTEM : 0); if (p.applicationInfo.processName == null) p.applicationInfo.processName = n; p.applicationInfo.uid = UID + 1; p.applicationInfo.sourceDir = p.applicationInfo.publicSourceDir = p.baseCodePath; p.applicationInfo.splitSourceDirs = p.applicationInfo.splitPublicSourceDirs = p.splitCodePaths; p.applicationInfo.initForUser(0); pkgs.put(n, p); } catch (Exception e) { return null; } }
+        if (p == null && n != null && !"android".equals(n) && sees()) { Apps.App a = Apps.find(n); if (a != null) try { p = new PackageParser().parsePackage(new File(a.file), 0); sign(p, a.file); p.applicationInfo.flags |= ApplicationInfo.FLAG_INSTALLED | (a.system ? ApplicationInfo.FLAG_SYSTEM : 0); if (p.applicationInfo.processName == null) p.applicationInfo.processName = n; p.applicationInfo.uid = UID + 1; p.applicationInfo.splitSourceDirs = p.applicationInfo.splitPublicSourceDirs = p.splitCodePaths; place(p.applicationInfo, p.baseCodePath); pkgs.put(n, p); } catch (Exception e) { return null; } }
         if (p == null && "android".equals(n)) {
             try {
                 p = new PackageParser().parsePackage(new File("/system/framework/framework-res.apk"), 0);
                 p.applicationInfo.uid = 1000;
                 p.mSigningDetails = new PackageParser.SigningDetails(new Signature[] { new Signature(android.util.Base64.decode(PLATFORM, 0)) }, 3, null, null);
-                p.applicationInfo.flags |= ApplicationInfo.FLAG_SYSTEM;
+                p.applicationInfo.flags |= ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_INSTALLED;
+                p.applicationInfo.processName = "system";
+                place(p.applicationInfo, p.baseCodePath);
                 pkgs.put(n, p);
             } catch (Exception e) { android.util.Log.w("tinydroid", "framework-res", e); }
         }
@@ -199,6 +208,10 @@ public abstract class Pm extends IPackageManager.Stub {
     }
     public int getPackageUid(String n, int flags, int user) { return pkg(n) == null ? -1 : "android".equals(n) ? 1000 : UID; }
     public String[] getPackagesForUid(int uid) { return uid == UID && app != null ? new String[] { app.packageName } : uid == 1000 ? new String[] { "android" } : null; }
+    // whoever gives a list gets as many answers
+    public String[] getNamesForUids(int[] u) { String[] r = new String[u.length]; for (int i = 0; i < r.length; i++) r[i] = getNameForUid(u[i]); return r; }
+    public String[] currentToCanonicalPackageNames(String[] n) { return n.clone(); }
+    public String[] canonicalToCurrentPackageNames(String[] n) { return n.clone(); }
     public String getNameForUid(int uid) { String[] p = getPackagesForUid(uid); return p == null ? null : p[0]; }
     /** What is remembered about an app, without reading its manifest; who signed it only if that is asked. */
     private static PackageInfo brief(Apps.App a, int flags) {
@@ -242,7 +255,8 @@ public abstract class Pm extends IPackageManager.Stub {
     public InstallSourceInfo getInstallSourceInfo(String n) { try { String f = getInstallerPackageName(n); return new InstallSourceInfo(f, null, null, f); } catch (IllegalArgumentException e) { return null; } }
     public IPackageInstaller getPackageInstaller() { return Installer.get(); }
     /** Every time somebody is asked, so nobody has to allow it beforehand. */
-    public boolean canRequestPackageInstalls(String n, int user) { return app != null && app.requestedPermissions.contains("android.permission.REQUEST_INSTALL_PACKAGES"); }
+    /** Whoever wants to install something is asked each time, so an app may try unless somebody has said no on its page. */
+    public boolean canRequestPackageInstalls(String n, int user) { return app != null && app.requestedPermissions.contains("android.permission.REQUEST_INSTALL_PACKAGES") && Ops.get().mode(android.app.AppOpsManager.OP_REQUEST_INSTALL_PACKAGES, app.packageName) != android.app.AppOpsManager.MODE_ERRORED; }
     public int getInstallLocation() { return 0; }
     public String getServicesSystemSharedLibraryPackageName() { return "android"; }
     public String getSharedSystemSharedLibraryPackageName() { return "android"; }
@@ -343,6 +357,8 @@ public abstract class Pm extends IPackageManager.Stub {
         String s = Store.answers(i, type);
         if (s != null) { ResolveInfo r = new ResolveInfo(); r.activityInfo = Store.screen(s); r.match = 0x108000; r.isDefault = r.system = true; l.add(r); }
         if (app != null) find(app.activities, i, type, flags, l, act);
+        // every phone has a home screen, and apps ask which one before they offer it something
+        if (l.isEmpty() && i.hasCategory(Intent.CATEGORY_HOME) && Intent.ACTION_MAIN.equals(i.getAction()) && i.getComponent() == null && i.getPackage() == null) { Apps.App a = new Apps.App(); a.pkg = "id.tinydroid.home"; a.main = a.pkg + ".Home"; a.label = "Tinydroid"; a.file = "/system/app/home.apk"; a.system = true; a.target = 30; ResolveInfo r = new ResolveInfo(); r.activityInfo = Apps.info(a); r.match = 0x108000; r.isDefault = r.system = true; l.add(r); }
         // pages of the Play Store, for apps that ask first whether anybody shows them
         if (l.isEmpty() && Install.play(i) != null) { ResolveInfo r = new ResolveInfo(); r.activityInfo = Store.screen("tinydroid.Install"); r.match = 0x108000; r.isDefault = r.system = true; l.add(r); }
         if (l.isEmpty() || Intent.ACTION_MAIN.equals(i.getAction())) if (sees()) others(i, l);
@@ -386,6 +402,15 @@ public abstract class Pm extends IPackageManager.Stub {
             r.activityInfo = Apps.info(a); r.match = 0x108000; r.nonLocalizedLabel = a.label; r.isDefault = true;
             l.add(r);
         }
+    }
+    /** What a home screen can show: an app sees itself in any case, and others if it may */
+    public abstract static class Starters extends ILauncherApps.Stub {
+        public ParceledListSlice getLauncherActivities(String from, String pkg, android.os.UserHandle u) { return new ParceledListSlice<>(get().activities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg), null, 0)); }
+        public ActivityInfo resolveActivity(String from, ComponentName n, android.os.UserHandle u) { return get().getActivityInfo(n, 0, 0); }
+        public ApplicationInfo getApplicationInfo(String from, String pkg, int flags, android.os.UserHandle u) { return get().getApplicationInfo(pkg, flags, 0); }
+        public boolean isPackageEnabled(String from, String pkg, android.os.UserHandle u) { return get().pkg(pkg) != null; }
+        public boolean isActivityEnabled(String from, ComponentName n, android.os.UserHandle u) { return get().getActivityInfo(n, 0, 0) != null; }
+        public void startActivityAsUser(android.app.IApplicationThread c, String from, String feat, ComponentName n, android.graphics.Rect at, android.os.Bundle o, android.os.UserHandle u) { Atm.get().start(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(n).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), null, null, -1, null, o); }
     }
     List<ResolveInfo> receivers(Intent i, String type, int flags) { ArrayList<ResolveInfo> l = new ArrayList<>(); if (app != null) find(app.receivers, i, type, flags, l, act); return l; }
     List<ResolveInfo> services(Intent i, String type, int flags) { ArrayList<ResolveInfo> l = new ArrayList<>(); if (app != null) find(app.services, i, type, flags, l, srv); return l; }

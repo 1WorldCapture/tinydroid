@@ -64,7 +64,7 @@ pub unsafe extern "C" fn dealloc(p: *mut u8, n: usize) { drop(Vec::from_raw_part
 unsafe fn text_arg(p: *mut u8, n: usize) -> String { String::from_utf8_lossy(&Vec::from_raw_parts(p, n, n)).into_owned() }
 
 /// Start the runtime with an app ("path intent", or "" for the home screen).
-/// `apps` lists the APKs of the user: "path source" per line. Returns 0 if it worked.
+/// `apps`: what the browser says about languages (the best one first, with commas), the one whose dates it has, the time zone and the hours of a day, and then the APKs of the user: "path source" per line. Returns 0 if it worked.
 #[no_mangle]
 pub unsafe extern "C" fn boot(w: i32, h: i32, dpi: i32, level: i32, open: *mut u8, on: usize, apps: *mut u8, an: usize) -> i32 {
     let (open, apps) = (text_arg(open, on), text_arg(apps, an));
@@ -75,8 +75,14 @@ pub unsafe extern "C" fn boot(w: i32, h: i32, dpi: i32, level: i32, open: *mut u
     for n in ["tinydroid.dex", "classes.dex", "classes2.dex", "classes3.dex", "classes4.dex", "classes5.dex", "classes6.dex"] {
         if let Some(d) = f.map_system(&format!("/system/framework/{n}")) { jars.push((if n == "tinydroid.dex" { "/system/framework/tinydroid.jar" } else { "/system/framework/framework.jar" }.to_string(), d)); }
     }
-    for l in apps.lines() { if let Some((p, i)) = l.rsplit_once(' ') { f.bind(p, i.parse().unwrap_or(0)); } }
-    let c = Config { w, h, dpi, cache: "/data/cache".into(), ..Default::default() };
+    let mut apps = apps.lines();
+    let mut c = Config { w, h, dpi, cache: "/data/cache".into(), ..Default::default() };
+    let here: Vec<&str> = apps.next().unwrap_or("").split(' ').collect();
+    if let [shown, counts, zone, hours] = here[..] {
+        let set = f.map_system("/data/system/setelan").map_or(String::new(), |d| String::from_utf8_lossy(d).into_owned());
+        c.here(tinydroid_core::machine::languages(&shown.split(',').map(|s| s.to_string()).collect::<Vec<_>>(), counts), zone.into(), match hours { "24" => Some(true), "12" => Some(false), _ => None }, &set);
+    }
+    for l in apps { if let Some((p, i)) = l.rsplit_once(' ') { f.bind(p, i.parse().unwrap_or(0)); } }
     let mut x = match Machine::new(Box::new(H), Box::new(f), &jars, &c) { Ok(x) => x, Err(e) => { log(7, &e); return 2; } };
     if let Err(e) = x.open(&open) { log(7, &e); return 3; }
     M = Some(x);
@@ -98,6 +104,9 @@ pub extern "C" fn wheel(x: f32, y: f32, dx: f32, dy: f32, notch: i32) { m().whee
 pub extern "C" fn key(a: i32, code: i32, meta: i32) { m().key(a, code, meta) }
 #[no_mangle]
 pub unsafe extern "C" fn text(p: *mut u8, n: usize) { let s = text_arg(p, n); m().text(&s) }
+/// What an input method is working on
+#[no_mangle]
+pub unsafe extern "C" fn compose(p: *mut u8, n: usize) { let s = text_arg(p, n); m().compose(&s) }
 /// Write everything that would be lost to the store.
 #[no_mangle]
 pub extern "C" fn save() { m().vm.ext.files.fs.sync() }

@@ -2,7 +2,7 @@ package id.tinydroid.suite;
 
 /** Native code, if this suite was built with some. */
 class Asli {
-    static native int sinyal();
+    static native int sinyal(); static native int huruf(); static native int tulis(); static native int jaringan();
     static native void ini();
     static native int dunia();
     static native void hitung(int n);
@@ -67,6 +67,9 @@ class Asli {
             for (int i = 0; i < 60; i++) { Thread x = new Thread(Asli::ini); x.start(); x.join(); }
             w.join(); Suite.eq(bad[0], 0); t = (System.nanoTime() - t) / 1000000; Suite.eq(t < 2500 ? "" : t + " ms", "");
         });
+        s.test("the list of fonts for native code", () -> Suite.eq(huruf(), 0));
+        s.test("names asked for one network", () -> Suite.eq(jaringan(), 0));
+        s.test("code that is written while it runs", () -> Suite.eq(tulis(), 0));
         s.test("native threads that call Java", () -> {
             int[] bad = { -1 }; Thread w = new Thread(() -> bad[0] = bicara(true)); w.start(); Thread.sleep(5);
             // each of these is the first one in its place: they all stay until the end

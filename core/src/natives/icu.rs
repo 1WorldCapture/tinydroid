@@ -1,67 +1,8 @@
-//! Locale data, character sets and regular expressions: the small part of
-//! ICU4C that libcore calls, without its 25 MB data file.
+//! Character sets and regular expressions: what libcore asks ICU4C for besides the languages (world.rs).
 use super::charset;
-use super::lang::err;
 use crate::heap::*;
 use crate::regex::*;
 use crate::vm::*;
-use std::rc::Rc;
-
-pub struct Loc { pub months: [&'static str; 12], pub smonths: [&'static str; 12], pub days: [&'static str; 7], pub sdays: [&'static str; 7], pub dec: char, pub grp: char, pub today: [&'static str; 3], pub cur: (&'static str, &'static str), pub h24: bool, pub first: i32 }
-const EN: Loc = Loc {
-    months: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
-    smonths: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
-    days: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], sdays: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
-    dec: '.', grp: ',', today: ["Yesterday", "Today", "Tomorrow"], cur: ("$", "USD"), h24: false, first: 1,
-};
-const ID: Loc = Loc {
-    months: ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"],
-    smonths: ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"],
-    days: ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"], sdays: ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"],
-    dec: ',', grp: '.', today: ["Kemarin", "Hari ini", "Besok"], cur: ("Rp", "IDR"), h24: true, first: 1,
-};
-pub fn loc(tag: &str) -> &'static Loc { if tag.starts_with("in") || tag.starts_with("id") { &ID } else { &EN } }
-
-/// Date pattern for a skeleton such as "yMMMd" or "Hm".
-pub fn best_pattern(sk: &str, tag: &str) -> String {
-    let l = loc(tag);
-    let id = std::ptr::eq(l, &ID);
-    let cnt = |c: &str| sk.chars().filter(|x| c.contains(*x)).count();
-    let (y, m, d, e) = (cnt("yYu"), cnt("ML"), cnt("d"), cnt("Ec"));
-    let (h, hh, mi, s) = (cnt("hK"), cnt("HkjJ"), cnt("m"), cnt("s"));
-    let mut date = String::new();
-    let ye = if y == 2 { "yy" } else { "y" };
-    let ms = "M".repeat(m);
-    let ds = "d".repeat(d.max(1));
-    if m >= 3 {
-        date = match (d > 0, y > 0) {
-            (true, true) => if id { format!("{ds} {ms} {ye}") } else { format!("{ms} {ds}, {ye}") },
-            (true, false) => if id { format!("{ds} {ms}") } else { format!("{ms} {ds}") },
-            (false, true) => format!("{ms} {ye}"),
-            _ => ms.replace('M', "L"),
-        };
-    } else if m > 0 {
-        date = match (d > 0, y > 0) {
-            (true, true) => if id { format!("{ds}/{ms}/{ye}") } else { format!("{ms}/{ds}/{ye}") },
-            (true, false) => if id { format!("{ds}/{ms}") } else { format!("{ms}/{ds}") },
-            (false, true) => format!("{ms}/{ye}"),
-            _ => "L".repeat(m),
-        };
-    } else if d > 0 { date = ds; } else if y > 0 { date = ye.into(); }
-    if e > 0 { let es = "E".repeat(if e < 3 { 3 } else { e }); date = if date.is_empty() { es.replace('E', "c") } else { format!("{es}, {date}") }; }
-    let mut time = String::new();
-    if h + hh > 0 {
-        let j = cnt("jJ") > 0;
-        let h12 = h > 0 || (j && !l.h24);
-        time = if h12 { if h.max(hh) > 1 { "hh".into() } else { "h".into() } } else { "HH".into() };
-        let sep = if id { "." } else { ":" };
-        if mi > 0 { time += sep; time += "mm"; }
-        if s > 0 { time += sep; time += "ss"; }
-        if h12 && cnt("J") == 0 { time += " a"; }
-    } else if mi > 0 { time = if s > 0 { "mm:ss".into() } else { "m".into() }; } else if s > 0 { time = "s".into(); }
-    if cnt("zZvV") > 0 { time += " z"; }
-    match (date.is_empty(), time.is_empty()) { (false, false) => format!("{date}, {time}").replace(", ", if m >= 3 || e > 0 { ", " } else { ", " }), (false, true) => date, _ => time }
-}
 
 struct Conv { cs: u8, pend: Vec<u8>, hi: u16, name: String, /* UTF-16 that says at its beginning that it is little endian */ swap: bool, set: Option<charset::Set>, /* what to do with a malformed and an unmappable one (0 report, 1 leave out, 2 replace), and what to put there */ act: [u8; 2], put: Vec<u16> }
 fn canon(n: &str) -> Option<(&'static str, &'static str, u8, &'static [&'static str])> {
@@ -81,60 +22,24 @@ fn canon(n: &str) -> Option<(&'static str, &'static str, u8, &'static [&'static 
 fn iarr(vm: &mut Vm, r: Ref, i: u32, v: i32) { vm.heap.w32(r, 8 + i * 4, v as u32) }
 
 pub fn register(n: &mut Nats) {
-    n.class("Llibcore/icu/ICU;");
-    n.n("initLocaleDataNative", |vm, a| {
-        let tag = vm.str_get(a.r(0));
-        let l = loc(&tag);
-        let id = std::ptr::eq(l, &ID);
-        let o = a.r(1);
-        let mut arr = |vm: &mut Vm, f: &[&str], v: Vec<String>| { let r = vm.arr_strs(&v); for n in f { vm.set_field(o, n, r as u64); } };
-        let own = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        arr(vm, &["longMonthNames", "longStandAloneMonthNames"], own(&l.months));
-        arr(vm, &["shortMonthNames", "shortStandAloneMonthNames"], own(&l.smonths));
-        arr(vm, &["tinyMonthNames", "tinyStandAloneMonthNames"], l.months.iter().map(|m| m[..1].to_string()).collect());
-        let wk = |v: &[&str; 7], tiny: bool| std::iter::once(String::new()).chain(v.iter().map(|d| if tiny { d[..1].to_string() } else { d.to_string() })).collect::<Vec<_>>();
-        arr(vm, &["longWeekdayNames", "longStandAloneWeekdayNames"], wk(&l.days, false));
-        arr(vm, &["shortWeekdayNames", "shortStandAloneWeekdayNames"], wk(&l.sdays, false));
-        arr(vm, &["tinyWeekdayNames", "tinyStandAloneWeekdayNames"], wk(&l.days, true));
-        arr(vm, &["amPm"], own(&["AM", "PM"]));
-        arr(vm, &["eras"], own(if id { &["SM", "M"] } else { &["BC", "AD"] }));
-        for (k, v) in [("yesterday", l.today[0]), ("today", l.today[1]), ("tomorrow", l.today[2]), ("narrowAm", if id { "AM" } else { "a" }), ("narrowPm", if id { "PM" } else { "p" }), ("percent", "%"), ("perMill", "‰"), ("minusSign", "-"), ("exponentSeparator", "E"), ("infinity", "∞"), ("NaN", "NaN"),
-            ("currencySymbol", l.cur.0), ("internationalCurrencySymbol", l.cur.1), ("numberPattern", "#,##0.###"), ("integerPattern", "#,##0"), ("currencyPattern", "¤#,##0.00"), ("percentPattern", "#,##0%"),
-            ("fullTimeFormat", if id { "HH.mm.ss zzzz" } else { "h:mm:ss a zzzz" }), ("longTimeFormat", if id { "HH.mm.ss z" } else { "h:mm:ss a z" }), ("mediumTimeFormat", if id { "HH.mm.ss" } else { "h:mm:ss a" }), ("shortTimeFormat", if id { "HH.mm" } else { "h:mm a" }),
-            ("fullDateFormat", if id { "EEEE, dd MMMM y" } else { "EEEE, MMMM d, y" }), ("longDateFormat", if id { "d MMMM y" } else { "MMMM d, y" }), ("mediumDateFormat", if id { "d MMM y" } else { "MMM d, y" }), ("shortDateFormat", if id { "dd/MM/yy" } else { "M/d/yy" }),
-            ("timeFormat_hm", if id { "h.mm a" } else { "h:mm a" }), ("timeFormat_Hm", if id { "HH.mm" } else { "HH:mm" }), ("timeFormat_hms", if id { "h.mm.ss a" } else { "h:mm:ss a" }), ("timeFormat_Hms", if id { "HH.mm.ss" } else { "HH:mm:ss" })] { let s = vm.str_new(v); vm.set_field(o, k, s as u64); }
-        for (k, v) in [("zeroDigit", '0'), ("decimalSeparator", l.dec), ("groupingSeparator", l.grp), ("patternSeparator", ';'), ("monetarySeparator", l.dec)] { vm.set_field(o, k, v as u64); }
-        for (k, v) in [("firstDayOfWeek", l.first), ("minimalDaysInFirstWeek", 1)] { let b = vm.box_val(b'I', v as u64); vm.set_field(o, k, b as u64); }
-        Ok(1)
-    });
-    n.n("getBestDateTimePatternNative", |vm, a| { let (s, t) = (vm.str_get(a.r(0)), vm.str_get(a.r(1))); let p = best_pattern(&s, &t); Ok(vm.str_new(&p) as u64) });
-    n.n("getAvailableLocalesNative", |vm, _| Ok(vm.arr_strs(&["en".into(), "en_US".into(), "in".into(), "in_ID".into(), "en_GB".into()]) as u64));
-    n.n("getDefaultLocale", |vm, _| Ok(vm.str_new("en_US") as u64));
-    n.n("setDefaultLocale", |_, _| Ok(0));
-    n.n("getScript", |vm, _| Ok(vm.str_new("Latn") as u64));
-    // likely subtags without ICU4J's data tables
-    n.n("addLikelySubtags(Ljava/util/Locale;)Ljava/util/Locale;", |_, a| Ok(a.r(0) as u64));
-    n.class("Llibcore/icu/TimeZoneNames;");
-    n.n("fillZoneStrings", |vm, a| {
-        let r = a.r(1);
-        for i in 0..vm.heap.len(r) {
-            let row = vm.heap.aget(r, i);
-            let id = vm.heap.aget(row, 0);
-            for k in 1..vm.heap.len(row).min(5) { vm.heap.aset(row, k, id); }
-        }
-        Ok(0)
-    });
     n.class("Lcom/android/icu/util/Icu4cMetadata;");
     n.n("getCldrVersion", |vm, _| Ok(vm.str_new("36.0") as u64));
     n.n("getIcuVersion", |vm, _| Ok(vm.str_new("66.1") as u64));
     n.n("getUnicodeVersion", |vm, _| Ok(vm.str_new("13.0") as u64));
     n.n("getTzdbVersion", |vm, _| Ok(vm.str_new("2020a") as u64));
     n.class("Lcom/android/icu/util/CaseMapperNative;");
-    n.n("toLowerCase", |vm, a| { let s = vm.str_get(a.r(0)).to_lowercase(); Ok(vm.str_new(&s) as u64) });
-    n.n("toUpperCase", |vm, a| { let s = vm.str_get(a.r(0)).to_uppercase(); Ok(vm.str_new(&s) as u64) });
-    n.class("Lcom/android/icu/util/LocaleNative;");
-    n.n("getDisplayVariantNative", |vm, _| Ok(vm.str_new("") as u64));
+    fn turned(vm: &mut Vm, a: A, up: bool) -> NRes { let (s, l) = (vm.str_to16(a.r(0)), super::world::Tag::parse(&vm.str_get(a.r(1))).lang); let v = crate::casing::turn(&s, up, &l); if v == s { return Ok(a.r(0) as u64); } Ok(vm.str_utf16(&v) as u64) }
+    n.n("toLowerCase", |vm, a| turned(vm, a, false));
+    n.n("toUpperCase", |vm, a| turned(vm, a, true));
 
+    // Thai, Chinese and so on have no spaces between their words, and the lists of their words lie in the second file. In an image without it (docs/building.md) a run of such letters is one word.
+    n.class("Landroid/icu/text/RuleBasedBreakIterator;");
+    n.hook("getLanguageBreakEngine", |vm, a| {
+        if super::bundle::data(vm).is_none_or(|d| d.whole()) { return Ok(0); }
+        let c = vm.boot("Landroid/icu/text/RuleBasedBreakIterator;"); let e = vm.static_get(vm.static_by_name(c, "gUnhandledBreakEngine")) as Ref;
+        let c = vm.boot("Landroid/icu/text/UnhandledBreakEngine;"); let m = vm.method(c, "handleChar", "(I)V");
+        Err(Trap::call(m, &[e, a.u(1)]).then(|_, st, _| Ok(st[0] as u64), &[e], 1))
+    });
     // ---- charsets ----
     n.class("Lcom/android/icu/charset/NativeConverter;");
     n.n("charsetForName", |vm, a| {
@@ -332,8 +237,6 @@ pub fn register(n: &mut Nats) {
     n.n("requireEndImpl", |_, _| Ok(0));
     n.n("useAnchoringBoundsImpl", |_, _| Ok(0));
     n.n("useTransparentBoundsImpl", |_, _| Ok(0));
-    let _ = err::<()> as fn(&'static str, String) -> Result<(), Trap>;
-
     n.class("Ljava/util/TimeZone;");
     n.n("getSystemGMTOffsetID", |vm, _| Ok(vm.str_new("GMT") as u64));
     n.n("getSystemTimeZoneID", |vm, _| Ok(vm.str_new("Asia/Jakarta") as u64));

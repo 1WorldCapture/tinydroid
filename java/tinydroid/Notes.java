@@ -4,12 +4,13 @@ package tinydroid;
 import android.app.*;
 import android.content.pm.ParceledListSlice;
 import android.os.*;
+import android.service.notification.StatusBarNotification;
 import android.util.ArrayMap;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.*;
 
-/** Channels for notifications stay with an app, as Android keeps them; the notifications themselves are shown nowhere. */
+/** Channels for notifications stay with an app, as Android keeps them. The notifications themselves are there while the app is: a dot in the status bar, and a list below it (Shade). */
 public abstract class Notes extends INotificationManager.Stub {
     private ArrayMap<String, NotificationChannel> chans; private ArrayMap<String, NotificationChannelGroup> groups;
 
@@ -75,6 +76,43 @@ public abstract class Notes extends INotificationManager.Stub {
     public int getPackageImportance(String p) { return NotificationManager.IMPORTANCE_UNSPECIFIED; }
     public NotificationManager.Policy getNotificationPolicy(String p) { return new NotificationManager.Policy(0, 0, 0); }
     public NotificationManager.Policy getConsolidatedNotificationPolicy() { return new NotificationManager.Policy(0, 0, 0); }
+
+    // ---- what is shown ----
+    private static final int MOST = 25;
+    private static final ArrayList<StatusBarNotification> shown = new ArrayList<>();
+    static List<StatusBarNotification> shown() { synchronized (shown) { return new ArrayList<>(shown); } }
+    private static int find(int id, String tag) { for (int i = 0; i < shown.size(); i++) if (shown.get(i).getId() == id && Objects.equals(shown.get(i).getTag(), tag)) return i; return -1; }
+    private static void changed() { Sys.host("notes " + shown.size()); new Handler(Looper.getMainLooper()).post(Shade::changed); }
+    static void gone(StatusBarNotification s) { synchronized (shown) { if (!shown.remove(s)) return; } changed(); }
+    /** From the runtime: somebody has pulled at the status bar */
+    static void open(String s) { Shade.open(); }
+    /** `flags`: what the notification is besides, one of a service in the foreground */
+    static void put(String pkg, String op, String tag, int id, Notification n, int flags) {
+        NotificationChannel c = ((Notes) Services.get("notification")).channel(n.getChannelId());
+        int target = Pm.get().app.applicationInfo.targetSdkVersion;
+        if (c == null && target >= 26 && (flags & Notification.FLAG_FOREGROUND_SERVICE) == 0) { android.util.Log.e("NotificationService", "No Channel found for pkg=" + pkg + ", channelId=" + n.getChannelId() + ", id=" + id + ", tag=" + tag + ", opPkg=" + op); return; }
+        if (c != null && c.getImportance() == NotificationManager.IMPORTANCE_NONE) return;
+        n.flags = n.flags & ~Notification.FLAG_FOREGROUND_SERVICE | flags;
+        StatusBarNotification s = new StatusBarNotification(pkg, op, id, tag, Pm.UID, android.os.Process.myPid(), n.clone(), new UserHandle(0), null, System.currentTimeMillis());
+        synchronized (shown) {
+            int i = find(id, tag);
+            // an update of the one for a service still belongs to it
+            if (i >= 0) { n = s.getNotification(); n.flags |= shown.get(i).getNotification().flags & Notification.FLAG_FOREGROUND_SERVICE; shown.set(i, s); }
+            else if (shown.size() >= MOST) { android.util.Log.e("NotificationService", "Package has already posted " + MOST + " notifications.  Not showing more.  package=" + pkg); return; }
+            else shown.add(s);
+        }
+        changed();
+        if (n.getTimeoutAfter() > 0) new Handler(Looper.getMainLooper()).postDelayed(() -> gone(s), n.getTimeoutAfter());
+    }
+    /** `all`: also one that belongs to a service in the foreground, which the app itself cannot take away */
+    static void remove(String tag, int id, boolean all) { synchronized (shown) { int i = find(id, tag); if (i < 0 || !all && (shown.get(i).getNotification().flags & Notification.FLAG_FOREGROUND_SERVICE) != 0) return; shown.remove(i); } changed(); }
+    /** The service is no longer in the foreground, and its notification stays */
+    static void release(int id) { synchronized (shown) { int i = find(id, null); if (i >= 0) shown.get(i).getNotification().flags &= ~Notification.FLAG_FOREGROUND_SERVICE; } }
+    private synchronized NotificationChannel channel(String id) { return id == null ? null : find(id); }
+    public void enqueueNotificationWithTag(String pkg, String op, String tag, int id, Notification n, int user) { put(pkg, op, tag, id, n, 0); }
+    public void cancelNotificationWithTag(String pkg, String op, String tag, int id, int user) { remove(tag, id, false); }
+    public void cancelAllNotifications(String pkg, int user) { synchronized (shown) { if (!shown.removeIf(s -> (s.getNotification().flags & Notification.FLAG_FOREGROUND_SERVICE) == 0)) return; } changed(); }
+    public ParceledListSlice getAppActiveNotifications(String pkg, int user) { ArrayList<StatusBarNotification> l = new ArrayList<>(); for (StatusBarNotification s : shown()) l.add(s.clone()); return new ParceledListSlice<>(l); }
 
     // ---- toasts: one after the other, as on a phone ----
     private static class Bread { IBinder t; int dur; Runnable show, hide; }

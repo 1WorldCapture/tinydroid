@@ -2,7 +2,9 @@
 //! TrueType: outlines, metrics and a small glyph cache.
 use super::geom::*;
 use super::raster::Mask;
-use super::script;
+use super::{forms, script};
+pub use super::bidi::Base;
+use crate::uchar::{Script, COMMON, INHERITED};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -15,12 +17,16 @@ pub(super) fn u32b(d: &[u8], o: usize) -> u32 { (u16b(d, o) as u32) << 16 | u16b
 
 pub struct Font {
     pub d: &'static [u8], pub id: u32, glyf: usize, loca: usize, long: bool, hmtx: usize, nh: u16, cmap: usize, cfmt: u16, pub upem: f32, pub ng: u16,
-    pub asc: f32, pub desc: f32, pub gap: f32, pub weight: u16, pub italic: bool, kern: usize, cff: Option<Cff>, cbdt: (usize, usize), pub(super) colr: (usize, usize), pub path: String,
+    pub asc: f32, pub desc: f32, pub gap: f32, pub weight: u16, pub italic: bool, pub(super) kern: usize, cff: Option<Cff>, cbdt: (usize, usize), pub(super) colr: (usize, usize), pub path: String,
     ascii: [u16; 128], under: (f32, f32), pub top: f32, pub bottom: f32, ttc: usize, var: Option<Var>,
     // substitutions of glyphs and their positions, and where those of a feature are, once somebody has asked
-    subst: usize, place: usize, asked: RefCell<Vec<([u8; 4], [u8; 4], Rc<Vec<usize>>)>>,
+    pub(super) subst: usize, pub(super) place: usize, asked: RefCell<Vec<([u8; 4], [u8; 4], Rc<Vec<usize>>)>>,
     /// Pairs that were looked up: both glyphs, how much closer they stand; letters below 128 with which a ligature begins, and how long the longest one is
     pairs: RefCell<Vec<(u32, f32)>>, joins: Cell<Option<([u128; 2], u16)>>,
+    /// The last language that somebody has asked for, and whether the font has something for it
+    lang: Cell<(u8, bool)>,
+    /// How texts of other scripts are shaped with it (forms.rs), once there were some
+    pub(super) plans: RefCell<Vec<Rc<super::forms::Plan>>>,
 }
 /// Where a variable font stands in its design space: normalised coordinates,
 /// the tables with outline and width changes, and how much each region of the
@@ -197,11 +203,12 @@ impl Font {
             ng: u16b(d, t(b"maxp") + 4), asc: -(i16b(d, hhea + 4) as f32) / upem, desc: -(i16b(d, hhea + 6) as f32) / upem, gap: i16b(d, hhea + 8) as f32 / upem,
             weight: if os2 != 0 { u16b(d, os2 + 4) } else { 400 }, italic: os2 != 0 && u16b(d, os2 + 62) & 1 != 0, kern: t(b"kern"), cff, cbdt: (t(b"CBLC"), t(b"CBDT")), colr: (t(b"COLR"), t(b"CPAL")), path: path.into(), ascii: [0; 128],
             under: if post != 0 { (-(i16b(d, post + 8) as f32) / upem, i16b(d, post + 10) as f32 / upem) } else { (0.1, 0.05) },
-            top: -(i16b(d, head + 42) as f32) / upem, bottom: -(i16b(d, head + 38) as f32) / upem, ttc, var: None, subst: t(b"GSUB"), place: t(b"GPOS"), asked: Default::default(), pairs: Default::default(), joins: Cell::new(None),
+            top: -(i16b(d, head + 42) as f32) / upem, bottom: -(i16b(d, head + 38) as f32) / upem, ttc, var: None, subst: t(b"GSUB"), place: t(b"GPOS"), asked: Default::default(), pairs: Default::default(), joins: Cell::new(None), lang: Cell::new((0, false)), plans: Default::default(),
         };
         for c in 32..127 { f.ascii[c as usize] = f.lookup(c); }
         Some(f)
     }
+    pub(super) fn table(&self, n: &[u8; 4]) -> usize { table(self.d, self.ttc, n) }
     /// The axes that a variable font has
     pub fn axes(&self) -> Vec<u32> {
         let (d, o) = (self.d, table(self.d, self.ttc, b"fvar"));
@@ -419,7 +426,7 @@ impl Font {
     /// Where the lookups of a feature are for a script, in the order in which they are applied
     fn lookups(&self, script: &[u8; 4], feature: &[u8; 4]) -> Rc<Vec<usize>> {
         if let Some(x) = self.asked.borrow().iter().find(|x| x.0 == *script && x.1 == *feature) { return x.2.clone(); }
-        let (d, g, mut v) = (self.d, if matches!(feature, b"kern" | b"mark") { self.place } else { self.subst }, vec![]);
+        let (d, g, mut v) = (self.d, if feature == b"kern" { self.place } else { self.subst }, vec![]);
         if g != 0 {
             let (sl, fl, ll) = (g + u16b(d, g + 4) as usize, g + u16b(d, g + 6) as usize, g + u16b(d, g + 8) as usize);
             let of = |t: &[u8; 4]| (0..u16b(d, sl) as usize).map(|i| sl + 2 + i * 6).find(|o| part(d, *o, *o + 4) == t).map(|o| sl + u16b(d, o + 4) as usize);
@@ -445,7 +452,7 @@ impl Font {
         let k = u16b(d, l);
         (0..u16b(d, l + 4) as usize).filter_map(move |i| { let o = l + u16b(d, l + 6 + i * 2) as usize; if k == kind { Some(o) } else if k == far && u16b(d, o + 2) == kind { Some(o + u32b(d, o + 4) as usize) } else { None } })
     }
-    fn covered(&self, o: usize, g: u16) -> Option<usize> {
+    pub(super) fn covered(&self, o: usize, g: u16) -> Option<usize> {
         let d = self.d;
         let n = u16b(d, o + 2) as usize;
         let (mut lo, mut hi) = (0, n);
@@ -478,7 +485,7 @@ impl Font {
         None
     }
     /// The class of a glyph in a table of classes
-    fn class(&self, o: usize, g: u16) -> usize {
+    pub(super) fn class(&self, o: usize, g: u16) -> usize {
         let d = self.d;
         if u16b(d, o) == 1 { let s = u16b(d, o + 2); return if g >= s && g - s < u16b(d, o + 4) { u16b(d, o + 6 + (g - s) as usize * 2) as usize } else { 0 }; }
         let (mut lo, mut hi) = (0, u16b(d, o + 2) as usize);
@@ -531,20 +538,16 @@ impl Font {
         } }
         sum
     }
-    /// Where a sign belongs that sits on a letter: how far from the letter's own beginning, in ems, to the right and down
-    pub fn attach(&self, script: &[u8; 4], base: u16, mark: u16) -> Option<(f32, f32)> {
-        let d = self.d;
-        for l in self.lookups(script, b"mark").iter() { for o in self.parts(*l, 4, 9) {
-            let Some(m) = self.covered(o + u16b(d, o + 2) as usize, mark) else { continue };
-            let Some(b) = self.covered(o + u16b(d, o + 4) as usize, base) else { continue };
-            let (n, ms, bs) = (u16b(d, o + 6) as usize, o + u16b(d, o + 8) as usize, o + u16b(d, o + 10) as usize);
-            let (k, ma) = (u16b(d, ms + 2 + m * 4) as usize, ms + u16b(d, ms + 4 + m * 4) as usize);
-            let ba = u16b(d, bs + 2 + (b * n + k) * 2) as usize;
-            if k >= n || ba == 0 { continue; }
-            let ba = bs + ba;
-            return Some(((i16b(d, ba + 2) as f32 - i16b(d, ma + 2) as f32) / self.upem, (i16b(d, ma + 4) as f32 - i16b(d, ba + 4) as f32) / self.upem));
-        } }
-        None
+    /// Has the font forms of its own for a language that is written with Latin, Greek or Cyrillic letters?
+    pub fn speaks(&self, lang: u8) -> bool {
+        let (l, had) = self.lang.get();
+        if l == lang { return had; }
+        let (d, g) = (self.d, self.subst);
+        let u = |o| u16b(d, o) as usize;
+        let l = g + u(g + 4);
+        let has = g != 0 && (0..u(l)).map(|i| l + 2 + i * 6).filter(|o| matches!(part(d, *o, *o + 4), b"latn" | b"cyrl" | b"grek")).map(|o| l + u(o + 4)).any(|s| (0..u(s + 2)).any(|i| part(d, s + 4 + i * 6, s + 8 + i * 6) == forms::LANGUAGES[lang as usize].1));
+        self.lang.set((lang, has));
+        has
     }
     /// The ligatures that a font always wants, and those that are left out where somebody has put space between the letters
     const JOINS: [&'static [&'static [u8; 4]]; 2] = [&[b"rlig"], &[b"liga", b"clig"]];
@@ -609,65 +612,108 @@ impl Family {
 /// What a Typeface points to: families in fallback order plus a style.
 pub struct Face { pub fams: Vec<Rc<Family>>, pub weight: u16, pub italic: bool }
 
-/// A positioned glyph. `y`: how many pixels below the line, for signs on letters
+/// A positioned glyph. `at`: the number of its font in the run (the lowest four bits), and how far below the line it stands, in thousandths of an em
 #[derive(Clone, Copy, Debug)]
-pub struct G { pub g: u16, pub f: u8, pub y: i8, pub x: f32 }
+pub struct G { pub g: u16, at: u16, pub x: f32 }
+impl G {
+    pub fn new(g: u16, f: usize, x: f32, y: f32) -> G { G { g, at: f as u16 & 15 | (((y * 1000.).round() as i32).clamp(-2048, 2047) << 4) as u16, x } }
+    pub fn f(&self) -> usize { (self.at & 15) as usize }
+    pub fn y(&self) -> f32 { (self.at as i16 >> 4) as f32 / 1000. }
+    pub fn key(&self) -> u64 { (self.g as u64) << 48 | (self.at as u64) << 32 | self.x.to_bits() as u64 }
+}
 pub struct Run { pub gs: Vec<G>, pub fonts: Vec<(Rc<Font>, bool, bool)>, pub width: f32, pub size: f32, pub sx: f32, pub skew: f32 }
 
+/// How a text runs: all of it one way (somebody has cut it already), or as its letters say
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Way { One(bool), Look(Base) }
+
+/// Chinese characters, and what looks different beside them in each language
+const HAN: &[(u32, u32)] = &[(0x2e80, 0x9fff), (0xf900, 0xfaff), (0xfe10, 0xfe1f), (0xfe30, 0xfe4f), (0xff00, 0xffef), (0x20000, 0x3ffff)];
+type Slot = Option<Option<Rc<Font>>>;
 /// Fonts for what the font of a text does not have: ranges of characters, a font of the image, and otherwise one of the computer for a script
-pub struct Shaper { pub fallback: Vec<(Vec<(u32, u32)>, &'static str, &'static str, Option<Option<Rc<Font>>>)>, pub load: Option<Box<dyn Fn(&str, &str) -> Option<Rc<Font>>>>,
+pub struct Shaper { pub fallback: Vec<(&'static [(u32, u32)], &'static str, &'static str, Slot)>, /* the same for all other scripts, by their names */ more: Vec<(Script, Option<Rc<Font>>)>, pub load: Option<Box<dyn Fn(&str, &str) -> Option<Rc<Font>>>>,
     /* units of the last text whose glyphs are not from its first font: from, to, number of the font in the run */ pub other: Vec<(u32, u32, u16)> }
 impl Default for Shaper {
     fn default() -> Shaper {
-        let f = |r: &[(u32, u32)], p, s| (r.to_vec(), p, s, None);
-        Shaper { load: None, other: vec![], fallback: vec![
+        fn f(r: &'static [(u32, u32)], p: &'static str, s: &'static str) -> (&'static [(u32, u32)], &'static str, &'static str, Slot) { (r, p, s, None) }
+        Shaper { load: None, other: vec![], more: vec![], fallback: vec![
             f(&[(0x1f000, 0x1faff), (0x2600, 0x27bf), (0x2300, 0x23ff), (0x2b00, 0x2bff), (0xfe0f, 0xfe0f), (0x1f1e6, 0x1f1ff), (0x200d, 0x200d), (0x20e3, 0x20e3)], "/system/fonts/NotoColorEmoji.ttf", "emoji"),
-            f(&[(0x3040, 0x30ff), (0x31f0, 0x31ff), (0xff65, 0xff9f)], "/system/fonts/NotoSansCJK-Regular.ttc", "kana"),
-            f(&[(0x1100, 0x11ff), (0x3130, 0x318f), (0xac00, 0xd7af), (0xffa0, 0xffdc)], "/system/fonts/NotoSansCJK-Regular.ttc", "hangul"),
-            f(&[(0x2e80, 0x9fff), (0xf900, 0xfaff), (0xff00, 0xffef), (0x20000, 0x3ffff)], "/system/fonts/NotoSansCJK-Regular.ttc", "han"),
-            f(&[(0x2e80, 0x9fff), (0xf900, 0xfaff), (0xff00, 0xffef), (0x20000, 0x3ffff)], "", "kana"),
-            f(&[(0x600, 0x77f), (0x8a0, 0x8ff), (0xfb50, 0xfdff), (0xfe70, 0xfeff)], "/system/fonts/NotoNaskhArabicUI-Regular.ttf", "arabic"),
+            f(&[(0x3040, 0x30ff), (0x31f0, 0x31ff), (0xff65, 0xff9f), (0x1b000, 0x1b16f)], "/system/fonts/NotoSansCJK-Regular.ttc", "kana"),
+            f(&[(0x1100, 0x11ff), (0x3130, 0x318f), (0xa960, 0xa97f), (0xac00, 0xd7ff), (0xffa0, 0xffdc)], "", "hangul"),
+            f(HAN, "", "han"), f(HAN, "", "hant"), f(HAN, "", "kana"), f(HAN, "", "hangul"), f(HAN, "", "rare"),
+            f(&[(0x600, 0x6ff), (0x750, 0x77f), (0x8a0, 0x8ff), (0xfb50, 0xfdff), (0xfe70, 0xfeff)], "/system/fonts/NotoNaskhArabicUI-Regular.ttf", "arabic"),
             f(&[(0x590, 0x5ff), (0xfb1d, 0xfb4f)], "/system/fonts/NotoSansHebrew-Regular.ttf", "hebrew"),
             f(&[(0xe00, 0xe7f)], "/system/fonts/NotoSansThaiUI-Regular.ttf", "thai"),
-            f(&[(0x900, 0x97f), (0xa8e0, 0xa8ff)], "/system/fonts/NotoSansDevanagariUI-Regular.otf", "devanagari"),
+            f(&[(0x900, 0x97f), (0x1cd0, 0x1cff), (0xa8e0, 0xa8ff)], "/system/fonts/NotoSansDevanagariUI-Regular.otf", "devanagari"),
             f(&[(0x980, 0x9ff)], "", "bengali"), f(&[(0xa00, 0xa7f)], "", "gurmukhi"), f(&[(0xa80, 0xaff)], "", "gujarati"), f(&[(0xb00, 0xb7f)], "", "oriya"), f(&[(0xb80, 0xbff)], "", "tamil"),
             f(&[(0xc00, 0xc7f)], "", "telugu"), f(&[(0xc80, 0xcff)], "", "kannada"), f(&[(0xd00, 0xd7f)], "", "malayalam"), f(&[(0xd80, 0xdff)], "", "sinhala"), f(&[(0xe80, 0xeff)], "", "lao"),
             f(&[(0x1000, 0x109f), (0xa9e0, 0xa9ff), (0xaa60, 0xaa7f)], "", "myanmar"), f(&[(0x1200, 0x139f), (0x2d80, 0x2ddf), (0xab00, 0xab2f)], "", "ethiopic"), f(&[(0x1780, 0x17ff), (0x19e0, 0x19ff)], "", "khmer"),
-            f(&[(0x2000, 0x2fff), (0x1d400, 0x1d7ff)], "/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf", ""),
-            f(&[(0x370, 0x1fff), (0x2000, 0x2dff), (0xa000, 0xabff), (0xfb00, 0xfb4f), (0x10000, 0x1efff)], "", "other"),
+            f(&[(0x2000, 0x2bff), (0x1d400, 0x1d7ff)], "/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf", ""),
         ] }
     }
 }
 impl Shaper {
-    fn fall(&mut self, c: u32) -> Option<Rc<Font>> {
-        for (r, p, script, slot) in self.fallback.iter_mut() {
-            if !r.iter().any(|x| c >= x.0 && c <= x.1) { continue; }
-            if slot.is_none() { *slot = Some(self.load.as_ref().and_then(|l| l(p, script))); }
-            if let Some(Some(f)) = slot { if f.glyph(c) != 0 { return Some(f.clone()); } }
+    /// A font that has a character which the font of the text does not have. `lang`: Chinese characters look different in each language.
+    fn fall(&mut self, c: u32, lang: u8) -> Option<Rc<Font>> {
+        fn slot(load: &Option<Box<dyn Fn(&str, &str) -> Option<Rc<Font>>>>, f: &mut (&'static [(u32, u32)], &'static str, &'static str, Slot), c: u32) -> Option<Rc<Font>> {
+            if f.3.is_none() { f.3 = Some(load.as_ref().and_then(|l| l(f.1, f.2))); }
+            f.3.clone().flatten().filter(|f| f.glyph(c) != 0)
+        }
+        let within = |r: &[(u32, u32)]| r.iter().any(|x| c >= x.0 && c <= x.1);
+        if lang != 0 && within(HAN) {
+            let own = match forms::LANGUAGES[lang as usize].0 { "ja" => "kana", "ko" => "hangul", "zh-Hant" | "zh-HK" => "hant", _ => "" };
+            if let Some(f) = self.fallback.iter_mut().find(|f| f.2 == own && f.0 == HAN).and_then(|f| slot(&self.load, f, c)) { return Some(f); }
+        }
+        for f in self.fallback.iter_mut() { if within(f.0) { if let Some(f) = slot(&self.load, f, c) { return Some(f); } } }
+        if c < 0x370 { return None; }
+        for s in [crate::uchar::script(c), *b"any "] {
+            let i = self.more.iter().position(|m| m.0 == s).unwrap_or_else(|| { let f = self.load.as_ref().and_then(|l| l("", std::str::from_utf8(&s).unwrap())); self.more.push((s, f)); self.more.len() - 1 });
+            if let Some(f) = self.more[i].1.as_ref().filter(|f| f.glyph(c) != 0) { return Some(f.clone()); }
         }
         None
     }
     /// The font and the glyph for a character: number of the font in `r`
-    fn find(&mut self, r: &mut Run, face: &Face, want: u16, c: u32) -> Option<(usize, u16)> {
+    fn find(&mut self, r: &mut Run, face: &Face, want: u16, lang: u8, c: u32) -> Option<(usize, u16)> {
         let c = if matches!(c, 0xd800..=0xdfff) { 0xfffd } else { c };
         if let Some(f) = r.fonts.first() { let g = f.0.glyph(c); if g != 0 { return Some((0, g)); } }
-        for fam in &face.fams { let (f, b, it) = fam.pick(want, face.italic); let g = f.glyph(c); if g != 0 { return Some((put(r, f, b, it), g)); } }
-        if let Some(f) = self.fall(c) { let g = f.glyph(c); let b = want >= 600 && !f.is_color(); return Some((put(r, f, b, false), g)); }
+        for fam in &face.fams { let (f, b, it) = fam.pick(want, face.italic); let g = f.glyph(c); if g != 0 { return put(r, f, b, it).map_or(Some((0, 0)), |i| Some((i, g))); } }
+        if let Some(f) = self.fall(c, lang) { let g = f.glyph(c); let b = want >= 600 && !f.is_color(); return put(r, f, b, false).map_or(Some((0, 0)), |i| Some((i, g))); }
         // nobody has it: the box of the first font
         (!r.fonts.is_empty()).then_some((0, 0))
     }
     fn note(&mut self, from: usize, to: usize, font: usize) { match self.other.last_mut() { Some(l) if l.1 as usize == from && l.2 as usize == font => l.1 = to as u32, _ => self.other.push((from as u32, to as u32, font as u16)) } }
     /// The picture of a character that letters have too, such as a digit on a key
     fn emoji(&mut self, r: &mut Run, c: u32) -> Option<(usize, u16)> {
-        let f = self.fall(0x1f600).filter(|f| f.is_color())?;
+        let f = self.fall(0x1f600, 0).filter(|f| f.is_color())?;
         let g = f.glyph(c);
         if g == 0 { return None; }
-        Some((put(r, f, false, false), g))
+        Some((put(r, f, false, false)?, g))
     }
-    /// Lay out UTF-16 text. `adv`, if given, gets one advance per unit. `dir`: whether all of it runs from right to left, if somebody has found out.
-    pub fn shape(&mut self, t: &[u16], p: &super::paint::Paint, face: &Face, mut adv: Option<&mut Vec<f32>>, dir: Option<bool>) -> Run {
+    /// Flags, families and colours of skin are several characters that make one picture: its glyph and how many units it takes. `g`: the glyph of the first character, which takes `n` units
+    fn picture(f: &Font, t: &[u16], i: usize, n: usize, g: u16) -> Option<(u16, usize)> {
+        // the glyphs and where their characters end; a second time with the characters that ask for a picture
+        let c = unit(t, i).0;
+        let (mut gs, mut all, mut j) = (vec![(g, i + n)], vec![(g, i + n)], i + n);
+        while j < t.len() && gs.len() < 12 {
+            let (d, m) = unit(t, j);
+            let last = unit(t, if j > 1 && t[j - 1] & 0xfc00 == 0xdc00 { j - 2 } else { j - 1 }).0;
+            if d == 0xfe0f { j += m; gs.last_mut().unwrap().1 = j; all.push((f.glyph(d), j)); continue; }
+            let ok = d == 0x200d || last == 0x200d || d == 0x20e3 || matches!(d, 0x1f3fb..=0x1f3ff | 0xe0020..=0xe007f) || matches!(d, 0x1f1e6..=0x1f1ff) && matches!(c, 0x1f1e6..=0x1f1ff) && gs.len() == 1;
+            if !ok { break; }
+            j += m;
+            gs.push((f.glyph(d), j));
+            all.push((f.glyph(d), j));
+        }
+        let one = |v: &[(u16, usize)]| if v.len() > 1 { f.ligature(b"DFLT", b"ccmp", &v.iter().map(|x| x.0).collect::<Vec<_>>()).map(|(q, u)| (q, v[u - 1].1 - i)) } else { None };
+        one(&gs).or_else(|| one(&all))
+    }
+    /// Lay out a part of a UTF-16 text; what is around it matters where letters join. `adv`, if given, gets one advance per unit.
+    pub fn shape(&mut self, all: &[u16], part: std::ops::Range<usize>, p: &super::paint::Paint, face: &Face, mut adv: Option<&mut Vec<f32>>, way: Way) -> Run {
         self.other.clear();
-        if dir == Some(true) || script::special(t) { return self.mixed(t, p, face, adv, dir); }
+        let t = &all[part.clone()];
+        // some languages have forms of their own of letters that others have, too
+        let own = p.lang != 0 && face.fams.first().is_some_and(|f| f.pick(face.weight, face.italic).0.speaks(p.lang));
+        if own || matches!(way, Way::One(true) | Way::Look(Base::Right | Base::Ask(true))) || script::special(t) { return self.mixed(all, part, p, face, adv, way); }
         let mut x = 0f32;
         let mut i = 0;
         let (k, whole) = scale(p);
@@ -685,27 +731,12 @@ impl Shaper {
             let mut now = None;
             if !hidden(c) {
                 let key = i + n < t.len() && (t[i + n] == 0xfe0f || t[i + n] == 0x20e3);
-                if let Some((mut fi, mut g)) = if key { self.emoji(&mut r, c) } else { None }.or_else(|| self.find(&mut r, face, want, c)) {
-                    // flags, families and colours of skin are several characters that make one picture
+                if let Some((mut fi, mut g)) = if key { self.emoji(&mut r, c) } else { None }.or_else(|| self.find(&mut r, face, want, p.lang, c)) {
                     let mut f = r.fonts[fi].0.clone();
-                    let mut signs = 0..0;
                     if f.is_color() && i + n < t.len() {
-                        // the glyphs and where their characters end; a second time with the characters that ask for a picture
-                        let (mut gs, mut all, mut j) = (vec![(g, i + n)], vec![(g, i + n)], i + n);
-                        while j < t.len() && gs.len() < 12 {
-                            let (d, m) = unit(t, j);
-                            let last = unit(t, if j > 1 && t[j - 1] & 0xfc00 == 0xdc00 { j - 2 } else { j - 1 }).0;
-                            if d == 0xfe0f { j += m; gs.last_mut().unwrap().1 = j; all.push((f.glyph(d), j)); continue; }
-                            let ok = d == 0x200d || last == 0x200d || d == 0x20e3 || matches!(d, 0x1f3fb..=0x1f3ff | 0xe0020..=0xe007f) || matches!(d, 0x1f1e6..=0x1f1ff) && matches!(c, 0x1f1e6..=0x1f1ff) && gs.len() == 1;
-                            if !ok { break; }
-                            j += m;
-                            gs.push((f.glyph(d), j));
-                            all.push((f.glyph(d), j));
-                        }
-                        let one = |v: &[(u16, usize)]| if v.len() > 1 { f.ligature(b"DFLT", b"ccmp", &v.iter().map(|x| x.0).collect::<Vec<_>>()).map(|(q, u)| (q, v[u - 1].1 - i)) } else { None };
-                        if let Some(x) = one(&gs).or_else(|| one(&all)) { (g, n) = x; }
+                        if let Some(x) = Self::picture(&f, t, i, n, g) { (g, n) = x; }
                         // a digit alone stays a letter
-                        else if c < 0x80 { if let Some(x) = self.find(&mut r, face, want, c) { (fi, g) = x; f = r.fonts[fi].0.clone(); } }
+                        else if c < 0x80 { if let Some(x) = self.find(&mut r, face, want, p.lang, c) { (fi, g) = x; f = r.fonts[fi].0.clone(); } }
                     } else if !f.is_color() {
                         if let Some(v) = &p.features { for (q, on) in v.iter() { if *on != 0 { if let Some(q) = f.single(script_of(c), q, g) { g = q; } } } }
                         // an f and an i are one glyph in many fonts
@@ -713,15 +744,6 @@ impl Shaper {
                         if long > 0 {
                             let v: Vec<u16> = t[i..t.len().min(i + long)].iter().take_while(|c| (33..127).contains(*c)).map(|c| f.glyph(*c as u32)).collect();
                             if let Some(x) = Font::JOINS[..1 + joined as usize].iter().flat_map(|q| q.iter()).find_map(|q| f.ligature(b"latn", q, &v)) { (g, n) = x; }
-                        }
-                        // signs on a letter: many fonts have the two as one glyph
-                        let e = (i + n..t.len()).find(|j| !on_letter(t[*j])).unwrap_or(t.len());
-                        if e > i + n && !on_letter(t[i]) {
-                            let v: Vec<u16> = std::iter::once(g).chain(t[i + n..e.min(i + n + 4)].iter().map(|c| f.glyph(*c as u32))).collect();
-                            let mut from = i + n;
-                            if let Some((q, m)) = f.ligature(script_of(c), b"ccmp", &v) { g = q; from += m - 1; }
-                            signs = from..e;
-                            n = e - i;
                         }
                     }
                     a = f.advance(g) * k;
@@ -735,13 +757,7 @@ impl Shaper {
                             }
                             now = Some((fi, g, i));
                         }
-                        r.gs.push(G { g, f: fi as u8, y: 0, x: x + ls / 2. });
-                        for j in signs {
-                            let Some((mf, mg)) = self.find(&mut r, face, want, t[j] as u32).filter(|m| m.1 != 0) else { continue };
-                            // where the font wants it, else over the middle of the letter
-                            let (dx, dy) = if mf == fi { f.attach(script_of(c), g, mg) } else { None }.map(|o| (o.0 * k, o.1 * p.size)).unwrap_or_else(|| { let o = r.fonts[mf].0.outline(mg).bounds(); (a / 2. - (o.l + o.r) / 2. * k, 0.) });
-                            r.gs.push(G { g: mg, f: mf as u8, y: dy.round().clamp(-128., 127.) as i8, x: x + ls / 2. + dx });
-                        }
+                        r.gs.push(G::new(g, fi, x + ls / 2., 0.));
                     }
                     a += ls;
                 }
@@ -754,66 +770,98 @@ impl Shaper {
         r.width = x;
         r
     }
-    /// Text with letters that run from right to left, maybe mixed with others
-    fn mixed(&mut self, t: &[u16], p: &super::paint::Paint, face: &Face, adv: Option<&mut Vec<f32>>, dir: Option<bool>) -> Run {
+    /// Text of scripts that have rules, and of both directions: it is cut into parts of one direction, one font and one script, and each is shaped
+    fn mixed(&mut self, all: &[u16], part: std::ops::Range<usize>, p: &super::paint::Paint, face: &Face, adv: Option<&mut Vec<f32>>, way: Way) -> Run {
+        let t = &all[part.clone()];
         let (k, whole) = scale(p);
         let want = face.weight.max(if p.flags & super::paint::F_BOLD != 0 { 700 } else { 0 });
         // the first font is always the one of the text, or letters behind a picture would come from the font of the picture
         let mut r = Run { gs: Vec::with_capacity(t.len()), fonts: face.fams.first().map(|f| f.pick(want, face.italic)).into_iter().collect(), width: 0., size: p.size, sx: p.sx, skew: p.skew };
-        let mut cs: Vec<(u32, usize)> = vec![];
+        let mut cs: Vec<(u32, u32)> = Vec::with_capacity(t.len());
         let mut i = 0;
-        while i < t.len() { let (c, n) = unit(t, i); cs.push((c, i)); i += n; }
-        let form = script::forms(&cs.iter().map(|c| c.0).collect::<Vec<_>>());
+        while i < t.len() { let (c, n) = unit(t, i); cs.push((match c { 0xd800..=0xdfff => 0xfffd, 0..=31 | 0x2028 | 0x2029 => 0x200b, c => c }, i as u32)); i += n; }
+        let runs = match way { Way::One(b) => vec![(0, cs.len(), b)], Way::Look(b) => super::bidi::parts(&cs.iter().map(|c| c.0).collect::<Vec<_>>(), b) };
+        // what each character is drawn with: the number of its font (or a picture, which is one glyph), and its script
+        const PICTURE: usize = 1 << 8;
+        let mut with: Vec<(usize, Script)> = Vec::with_capacity(cs.len());
+        let mut pictures: Vec<(usize, u16)> = vec![];
+        let mut i = 0;
+        while i < cs.len() {
+            let (c, at) = (cs[i].0, cs[i].1 as usize);
+            let before = with.last().copied().filter(|w| w.0 < PICTURE);
+            let s = crate::uchar::script(c);
+            let next = cs.get(i + 1).map_or(0, |c| c.0);
+            let has = |f: usize| r.fonts[f].0.glyph(c) != 0;
+            let mark = matches!(crate::uchar::kind(c), 6..=8);
+            // what one does not see, marks and signs between words stay with what is before them
+            if let Some(w) = before { if hidden(c) || (mark || matches!(c, 0x21 | 0x2c..=0x2e | 0x3a | 0x3b | 0x3f | 0xa0 | 0x2010 | 0x2011 | 0x202f)) && has(w.0) { with.push((w.0, if s == INHERITED { COMMON } else { s })); i += 1; continue; } }
+            let key = next == 0xfe0f || next == 0x20e3;
+            let Some((f, g)) = if key { self.emoji(&mut r, c) } else { None }.or_else(|| self.find(&mut r, face, want, p.lang, c)) else { with.push((0, s)); i += 1; continue };
+            if r.fonts[f].0.is_color() {
+                let n = unit(t, at).1;
+                let (mut g, mut n, mut f) = (g, n, f);
+                if let Some(x) = Self::picture(&r.fonts[f].0, t, at, n, g) { (g, n) = x; } else if c < 0x80 { if let Some(x) = self.find(&mut r, face, want, p.lang, c) { (f, g) = x; } }
+                if r.fonts[f].0.is_color() { pictures.push((i, g)); while i < cs.len() && (cs[i].1 as usize) < at + n { with.push((f | PICTURE, COMMON)); i += 1; } continue; }
+            }
+            // a mark goes with its letter, if there is a font for both
+            if mark && before.is_some_and(|w| w.0 != f && r.fonts[f].0.glyph(cs[i - 1].0) != 0) { with[i - 1].0 = f; }
+            with.push((f, if s == INHERITED { COMMON } else { s }));
+            i += 1;
+        }
+        // what belongs to no script goes with the one before it, or else with the one behind it
+        let mut last = COMMON;
+        for w in &mut with { if w.1 == COMMON { w.1 = last; } else { last = w.1; } }
+        if let Some(f) = with.iter().map(|w| w.1).find(|s| *s != COMMON) { for w in &mut with { if w.1 != COMMON { break; } w.1 = f; } }
+        // letters beside a part that may join its own
+        let see = |c: &u32| crate::uchar::joins(*c) != 3;
+        let around = |a: usize, e: usize| -> (u32, u32) {
+            let whole = |t: &[u16]| -> Vec<u32> { char::decode_utf16(t.iter().copied()).map(|c| c.map_or(0, |c| c as u32)).collect() };
+            (cs[..a].iter().rev().map(|c| c.0).take(5).find(see).or_else(|| if a > 5 { None } else { whole(&all[part.start.saturating_sub(6)..part.start]).into_iter().rev().find(see) }).unwrap_or(0),
+                cs[e..].iter().map(|c| c.0).take(5).find(see).or_else(|| if e + 5 < cs.len() { None } else { whole(&all[part.end..all.len().min(part.end + 6)]).into_iter().find(see) }).unwrap_or(0))
+        };
+        // letters that stand apart are not written as one
+        let user = if p.letter.abs() > 0.03 { let mut v = vec![(*b"liga", 0), (*b"clig", 0)]; if let Some(f) = &p.features { v.extend(f.iter()); } Some(Rc::new(v)) } else { p.features.clone() };
+        let ls = p.letter * k;
         let mut w = vec![0f32; t.len()];
         let mut x = 0f32;
-        for (from, to, back) in script::pieces(&cs, dir) {
-            // a letter and what sits on it: from, to
-            let mut heads: Vec<(usize, usize)> = vec![];
-            for i in from..to { match heads.last_mut() { Some(h) if script::mark(cs[i].0) => h.1 = i + 1, _ => heads.push((i, i + 1)) } }
-            let mut i = 0;
-            let mut row: Vec<(usize, usize, usize, u16)> = vec![]; // from, to, font, glyph
-            while i < heads.len() {
-                let (a, mut b) = heads[i];
-                i += 1;
-                let c = if back { crate::uchar::mirror(cs[a].0) } else { cs[a].0 };
-                if hidden(c) { continue; }
-                let Some((fi, g)) = self.find(&mut r, face, want, c) else { continue };
+        for (from, to, back) in runs {
+            let mut parts: Vec<(usize, usize)> = vec![];
+            for i in from..to { match parts.last_mut() { Some(q) if with[q.0] == with[i] && (with[i].0 < PICTURE || !pictures.iter().any(|q| q.0 == i)) => q.1 = i + 1, _ => parts.push((i, i + 1)) } }
+            if back { parts.reverse(); }
+            for (a, e) in parts {
+                let fi = with[a].0 & PICTURE - 1;
                 let f = r.fonts[fi].0.clone();
-                if fi != 0 { self.note(cs[a].1, cs.get(b).map_or(t.len(), |c| c.1), fi); }
-                let mut g = g;
-                let fm = form[a];
-                // lam and alef are one
-                if c == 0x644 && i < heads.len() {
-                    if let Some(q) = script::lam(cs[heads[i].0].0, fm).map(|q| f.glyph(q)).filter(|q| *q != 0) { row.push((a, heads[i].1, fi, q)); i += 1; continue; }
+                if fi != 0 { self.note(cs[a].1 as usize, cs.get(e).map_or(t.len(), |c| c.1 as usize), fi); }
+                if with[a].0 >= PICTURE {
+                    let Some(q) = pictures.iter().find(|q| q.0 == a) else { continue };
+                    r.gs.push(G::new(q.1, fi, x + ls / 2., 0.));
+                    let n = f.advance(q.1) * k + ls;
+                    w[cs[a].1 as usize] = n;
+                    x += n;
+                    continue;
                 }
-                if matches!(c, 0x620..=0x6ff | 0x750..=0x77f | 0x8a0..=0x8ff) {
-                    let one = |c: u32, fm: u8| -> u16 { let g = f.glyph(c); if let Some(q) = f.single(b"arab", [b"isol", b"fina", b"init", b"medi"][fm as usize], g) { return q; } script::shape(c, fm).map(|q| f.glyph(q)).filter(|q| *q != 0).unwrap_or(g) };
-                    g = one(c, fm);
-                    if c == 0x644 && i < heads.len() && matches!(cs[heads[i].0].0, 0x622 | 0x623 | 0x625 | 0x627) {
-                        let n = one(cs[heads[i].0].0, form[heads[i].0]);
-                        if let Some((q, 2)) = f.ligature(b"arab", b"rlig", &[g, n]).or_else(|| f.ligature(b"arab", b"liga", &[g, n])) { g = q; b = heads[i].1; i += 1; }
+                let plain = whole && !r.fonts[fi].2;
+                let u = k / f.upem;
+                let v = forms::shape(&f, &cs[a..e], &with[a].1, p.lang, back, &user, around(a, e));
+                let mut i = 0;
+                while i < v.len() {
+                    // all glyphs that come from the same letters
+                    let e = (i..v.len()).find(|j| v[*j].cl != v[i].cl).unwrap_or(v.len());
+                    let at = v[i].cl as usize;
+                    let c = unit(t, at).0;
+                    let from = x;
+                    let seen = v[i..e].iter().any(|g| g.g != u16::MAX);
+                    if seen { x += ls / 2.; }
+                    for g in &v[i..e] {
+                        if g.g != u16::MAX && c != 32 && c != 0xa0 { r.gs.push(G::new(g.g, fi, x + g.x as f32 * u, -g.y as f32 / f.upem)); }
+                        let b = g.base as f32 * u;
+                        x += if plain { (b + 0.5).floor() } else { b } + (g.adv - g.base) as f32 * u;
                     }
+                    if seen { x += ls / 2.; }
+                    if c == 32 || c == 0xa0 { x += p.word; }
+                    w[at] += x - from;
+                    i = e;
                 }
-                row.push((a, b, fi, g));
-            }
-            if back { row.reverse(); }
-            for (a, b, fi, g) in row {
-                let f = r.fonts[fi].0.clone();
-                let c = cs[a].0;
-                let mut n = f.advance(g) * k;
-                if whole && !r.fonts[fi].2 && !f.is_color() { n = (n + 0.5).floor(); }
-                if c == 32 || c == 0xa0 { n += p.word; } else { r.gs.push(G { g, f: fi as u8, y: 0, x }); }
-                if !back { n += p.letter * k; }
-                // marks go to the middle of their letter
-                for m in a + 1..b {
-                    if !script::mark(cs[m].0) { continue; }
-                    let Some((mf, mg)) = self.find(&mut r, face, want, cs[m].0) else { continue };
-                    if mg == 0 { continue; }
-                    let o = r.fonts[mf].0.outline(mg).bounds();
-                    r.gs.push(G { g: mg, f: mf as u8, y: 0, x: x + n / 2. - (o.l + o.r) / 2. * k });
-                }
-                w[cs[a].1] = n;
-                x += n;
             }
         }
         if let Some(v) = adv { v.extend(w); }
@@ -821,8 +869,8 @@ impl Shaper {
         r
     }
 }
-/// The number of a font in a run
-fn put(r: &mut Run, f: Rc<Font>, b: bool, i: bool) -> usize { match r.fonts.iter().position(|q| q.0.id == f.id) { Some(q) => q, None => { r.fonts.push((f, b, i)); r.fonts.len() - 1 } } }
+/// The number of a font in a run, which has room for sixteen
+fn put(r: &mut Run, f: Rc<Font>, b: bool, i: bool) -> Option<usize> { match r.fonts.iter().position(|q| q.0.id == f.id) { None if r.fonts.len() > 15 => None, None => { r.fonts.push((f, b, i)); Some(r.fonts.len() - 1) } q => q } }
 /// How large letters are laid out, and whether each takes whole pixels, as Android has it unless somebody asks for more
 fn scale(p: &super::paint::Paint) -> (f32, bool) {
     if p.flags & super::paint::F_LINEAR != 0 { return (p.size * p.sx, false); }
@@ -830,8 +878,6 @@ fn scale(p: &super::paint::Paint) -> (f32, bool) {
 }
 /// The script of a letter, as fonts call it
 fn script_of(c: u32) -> &'static [u8; 4] { match c { 0x370..=0x3ff | 0x1f00..=0x1fff => b"grek", 0x400..=0x52f => b"cyrl", _ => b"latn" } }
-/// A sign that sits on the letter before it, or below it
-fn on_letter(c: u16) -> bool { matches!(c, 0x300..=0x34e | 0x350..=0x36f | 0x483..=0x489 | 0x1ab0..=0x1aff | 0x1dc0..=0x1dff | 0x20d0..=0x20e2 | 0x20e4..=0x20f0 | 0xfe20..=0xfe2f) }
 /// A character and how many units it takes
 pub fn unit(t: &[u16], i: usize) -> (u32, usize) { let c = t[i] as u32; if c & 0xfc00 == 0xd800 && i + 1 < t.len() && t[i + 1] & 0xfc00 == 0xdc00 { (0x10000 + ((c - 0xd800) << 10) + (t[i + 1] as u32 - 0xdc00), 2) } else { (c, 1) } }
 fn hidden(c: u32) -> bool { matches!(c, 0x200b..=0x200f | 0x2028..=0x202e | 0x2060..=0x206f | 0xfe00..=0xfe0f | 0xfeff | 0xad | 0x34f | 0x61c | 0x180b..=0x180e | 0xe0100..=0xe01ef) || c < 32 }
@@ -880,7 +926,8 @@ mod tests {
     fn names_of_icons() {
         let f = Rc::new(Font::open(include_bytes!("icons.ttf"), 0, "icons", 1).unwrap());
         let face = Face { fams: vec![Rc::new(Family { fonts: vec![f.clone()] })], weight: 400, italic: false };
-        let run = |s: &str, letter: f32| { let t: Vec<u16> = s.encode_utf16().collect(); let mut v = vec![]; let r = Shaper::default().shape(&t, &Paint { size: 20., letter, ..Default::default() }, &face, Some(&mut v), None); (r.gs.iter().map(|g| g.g).collect::<Vec<_>>(), v.iter().filter(|a| **a > 0.).count()) };
+        let look = |s: &str, letter: f32, way: Way| { let t: Vec<u16> = s.encode_utf16().collect(); let mut v = vec![]; let r = Shaper::default().shape(&t, 0..t.len(), &Paint { size: 20., letter, ..Default::default() }, &face, Some(&mut v), way); (r.gs.iter().map(|g| g.g).collect::<Vec<_>>(), v.iter().filter(|a| **a > 0.).count()) };
+        let run = |s: &str, letter: f32| look(s, letter, Way::One(false));
         let (work, home) = (f.ng - 1, f.ng - 2);
         assert_eq!(run("home", 0.), (vec![home], 1));
         assert_eq!(run("home_work", 0.), (vec![work], 1));
@@ -889,12 +936,14 @@ mod tests {
         assert_eq!(run("work", 0.).0, [home]);
         assert_eq!(run("work", 0.1).0.len(), 4);
         assert_eq!(run("homehome", 0.).0, [home, home]);
+        // a view that runs from right to left asks the rules for all scripts, and they know these pictures, too
+        for (s, g) in [("home", home), ("home_work", work)] { assert_eq!(look(s, 0., Way::Look(Base::Right)), (vec![g], 1)); }
     }
     #[test]
     fn letters_next_to_letters() {
         let Some(f) = font("Roboto-Regular.ttf") else { return };
         let face = Face { fams: vec![Rc::new(Family { fonts: vec![f.clone()] })], weight: 400, italic: false };
-        let run = |s: &str, p: &Paint| { let t: Vec<u16> = s.encode_utf16().collect(); let mut v = vec![]; let r = Shaper::default().shape(&t, p, &face, Some(&mut v), None); assert_eq!(v.len(), t.len()); assert!((v.iter().sum::<f32>() - r.width).abs() < 0.01); (r, v) };
+        let run = |s: &str, p: &Paint| { let t: Vec<u16> = s.encode_utf16().collect(); let mut v = vec![]; let r = Shaper::default().shape(&t, 0..t.len(), p, &face, Some(&mut v), Way::One(false)); assert_eq!(v.len(), t.len()); assert!((v.iter().sum::<f32>() - r.width).abs() < 0.01); (r, v) };
         let p = Paint { size: 28., ..Default::default() };
         let g = |c: char| f.glyph(c as u32);
         // whole pixels each, unless somebody wants the truth
@@ -915,13 +964,13 @@ mod tests {
         // a sign makes one glyph with its letter if the font has it, and sits on it if not
         let (r, v) = run("e\u{301}x\u{301}\u{323}", &p);
         assert_eq!((r.gs[0].g, v[1], v[3], v[4]), (f.glyph(0xe9), 0., 0., 0.));
-        assert_eq!(r.gs.iter().map(|g| g.g).collect::<Vec<_>>(), [f.glyph(0xe9), g('x'), f.glyph(0x301), f.glyph(0x323)]);
+        assert_eq!(r.gs.iter().map(|g| g.g).collect::<Vec<_>>(), [f.glyph(0xe9), g('x'), f.glyph(0x323), f.glyph(0x301)]);
         assert!(r.gs[2].x > v[0] && r.gs[2].x < v[0] + v[2] + 14.);
         // small capitals are other glyphs
         assert_ne!(run("a", &Paint { features: Some(Rc::new(vec![(*b"smcp", 1)])), ..p.clone() }).0.gs[0].g, g('a'));
         // half a character
         let mut v = vec![];
-        let r = Shaper::default().shape(&[0xdc00, 65], &p, &face, Some(&mut v), None);
+        let r = Shaper::default().shape(&[0xdc00, 65], 0..2, &p, &face, Some(&mut v), Way::One(false));
         assert_eq!((r.gs[0].g, r.gs.len()), (f.glyph(0xfffd), 2));
     }
 }

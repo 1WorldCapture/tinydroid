@@ -28,7 +28,8 @@ fn hear(vm: &mut Vm, page: u32, m: &str) -> bool {
     // a picture: its bytes stay here
     let data = "\"data\":\"";
     if name == Some("Page.screencastFrame") || name.is_none() && m.get(..60.min(m.len())).map_or(false, |x| x.contains("\"result\":{\"data\":\"")) {
-        if let Some(a) = m.find(data).map(|i| i + data.len()) {
+        // (a page on paper begins with "%PDF" and is for Java)
+        if let Some(a) = m.find(data).map(|i| i + data.len()).filter(|a| !m[*a..].starts_with("JVBERi")) {
             let e = m[a..].find('"').map_or(m.len(), |i| a + i);
             let size = picture(vm, page, m[a..e].as_bytes());
             say(vm, &format!("{page} {}{size}{}", &m[..a], &m[e..]));

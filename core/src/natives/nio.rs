@@ -45,6 +45,29 @@ fn send(vm: &mut Vm, fd: i32, b: &[u8]) -> Result<usize, i32> { match net(vm, fd
 /// From there. 0 bytes are the end, EAGAIN: nothing yet
 fn recv(vm: &mut Vm, fd: i32, b: &mut [u8]) -> Result<usize, i32> { match net(vm, fd) { Some(h) => vm.host.net_recv(h, b, false).map(|r| r.0), None => { let r = vm.ext.files.read(fd, b, None, &mut |_| {}); if vm.ext.files.stirred { wake_io(vm); } r?.ok_or(EAGAIN) } } }
 
+/// (the server, the descriptor for who comes, his address goes into this array): 1, or -2 if nobody is there and it does not wait
+fn accept(vm: &mut Vm, server: Ref, new: Ref, who: Ref) -> NRes {
+    let fd = fd_int(vm, server);
+    // first the class, everything is done again if it is not ready
+    let c = vm.boot("Ljava/net/InetSocketAddress;");
+    let t = vm.t();
+    vm.ensure_init(t, c)?;
+    match vm.ext.files.unix_accept(fd, 0) {
+        Ok(Some(n)) => {
+            let k = vm.heap.class_of(new);
+            vm.heap.w32(new, vm.field_off(k, "descriptor"), n as u32);
+            let (ip, port) = vm.ext.files.tcp_end(n, true).unwrap_or(([127, 0, 0, 1], 0));
+            let o = vm.heap.new_obj(c);
+            let ip = inet(vm, None, &ip);
+            let m = vm.method(c, "<init>", "(Ljava/net/InetAddress;I)V");
+            Err(Trap::call(m, &[o, ip, port as u32]).then(|vm, st, _| { vm.heap.aset(st[1], 0, st[0]); Ok(1) }, &[o, who], 3))
+        }
+        Ok(None) if vm.ext.files.get(fd).is_ok_and(|f| !f.borrow().patient()) => Ok(-2i32 as u32 as u64),
+        Ok(None) => { let t = vm.t(); t.wake_at = u64::MAX; Err(Trap::Block(Wait::Io(fd, false))) }
+        Err(e) => refuse(vm, e),
+    }
+}
+
 pub fn register(n: &mut Nats) {
     n.class("Lsun/nio/fs/UnixNativeDispatcher;");
     n.n("init", |_, _| Ok(0)); // no *at functions: Java then uses plain paths
@@ -201,28 +224,7 @@ pub fn register(n: &mut Nats) {
     n.n("writev0", |vm, a| { let fd = fd_int(vm, a.r(0)); let b: Vec<u8> = parts(a).into_iter().flat_map(|(p, n)| unsafe { std::slice::from_raw_parts(p as *const u8, n) }.iter().copied()).collect(); let r = send(vm, fd, &b); some(vm, fd, r) });
     n.class("Lsun/nio/ch/ServerSocketChannelImpl;");
     n.n("initIDs", |_, _| Ok(0));
-    // (the server, the descriptor for who comes, his address goes into this array): 1, or -2 if nobody is there and it does not wait
-    n.n("accept0", |vm, a| {
-        let fd = fd_int(vm, a.r(1));
-        // first the class, everything is done again if it is not ready
-        let c = vm.boot("Ljava/net/InetSocketAddress;");
-        let t = vm.t();
-        vm.ensure_init(t, c)?;
-        match vm.ext.files.unix_accept(fd, 0) {
-            Ok(Some(n)) => {
-                let k = vm.heap.class_of(a.r(2));
-                vm.heap.w32(a.r(2), vm.field_off(k, "descriptor"), n as u32);
-                let (ip, port) = vm.ext.files.tcp_end(n, true).unwrap_or(([127, 0, 0, 1], 0));
-                let o = vm.heap.new_obj(c);
-                let ip = inet(vm, None, &ip);
-                let m = vm.method(c, "<init>", "(Ljava/net/InetAddress;I)V");
-                Err(Trap::call(m, &[o, ip, port as u32]).then(|vm, st, _| { vm.heap.aset(st[1], 0, st[0]); Ok(1) }, &[o, a.r(3)], 3))
-            }
-            Ok(None) if vm.ext.files.get(fd).is_ok_and(|f| !f.borrow().patient()) => Ok(-2i32 as u32 as u64),
-            Ok(None) => { let t = vm.t(); t.wake_at = u64::MAX; Err(Trap::Block(Wait::Io(fd, false))) }
-            Err(e) => refuse(vm, e),
-        }
-    });
+    n.n("accept0", |vm, a| accept(vm, a.r(1), a.r(2), a.r(3)));
     n.class("Lsun/nio/ch/SocketChannelImpl;");
     n.n("checkConnect", |vm, a| {
         let fd = fd_int(vm, a.r(0));
@@ -239,6 +241,31 @@ pub fn register(n: &mut Nats) {
         wait(vm, a.j(4), &mut |vm| { let mut c = 0; for i in 0..k { unsafe { let q = (p + i * 8) as *mut u32; let fd = *q as i32; let ev = *q.add(1) & 0xffff; let r = if fd < 0 { 0 } else { ready(vm, fd, ev) }; *q.add(1) = ev | r << 16; if r != 0 { c += 1; } } } c })
     });
     n.n("interrupt", |vm, a| { let _ = vm.ext.files.write(a.i(0), &[1], None); wake_io(vm); Ok(0) });
+
+    // ---- AsynchronousSocketChannel: threads that wait for an epoll ----
+    n.class("Lsun/nio/ch/EPoll;");
+    n.n("eventSize", |_, _| Ok(16)); n.n("eventsOffset", |_, _| Ok(0)); n.n("dataOffset", |_, _| Ok(8));
+    n.n("epollCreate", |vm, _| Ok(vm.ext.files.add(OpenFile { kind: FKind::Epoll(vec![]), pos: 0, flags: 0, path: String::new() }) as u64));
+    // (epoll, what to do, descriptor, events): an error number
+    n.n("epollCtl", |vm, a| { let r = crate::a64::proc::epoll_ctl(vm, a.i(0), a.u(1) as u64, a.i(2), a.u(3), a.u(2) as u64); wake_io(vm); Ok(r.err().unwrap_or(0) as u64) });
+    n.n("epollWait", |vm, a| {
+        let (fd, p, most) = (a.i(0), a.j(1) as usize, a.i(3).max(1) as usize);
+        wait(vm, -1, &mut |vm| { let l = crate::a64::proc::epoll_ready(vm, fd, most).unwrap_or_default(); for (i, (ev, d)) in l.iter().enumerate() { unsafe { ((p + i * 16) as *mut u32).write_unaligned(*ev); ((p + i * 16 + 8) as *mut u64).write_unaligned(*d); } } l.len() as u64 })
+    });
+    n.class("Lsun/nio/ch/EPollPort;");
+    n.n("socketpair", |vm, a| {
+        let q: [std::rc::Rc<std::cell::RefCell<std::collections::VecDeque<u8>>>; 2] = Default::default();
+        for i in 0..2 { let fd = vm.ext.files.add(OpenFile { kind: FKind::Chan(Some(q[i].clone()), Some(q[1 - i].clone())), pos: 0, flags: 2, path: String::new() }); vm.heap.w32(a.r(0), 8 + i as u32 * 4, fd as u32); }
+        Ok(0)
+    });
+    n.n("interrupt", |vm, a| { let _ = vm.ext.files.write(a.i(0), &[1], None); wake_io(vm); Ok(0) });
+    n.n("drain1", |vm, a| { let _ = vm.ext.files.read(a.i(0), &mut [0], None, &mut |_| {}); Ok(0) });
+    n.n("close0", |vm, a| { let _ = crate::a64::proc::close(vm, a.i(0)); wake_io(vm); Ok(0) });
+    n.class("Lsun/nio/ch/UnixAsynchronousServerSocketChannelImpl;");
+    n.n("initIDs", |_, _| Ok(0));
+    n.n("accept0", |vm, a| accept(vm, a.r(1), a.r(2), a.r(3)));
+    n.class("Lsun/nio/ch/UnixAsynchronousSocketChannelImpl;");
+    n.n("checkConnect", |vm, a| { let fd = a.i(0); let r = ready(vm, fd, 4); if r & 8 == 0 { return Ok(0); } let e = net(vm, fd).map_or(111, |h| vm.host.net_error(h)); refuse(vm, if e == 0 { 111 } else { e }) });
 
     // ---- java.net sockets ----
     n.class("Ljava/net/SocketInputStream;");

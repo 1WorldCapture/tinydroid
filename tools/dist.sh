@@ -2,7 +2,7 @@
 # dist.sh <image dir> <out.tar.xz>: the Linux version, ready to run, and beside it openjdk-classes-src.tar.gz, which has to go wherever the package goes
 set -e
 cd "$(dirname "$0")/.."; I=$(realpath $1); O=$(realpath -m $2); T=$(mktemp -d); D=$T/tinydroid-linux-x86_64
-bash tools/licences.sh "$I" "$(dirname "$O")"
+bash tools/licences.sh "$I" "$(dirname "$O")"; python3 -B tools/mkimage.py --world "$I"
 # a program with the switches for scripts, which the one for the package does not have
 cargo build --profile quick -p tinydroid
 # what belongs to this very version goes into the program, too (host/src/own.rs)
@@ -12,7 +12,7 @@ rm -rf target/own target/own.zip; mkdir -p target/own/system/framework target/ow
 cargo build --release -p tinydroid --no-default-features --config "target.x86_64-unknown-linux-gnu.rustflags=['--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry/src=/cargo']"
 mkdir -p $D
 cp target/release/tinydroid README.md LICENSE NOTICE $D/; cp -a "$I" $D/image
-cp target/tinydroid.dex $D/image/system/framework/; cp target/home.apk $D/image/system/app/; cp java/icu/translit66l.dat $D/image/$I18N/
+cp target/tinydroid.dex $D/image/system/framework/; cp target/home.apk $D/image/system/app/; cp java/icu/translit66l.dat $D/image/$I18N/; python3 -B tools/words.py $D/image
 # (an image that java.sh has not seen)
 python3 tools/arrange.py $D/image
 # the class index and what is known about the methods of the platform (core/src/facts.rs) are made on the first start, the latter in its pauses; ship them

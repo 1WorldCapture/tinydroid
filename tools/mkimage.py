@@ -3,6 +3,8 @@
 
   mkimage.py <sysroot> <out dir> --d8 path/to/d8.jar [--profile file] [--locales en,in] [--density 320] [--width 480] [--certs folder]
   mkimage.py --certs <image> [folder]      only add the root certificates that are missing to an image
+  mkimage.py --mend <image> <android.jar>  only add the pictures of old themes that are missing to an image
+  mkimage.py --world <image> [sysroot]     only add ICU's data of all other languages to an image; without a sysroot: say so if it is missing
 
 What it does, and why it makes the system small:
   * the platform code of 20 files becomes one set of DEX files, and within
@@ -10,7 +12,7 @@ What it does, and why it makes the system small:
     (arrange.py). With --profile, a file that the script command `profile`
     of a development build has written, so do the classes that ran
   * framework resources keep only the wanted languages and densities
-  * locale data (ICU) keeps only the wanted languages
+  * locale data (ICU) keeps the wanted languages in one file, all others lie in a second one that is only opened for them
   * fonts are reduced to the ones listed below
 Nothing is rewritten: every byte of code comes from the AOSP build. The
 sysroot comes from tools/dev/sysroot.py. NOTICE.txt in the image has the
@@ -87,8 +89,12 @@ class Pool:
         out = struct.pack('<HHIIIIII', 1, h, strs + len(body) + len(st), len(order), ns, s.flags & ~1, strs, strs + len(body) if ns else 0)
         return out + struct.pack('<%dI' % len(off), *off) + struct.pack('<%dI' % len(soff), *soff) + body + st, m
 
+def best(have, want):
+    """Orders densities: the wanted one, then the bigger ones, then the smaller ones"""
+    return have < want, abs(have - want)
+
 def prune_arsc(d, locales, density, width):
-    size = u32(d, 4); npk = u32(d, 8)
+    d = bytearray(d); size = u32(d, 4); npk = u32(d, 8)
     pool = Pool(d, 12); o = 12 + pool.size
     used = set(); pk = []
     def entries(c):
@@ -117,29 +123,34 @@ def prune_arsc(d, locales, density, width):
         chunks = []; p = o + hs
         while p < o + psz:
             t, cs = u16(d, p), u32(d, p + 4); chunks.append((t, p, cs)); p += cs
-        # for a density family (same type and otherwise same configuration) keep the best match
+        # for a density family (same type and otherwise same configuration) keep the best match of each entry: some pictures were never made for this density
         fam = {}
         for t, p, cs in chunks:
             if t == 0x201:
                 k = cfg(p)
-                if k['density'] not in (0, 0xffff, 0xfffe): fam.setdefault((d[p + 8], k['rest']), []).append(k['density'])
+                if k['density'] not in (0, 0xffff, 0xfffe): fam.setdefault((d[p + 8], k['rest']), []).append((best(k['density'], density), p))
+        gone = set()
+        for l in fam.values():
+            have = set()
+            for _, p in sorted(l):
+                n = u32(d, p + 12); at = p + u16(d, p + 2); mine = {e for e in range(n) if u32(d, at + e * 4) != 0xffffffff}
+                for e in mine & have: struct.pack_into('<I', d, at + e * 4, 0xffffffff)
+                if not mine - have: gone.add(p)
+                have |= mine
         keep = []
         for t, p, cs in chunks:
             if t == 0x201:
                 k = cfg(p); l = k['lang'].rstrip(b'\0').decode('latin1')
                 ok = k['mcc'] == 0 and (l == '' or l in locales) and not (l and k['country'].strip(b'\0') and k['country'] not in (b'US',))
                 if k['sw'] > width: ok = False
-                if ok and k['density'] not in (0, 0xffff, 0xfffe):
-                    ds = fam[(d[p + 8], k['rest'])]
-                    ok = k['density'] == density or density not in ds and k['density'] == min(ds, key=lambda x: (x < density, abs(x - density)))
-                if not ok: dropped += 1; continue
+                if not ok or p in gone: dropped += 1; continue
                 kept += 1
                 for v in values(p):
                     if d[v + 3] == 3: used.add(u32(d, v + 4))
             keep.append((t, p, cs))
         pk.append((o, hs, keep)); o += psz
     new, m = pool.cut(used)
-    d = bytearray(d); files = {pool.text(i) for i in used}
+    files = {pool.text(i) for i in used}
     out = b''
     for o, hs, keep in pk:
         body = b''
@@ -153,50 +164,114 @@ def prune_arsc(d, locales, density, width):
     print(f'  resources.arsc: {size >> 10} KiB -> {len(r) >> 10} KiB, {kept} type chunks kept, {dropped} dropped, {pool.n} -> {len(m)} strings')
     return r, files
 
-def prune_apk(src, dst, locales, density, width):
-    z = zipfile.ZipFile(src)
-    a, files = prune_arsc(z.read('resources.arsc'), locales, density, width)
+def pack_apk(z, dst, a, wanted, more=()):
+    """The files of an archive that are wanted, others besides, and resources.arsc"""
     with open(dst, 'wb') as f, zipfile.ZipFile(f, 'w') as o:
         def put(n, b, stored):
             i = zipfile.ZipInfo(n, (2009, 1, 1, 0, 0, 0)); i.compress_type = zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED
             if stored: i.extra = b'\0' * ((-(f.tell() + 30 + len(n))) % 4)
             o.writestr(i, b)
         n = 0
-        for i in z.infolist():
-            if i.filename == 'resources.arsc': continue
-            if i.filename.startswith('res/') and i.filename not in files: continue
-            if i.filename.startswith('META-INF/'): continue
-            put(i.filename, z.read(i.filename), i.compress_type == 0 and i.filename.endswith(('.png', '.jpg', '.ogg', '.webp'))); n += 1
+        for y, l in [(z, z.infolist()), *more]:
+            for i in l:
+                if i.filename == 'resources.arsc' or i.filename.startswith('META-INF/') or not wanted(i.filename): continue
+                put(i.filename, y.read(i.filename), i.compress_type == 0 and i.filename.endswith(('.png', '.jpg', '.ogg', '.webp'))); n += 1
         put('resources.arsc', a, True)
-    print(f'  {os.path.basename(dst)}: {os.path.getsize(src) >> 10} KiB -> {os.path.getsize(dst) >> 10} KiB, {n + 1} of {len(z.infolist())} files')
+    return n + 1
 
-def prune_icu(src, dst, locales):
+def prune_apk(src, dst, locales, density, width):
+    z = zipfile.ZipFile(src)
+    a, files = prune_arsc(z.read('resources.arsc'), locales, density, width)
+    n = pack_apk(z, dst, a, lambda f: not f.startswith('res/') or f in files)
+    print(f'  {os.path.basename(dst)}: {os.path.getsize(src) >> 10} KiB -> {os.path.getsize(dst) >> 10} KiB, {n} of {len(z.infolist())} files')
+
+DRAWABLE = 8
+def drawables(d):
+    """The names of all pictures by their number, and for each the files with their densities"""
+    pool = Pool(d, 12); o = 12 + pool.size; keys = Pool(d, o + u32(d, o + 276)); names, files, last, p = {}, {}, 0, o + u16(d, o + 2)
+    while p < o + u32(d, o + 4):
+        if u16(d, p) == 0x201 and d[p + 8] == DRAWABLE:
+            last = p
+            for e in range(u32(d, p + 12)):
+                v = u32(d, p + u16(d, p + 2) + e * 4)
+                if v == 0xffffffff: continue
+                v += p + u32(d, p + 16); k = u32(d, v + 4); names[e] = keys.text(k)
+                # nothing but a density is said about it
+                if not any(d[p + 24:p + 34]) and not any(d[p + 36:p + 44]) and d[v + 11] == 3: files.setdefault(names[e], []).append((u16(d, p + 34), pool.text(u32(d, v + 12))))
+        p += u32(d, p + 4)
+    return pool, o, keys, names, files, last
+
+def mend_apk(path, sdk, density=320):
+    """An image that was made before each picture was looked at alone lacks those that exist in other densities only. The numbers are there and lead to nothing: an app falls
+    when a theme names one. The library that apps are compiled with (android.jar) has the pictures; which number is whose follows from the order of the names."""
+    z, y = zipfile.ZipFile(path), zipfile.ZipFile(sdk); d = bytearray(z.read('resources.arsc'))
+    pool, o, keys, names, _, last = drawables(d); _, _, _, theirs, files, _ = drawables(y.read('resources.arsc'))
+    n = u32(d, last + 12); lost = set(files) - set(names.values()); found = {}; e = 0
+    while e < n:
+        if e in names: e += 1; continue
+        k = e
+        while k < n and k not in names: k += 1
+        # numbers that are public are the same in both; the others are in the order of the alphabet
+        l = [theirs.get(i) for i in range(e, k)]
+        if not all(x in lost for x in l): l = sorted(x for x in lost if names.get(e - 1, '') < x < names.get(k, '~'))
+        if len(l) == k - e: found.update(zip(range(e, k), l))
+        e = k
+    if not found: return
+    index = {keys.text(i): i for i in range(keys.n)}; by = {}; add = []; first = pool.n
+    for e, x in found.items():
+        if x not in index: continue
+        w, f = min(files[x], key=lambda q: best(q[0], density)); b = f.encode()
+        by.setdefault(w, []).append((e, index[x], pool.n)); add.append(f)
+        pool.raw.append(bytes([len(f), len(b)]) + b + b'\0' if pool.utf8 else struct.pack('<H', len(f)) + f.encode('utf-16le') + b'\0\0'); pool.n += 1
+    new, m = pool.cut(range(pool.n)); assert all(m[i] == i for i in range(pool.n))
+    out = b''; hs = u16(d, last + 2)
+    for w, l in sorted(by.items()):
+        at = [0xffffffff] * n; body = b''
+        for e, k, v in l: at[e] = len(body); body += struct.pack('<HHIHBBI', 8, 0, k, 8, 0, 3, v)
+        h = bytearray(d[last:last + hs]); h[9] = 0; h[24:hs] = bytes(hs - 24); struct.pack_into('<H', h, 34, w); struct.pack_into('<H', h, 44, 4)
+        struct.pack_into('<I', h, 4, hs + n * 4 + len(body)); struct.pack_into('<II', h, 12, n, hs + n * 4); out += bytes(h) + struct.pack(f'<{n}I', *at) + body
+    end = last + u32(d, last + 4); p = d[o:end] + out + d[end:]; struct.pack_into('<I', p, 4, u32(d, o + 4) + len(out))
+    a = struct.pack('<HHII', 2, 12, 12 + len(new) + len(p), u32(d, 8)) + new + bytes(p)
+    add = set(add); pack_apk(z, path + '.new', a, lambda f: True, [(y, [i for i in y.infolist() if i.filename in add])]); os.replace(path + '.new', path)
+    print(f'  {os.path.basename(path)}: {len(add)} pictures that were missing')
+
+def icu_items(src):
+    """ICU's data file: what is in front of the list, and the parts with their names"""
     d = open(src, 'rb').read()
     hs = u16(d, 0); n = u32(d, hs)
     ent = [(u32(d, hs + 4 + i * 8), u32(d, hs + 8 + i * 8)) for i in range(n)]
     def name(o): e = d.index(0, hs + o); return d[hs + o:e].decode()
     items = [(name(a), hs + b) for a, b in ent]
-    ends = [items[i + 1][1] if i + 1 < n else len(d) for i in range(n)]
-    want = set(locales) | {'id', 'root', 'res_index', 'pool', 'supplementalData', 'en', 'en_US', 'en_US_POSIX', 'en_001', 'id_ID', 'in', 'in_ID'}
-    keep = []
-    for (nm, o), e in zip(items, ends):
-        p = nm.split('/', 1)[1]; b = p.split('/')[-1]
-        # what is in translit/ comes from java/icu (tools/dev/java.sh), so that older images get it, too
-        if p.startswith('translit/') or p.startswith('rbnf/') and b[:-4] not in want: continue
-        if p.startswith('coll/') and b[:-4] not in want and b != 'ucadata.icu': continue
-        if b.endswith('.res'):
-            s = b[:-4]
-            if re.fullmatch(r'[a-z]{2,3}(_[A-Za-z0-9]+)*', s) and s not in want: continue
-        if b.endswith('.cnv') or b.endswith('.dict') or b in ('cns-11643-1992.cnv',): continue
-        keep.append((nm, d[o:e]))
-    names = b''.join(k.encode() + b'\0' for k, _ in keep)
+    return d[:hs], [(nm, d[o:items[i + 1][1] if i + 1 < n else len(d)]) for i, (nm, o) in enumerate(items)]
+def icu_write(dst, head, keep):
+    hs = len(head); names = b''.join(k.encode() + b'\0' for k, _ in keep)
     toc = 4 + 8 * len(keep); base = toc + len(names); base += -(hs + base) % 16
-    t = struct.pack('<I', len(keep)); no = toc; do = base; blob = b''
+    t = struct.pack('<I', len(keep)); no = toc; do = base; blob = []; at = 0
     for k, b in keep:
-        t += struct.pack('<II', no, do + len(blob)); no += len(k) + 1; blob += b + b'\0' * (-len(b) % 16)
-    out = d[:hs] + t + names; out += b'\0' * (hs + base - len(out)) + blob
-    open(dst, 'wb').write(out)
-    print(f'  icu data: {len(d) >> 10} KiB -> {len(out) >> 10} KiB, {len(keep)} of {n} items')
+        t += struct.pack('<II', no, do + at); no += len(k) + 1; b += b'\0' * (-len(b) % 16); blob.append(b); at += len(b)
+    out = head + t + names; out += b'\0' * (hs + base - len(out)) + b''.join(blob)
+    open(dst, 'wb').write(out); return len(out)
+def icu_first(p, locales):
+    """Is this part of ICU's data in the first file, which has what every device needs? None: in neither"""
+    b = p.split('/')[-1]; want = set(locales) | {'id', 'root', 'res_index', 'pool', 'supplementalData', 'en', 'en_US', 'en_US_POSIX', 'en_001', 'id_ID', 'in', 'in_ID'}
+    # what is in translit/ comes from java/icu (tools/dev/java.sh), old encodings from core/src/natives/charset.bin
+    if p.startswith('translit/') or b.endswith('.cnv'): return None
+    if b.endswith('.dict'): return False
+    if p.startswith('rbnf/') or p.startswith('coll/') and b != 'ucadata.icu': return b[:-4] in want
+    return not b.endswith('.res') or not re.fullmatch(r'[a-z]{2,3}(_[A-Za-z0-9]+)*', b[:-4]) or b[:-4] in want
+def prune_icu(src, dst, locales):
+    h, all = icu_items(src); keep = [x for x in all if icu_first(x[0].split('/', 1)[1], locales)]
+    print(f'  icu data: {os.path.getsize(src) >> 10} KiB -> {icu_write(dst, h, keep) >> 10} KiB, {len(keep)} of {len(all)} items')
+def icu_file(root):
+    """ICU's data in a sysroot or in an image"""
+    f = next((os.path.join(r, x) for r, _, fs in os.walk(os.path.join(root, 'apex')) for x in fs if x.startswith('icudt') and x.endswith('.dat')), None)
+    return f or sys.exit(f'there is no data of ICU in {root}')
+def world_icu(image, sysroot=None):
+    """Every other language, in a file of its own beside the first one. It is mapped, so only the pages of the languages in use are ever read."""
+    f = icu_file(image); dst = os.path.join(os.path.dirname(f), os.path.basename(f).replace('icudt', 'world'))
+    if not sysroot: return os.path.exists(dst) or sys.exit(f'{image} knows only English and Indonesian. For all languages: tools/mkimage.py --world {image} SYSROOT, or tools/dev/siapkan.sh, which fetches one and does that')
+    h, all = icu_items(icu_file(sysroot)); keep = [x for x in all if icu_first(x[0].split('/', 1)[1], ['en', 'in']) is False]
+    print(f'  icu data of other languages: {icu_write(dst, h, keep) >> 10} KiB, {len(keep)} items')
 
 def der(d, o):
     """Kind, start and end of the DER value at o"""
@@ -254,6 +329,8 @@ def notices(S, out):
 def main():
     a = sys.argv[1:]; opt = {}
     if a[:1] == ['--certs']: return add_certs(os.path.join(a[1], 'system/etc/security/cacerts'), a[2] if len(a) > 2 else MOZILLA)
+    if a[:1] == ['--mend']: return mend_apk(os.path.join(a[1], 'system/framework/framework-res.apk'), a[2])
+    if a[:1] == ['--world']: return world_icu(*a[1:3])
     pos = []
     while a:
         x = a.pop(0)
@@ -281,9 +358,7 @@ def main():
                 seen.add(n); o.writestr(zipfile.ZipInfo(n, (2009, 1, 1, 0, 0, 0)), z.read(n), zipfile.ZIP_DEFLATED)
         print(f'  {len(seen)} resources of the class path')
     print('resources'); prune_apk(os.path.join(S, 'system/framework/framework-res.apk'), P('system/framework/framework-res.apk'), loc, den, wid)
-    icu = 'apex/com.android.i18n/etc/icu'
-    f = next((os.path.join(r, x) for r, _, fs in os.walk(os.path.join(S, 'apex')) for x in fs if x.startswith('icudt') and x.endswith('.dat')), None)
-    rel = os.path.relpath(f, S); os.makedirs(os.path.dirname(P(rel)), exist_ok=True); prune_icu(f, P(rel), loc)
+    f = icu_file(S); rel = os.path.relpath(f, S); os.makedirs(os.path.dirname(P(rel)), exist_ok=True); prune_icu(f, P(rel), loc); world_icu(out, S)
     print('fonts'); x = open(os.path.join(S, 'system/etc/fonts.xml')).read()
     def fam(m):
         b = m.group(0)
@@ -321,4 +396,4 @@ def main():
     print('licences'); notices(S, out)
     tot = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(out) for f in fs if not os.path.islink(os.path.join(r, f)))
     print(f'image: {tot >> 20} MiB in {out}')
-main()
+if __name__ == "__main__": main()

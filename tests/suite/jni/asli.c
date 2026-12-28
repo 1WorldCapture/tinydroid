@@ -522,3 +522,78 @@ int Java_id_tinydroid_suite_Asli_pautan(void *env, void *cls, void *dir) {
     OK(unlink("dua") == 0 && access("satu", 0) == 0 && access("dua", 0) == -1); chdir(old);
     return n;
 }
+
+/** The list of fonts for code that draws its own text: how many are in it that cannot be opened */
+int Java_id_tinydroid_suite_Asli_huruf(void **env, void *cls) {
+    static char b[1 << 16], path[256];
+    int f = open("/system/etc/fonts.xml", 0), n = 0, bad = 0;
+    for (long k; n < sizeof b - 1 && (k = read(f, b + n, sizeof b - 1 - n)) > 0; ) n += k;
+    close(f);
+    if (n < 100) return -1;
+    for (int i = 0; i + 7 < n; i++) {
+        if (b[i] != '<' || b[i + 1] != '/' || b[i + 2] != 'f' || b[i + 3] != 'o' || b[i + 6] != '>') continue;
+        int a = i; while (b[a - 1] != '>') a--;
+        while (b[a] <= ' ') a++;
+        b[i] = 0; snprintf(path, sizeof path, "/system/fonts/%s", b + a);
+        char h[4]; int g = open(path, 0); if (g < 0 || read(g, h, 4) != 4) bad++; if (g >= 0) close(g);
+    }
+    return bad;
+}
+
+/** What the VM of Dart does in a debug build, and other engines that make code while they run: code is written, runs often, and is changed in place. The place that is wrong, or 0. */
+int memfd_create(const char *, unsigned), ftruncate(int, long);
+static volatile int patched;
+static int (*volatile jitted)(int);
+static unsigned *volatile spot;
+static void *patcher(void *x) { usleep(20000); spot[1] = 0x11000000 | 9 << 10; fresh(spot + 1); __atomic_store_n(&patched, 1, 5); return 0; }
+#define ADD(n) (0x11000000 | (n) << 10)
+int Java_id_tinydroid_suite_Asli_tulis(void **env, void *cls) {
+    // write, then only run: what ran a hundred thousand times is translated
+    unsigned *p = mmap(0, 4096, 3, 0x22, -1, 0);
+    for (int k = 1; k < 40; k++) {
+        if (mprotect(p, 4096, 3)) return 1;
+        p[0] = 0xd503201f; p[1] = ADD(k); p[2] = 0xd65f03c0;
+        if (mprotect(p, 4096, 5)) return 2;
+        for (int i = 0; i < 3; i++) fresh(p + i);
+        int (*f)(int) = (void *)p; long s = 0;
+        for (int i = 0; i < 3000; i++) s += f(i);
+        if (s != 3000l * 2999 / 2 + 3000l * k) return 100 + k;
+    }
+    // written while it may run, and only the cache is told
+    unsigned *q = mmap(0, 4096, 7, 0x22, -1, 0);
+    if (q == (void *)-1) return 3;
+    q[0] = 0xd503201f; q[2] = 0xd65f03c0;
+    for (int k = 1; k < 40; k++) { q[1] = ADD(k); fresh(q); fresh(q + 1); fresh(q + 2); int (*f)(int) = (void *)q; long s = 0; for (int i = 0; i < 3000; i++) s += f(0); if (s != 3000l * k) return 200 + k; }
+    // one memory in two places: written here, run there
+    int fd = memfd_create("jit", 1); if (fd < 0 || ftruncate(fd, 4096)) return 4;
+    unsigned *w = mmap(0, 4096, 3, 1, fd, 0), *r = mmap(0, 4096, 5, 1, fd, 0); close(fd);
+    if (w == (void *)-1 || r == (void *)-1) return 5;
+    w[0] = 0xd503201f; w[2] = 0xd65f03c0;
+    for (int k = 1; k < 40; k++) { w[1] = ADD(k); for (int i = 0; i < 3; i++) fresh(r + i); int (*f)(int) = (void *)r; long s = 0; for (int i = 0; i < 3000; i++) s += f(0); if (s != 3000l * k) return 300 + k; }
+    // another thread changes what this one is running all the time
+    if (mprotect(p, 4096, 7)) return 7; p[1] = ADD(5); fresh(p + 1); spot = p; jitted = (void *)p; patched = 0;
+    long t; pthread_create(&t, 0, patcher, p);
+    while (!__atomic_load_n(&patched, 5)) { int k = jitted(0); if (k != 5 && k != 9) return 400 + k; }
+    pthread_join(t, 0); if (jitted(0) != 9) return 6;
+    // a call that is turned to another function, as an inline cache does
+    q[0] = 0x14000004; q[4] = 0x52800020; q[5] = 0xd65f03c0; q[8] = 0x52800040; q[9] = 0xd65f03c0; for (int i = 0; i < 10; i++) fresh(q + i);
+    for (int k = 0; k < 40; k++) { q[0] = 0x14000000 | (k & 1 ? 8 : 4); fresh(q); int (*f)(int) = (void *)q; for (int i = 0; i < 500; i++) if (f(0) != 1 + (k & 1)) return 500 + k; }
+    munmap(p, 4096); munmap(q, 4096); munmap(w, 4096); munmap(r, 4096);
+    return 0;
+}
+
+/** Names asked for one network, as Cronet does: the answer has to be there when it says that all is well. The step that is wrong, or 0. */
+struct found { int flags, family, type, protocol; unsigned len; char *name; void *addr; struct found *next; };
+void *dlopen(const char *, int), *dlsym(void *, const char *);
+int Java_id_tinydroid_suite_Asli_jaringan(void **env, void *cls) {
+    void *a = dlopen("libandroid.so", 2), *l = dlopen("libc.so", 2);
+    int (*ask)(u64, const char *, const char *, const struct found *, struct found **) = dlsym(a, "android_getaddrinfofornetwork"), (*bind)(u64, int) = dlsym(a, "android_setsocknetwork");
+    void (*done)(struct found *) = dlsym(l, "freeaddrinfo");
+    if (!ask || !bind || !done) return 1;
+    struct found want = { 4, 2, 1, 6 }, *r = (void *)1;
+    if (ask(0, "10.1.2.3", "443", &want, &r)) return 2;
+    if (r == (void *)1 || !r || r->family != 2 || r->type != 1 || r->len != 16) return 3;
+    unsigned char *b = r->addr; if (b[2] != 1 || b[3] != 187 || b[4] != 10 || b[5] != 1 || b[6] != 2 || b[7] != 3) return 4;
+    done(r);
+    return ask(0, "not a number", 0, &want, &r) == 8 ? 0 : 5;
+}

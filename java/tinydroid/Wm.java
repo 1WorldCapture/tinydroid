@@ -15,7 +15,7 @@ public abstract class Wm extends IWindowManager.Stub {
     static Wm get() { if (me == null) me = Sys.implement(Wm.class); return me; }
 
     static class Win {
-        IWindow client; Id id; WindowManager.LayoutParams a; Win parent; InputChannel in; SurfaceControl sc; final Rect frame = new Rect(); final android.graphics.Point told = new android.graphics.Point(); int reqW, reqH, vis = View.GONE, order, rank; boolean drawn; InsetsState wants; IBinder app;
+        IWindow client; Id id; WindowManager.LayoutParams a; Win parent; InputChannel in; SurfaceControl sc; final Rect frame = new Rect(); final android.graphics.Point told = new android.graphics.Point(); int reqW, reqH, vis = View.GONE, order, rank; boolean drawn; Splash splash; InsetsState wants; IBinder app;
         boolean shown() { return sc != null && vis == View.VISIBLE && (parent == null || parent.shown()); }
         int z() { return parent == null ? rank * 100 : parent.z() + sub(a.type); }
     }
@@ -545,6 +545,23 @@ public abstract class Wm extends IWindowManager.Stub {
         if (w.focus != null) Sys.send(w.focus.in, new KeyEvent(SystemClock.uptimeMillis(), s, KeyCharacterMap.VIRTUAL_KEYBOARD, 0));
     }
 
+    /** The host's input method works on this; "" when it has given up or begins. Its list of words opens beside the caret, so the host hears where that is. */
+    static void compose(String s) { Misc.Ime.compose(s); new Handler(Looper.getMainLooper()).post(Wm::caret); }
+    private static void caret() {
+        Win w = get().focus;
+        if (w == null) return;
+        for (View r : WindowManagerGlobal.getInstance().getWindowViews()) {
+            View v = r.hasWindowFocus() ? r.findFocus() : null;
+            if (v == null) continue;
+            Rect f = new Rect(); int[] at = new int[2];
+            // for a field with text that is the line where the caret stands
+            v.getFocusedRect(f); v.getLocationOnScreen(at);
+            // which is where the letters begin, on whichever side
+            Sys.host("caret " + (at[0] + f.left - v.getScrollX()) + " " + (at[1] + f.top - v.getScrollY()) + " " + (at[0] + f.right - v.getScrollX()) + " " + (at[1] + f.bottom - v.getScrollY()));
+            return;
+        }
+    }
+
     // ---- IWindowManager ----
     public IWindowSession openSession(IWindowSessionCallback cb) { if (session == null) { session = Sys.implement(Session.class); session.wm = this; } return session; }
     public float getAnimationScale(int w) { return 1f; }
@@ -589,6 +606,7 @@ public abstract class Wm extends IWindowManager.Stub {
             if (w == null) return;
             for (Win k : new ArrayList<>(wm.wins)) if (k.parent == w) remove(k.client);
             wm.wins.remove(w);
+            if (w.splash != null) w.splash.end();
             try (SurfaceControl.Transaction t = new SurfaceControl.Transaction()) { if (w.sc != null) t.remove(w.sc); wm.dim(t); t.apply(); }
             w.sc = null;
             if (wm.touch == w) wm.touch = null;
@@ -619,10 +637,12 @@ public abstract class Wm extends IWindowManager.Stub {
                 w.told.set(w.frame.width(), w.frame.height());
                 out.copyFrom(w.sc, "relayout");
             } else {
+                if (w.splash != null) w.splash.end();
                 if (w.sc != null) { try (SurfaceControl.Transaction t = new SurfaceControl.Transaction()) { t.hide(w.sc); t.remove(w.sc); t.apply(); } w.sc = null; res |= WindowManagerGlobal.RELAYOUT_RES_SURFACE_CHANGED; }
                 out.release();
             }
             wm.place(w);
+            if (vis == View.VISIBLE && !w.drawn && w.splash == null && w.a.type == WindowManager.LayoutParams.TYPE_BASE_APPLICATION) Splash.begin(w);
             frame.set(w.frame);
             ci.setEmpty(); vi.setEmpty(); si.setEmpty();
             back.set(w.frame);
@@ -636,7 +656,7 @@ public abstract class Wm extends IWindowManager.Stub {
             if (w == wm.focus) wm.appearance(w);
             return res;
         }
-        public void finishDrawing(IWindow c, SurfaceControl.Transaction t) { Win w = wm.of(c); if (w == null) return; if (Atm.get().front(owner(w))) Sys.host("seen"); Atm.get().drawn(owner(w)); if (!w.drawn) { w.drawn = true; Sys.host("drawn " + w.a.getTitle()); } }
+        public void finishDrawing(IWindow c, SurfaceControl.Transaction t) { Win w = wm.of(c); if (w == null) return; if (Atm.get().front(owner(w))) Sys.host("seen"); Atm.get().drawn(owner(w)); if (!w.drawn) { w.drawn = true; if (w.splash != null) w.splash.end(); Sys.host("drawn " + w.a.getTitle()); } }
         public void insetsModified(IWindow c, InsetsState s) { Win w = wm.of(c); if (w == null) return; w.wants = new InsetsState(s, true); if (w == wm.holder) wm.hideBar(!s.getSourceOrDefaultVisibility(InsetsState.ITYPE_STATUS_BAR)); }
         public void getDisplayFrame(IWindow c, Rect r) { r.set(wm.screen()); }
         public boolean getInTouchMode() { return wm.fingers; }

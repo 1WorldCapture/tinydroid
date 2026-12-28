@@ -10,7 +10,7 @@ own; ok "and then somebody has" "grep -q 'accounts: 1 Tetap Ada pass-w0rd \"é\"
 ok "nobody else can read them" "[ \$(stat -c %a $T/d/data/system/akun-aplikasi) = 600 ]"
 # settings and files that only an older version knew: nobody says a word about them, and nobody throws them away
 printf 'google=1\ntoko=1\n' > $T/d/data/system/setelan; echo lama > $T/d/data/system/akun; own
-ok "what an older version has left" "grep -q 'accounts: 1 Tetap Ada ' $T/log && ! grep -qiE 'google|toko' $T/log && [ \"\$(cat $T/d/data/system/setelan $T/d/data/system/akun | xargs)\" = 'google=1 toko=1 lama' ]"
+ok "what an older version has left" "grep -q 'accounts: 1 Tetap Ada ' $T/log && ! grep -qiE 'google|toko' $T/log && [ \"\$(grep -xE 'google=1|toko=1' $T/d/data/system/setelan | xargs) \$(cat $T/d/data/system/akun)\" = 'google=1 toko=1 lama' ]"
 # an app that falls ends, even if what it fell with cannot be printed
 $B --sys $I --data $T/e --log 4 --prop debug.fall=1 target/suite.apk --script "wait 6000; say still there" > $T/log 2>&1
 ok "an app that falls ends" "grep -q '^exit 10' $T/log && ! grep -q 'still there' $T/log"

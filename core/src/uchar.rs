@@ -22,15 +22,16 @@ impl Table {
     }
 }
 /// `kinds`: kind and number. `more`: where the bits of a character are among `words`. `odd`: characters whose cases are not one step apart
-struct Icu { kinds: Table, more: Table, words: (&'static [u8], usize), ways: Table, /* characters that turn into another one from right to left, and how many */ turned: (&'static [u8], usize, usize), cases: Table, odd: (&'static [u8], usize) }
+struct Icu { kinds: Table, more: Table, words: (&'static [u8], usize), /* scripts of characters that several use */ exts: usize, ways: Table, /* characters that turn into another one from right to left, and how many */ turned: (&'static [u8], usize, usize), cases: Table, odd: (&'static [u8], usize) }
 static ICU: OnceLock<Icu> = OnceLock::new();
 /// `dat`: ICU's data file
 pub fn open(dat: &'static [u8]) -> Option<()> {
-    let of = |n: &str| { let d = crate::natives::names::item(dat, n)?; Some((d, w16(d, 0))) };
+    let _ = DATA.set(dat);
+    let of = |n: &str| { let d = crate::natives::bundle::item(dat, n)?; Some((d, w16(d, 0))) };
     let ((p, h), (b, i), (c, j)) = (of("uprops.icu")?, of("ubidi.icu")?, of("ucase.icu")?);
     let at = |k: usize| h + w32(p, h + k * 4) * 4;
     let (ways, cases) = (i + w32(b, i) * 4, j + w32(c, j) * 4);
-    let _ = ICU.set(Icu { kinds: Table::new(p, h + 64), more: Table::new(p, at(3)), words: (p, at(4)), ways: Table::new(b, ways), turned: (b, ways + w32(b, i + 8), w32(b, i + 12)), cases: Table::new(c, cases), odd: (c, cases + w32(c, j + 8)) });
+    let _ = ICU.set(Icu { kinds: Table::new(p, h + 64), more: Table::new(p, at(3)), words: (p, at(4)), exts: at(6), ways: Table::new(b, ways), turned: (b, ways + w32(b, i + 8), w32(b, i + 12)), cases: Table::new(c, cases), odd: (c, cases + w32(c, j + 8)) });
     Some(())
 }
 
@@ -93,8 +94,13 @@ pub fn numeric(c: u32) -> i32 {
 pub fn way(c: u32) -> u8 {
     let Some(i) = ICU.get() else { return match c { 48..=57 => 3, 32 => 12, 0x590..=0x5ff => 1, 0x600..=0x7bf => 2, _ if kind(c) < 6 => 0, _ => 13 } };
     if kind(c) == 0 { return 255; }
-    [0, 1, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 2, 16, 17, 18, 8, 9, 21, 19, 20, 22].get(i.ways.get(c) & 31).copied().unwrap_or(255)
+    WAYS[(i.ways.get(c) & 31).min(22)]
 }
+const WAYS: [u8; 23] = [0, 1, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 2, 16, 17, 18, 8, 9, 21, 19, 20, 22];
+/// The same for characters that do not exist yet, too: they run as those around them will
+pub fn run(c: u32) -> u8 { match ICU.get() { Some(i) => WAYS[(i.ways.get(c) & 31).min(22)], None => way(c) } }
+/// 1 for a bracket that opens, 2 for one that closes
+pub fn bracket(c: u32) -> u8 { ICU.get().map_or(0, |i| (i.ways.get(c) >> 8 & 3) as u8) }
 /// The same in ICU's own numbers, that is what the class Character of Android asks for and translates itself
 pub fn way_icu(c: u32) -> u8 { ICU.get().map_or(0, |i| i.ways.get(c) as u8 & 31) }
 pub fn mirrored(c: u32) -> bool { match ICU.get() { Some(i) => i.ways.get(c) >> 12 & 1 != 0, None => c < 128 && b"()<>[]{}".contains(&(c as u8)) } }
@@ -111,6 +117,8 @@ pub fn joins(c: u32) -> u8 { ICU.get().map_or(0, |i| [0, 2, 2, 0, 1, 3, 0, 0][i.
 
 /// 0 none, 1 small, 2 capital, 3 title
 pub fn case(c: u32) -> u8 { match ICU.get() { Some(i) => i.cases.get(c) as u8 & 3, None => match kind(c) { 2 => 1, 1 => 2, k => (k == 3) as u8 * 3 } } }
+/// Marks and the like, which are looked past when the letters beside something count
+pub fn ignorable(c: u32) -> bool { ICU.get().map_or(false, |i| i.cases.get(c) & 4 != 0) }
 /// `to`: 0 small, 2 capital, 3 title
 fn turn(c: u32, to: usize) -> u32 {
     let Some(i) = ICU.get() else { return char::from_u32(c).map_or(c, |x| if to == 0 { one(x.to_lowercase(), c) } else { one(x.to_uppercase(), c) }) };
@@ -127,6 +135,109 @@ fn one(mut i: impl ExactSizeIterator<Item = char>, c: u32) -> u32 { if i.len() =
 pub fn lower(c: u32) -> u32 { if c < 128 { (c as u8).to_ascii_lowercase() as u32 } else { turn(c, 0) } }
 pub fn upper(c: u32) -> u32 { if c < 128 { (c as u8).to_ascii_uppercase() as u32 } else { turn(c, 2) } }
 pub fn title(c: u32) -> u32 { if c < 128 { (c as u8).to_ascii_uppercase() as u32 } else { turn(c, 3) } }
+
+/// Another kind of table that ICU has, with a number for every character; `last`: how many entries it has, `high`: where one number holds for all that follow
+#[derive(Clone, Copy)]
+struct Trie { d: &'static [u8], ix: usize, data: usize, wide: bool, high: u32, last: usize, small: bool }
+impl Trie {
+    fn new(d: &'static [u8], t: usize) -> Trie { let o = w16(d, t + 4); let n = w16(d, t + 6); Trie { d, ix: t + 16, data: t + 16 + n * 2, wide: o & 7 == 0, high: (w16(d, t + 14) as u32) << 9, last: (o & 0xf000) << 4 | w16(d, t + 8), small: o >> 6 & 3 != 0 } }
+    fn get(&self, c: u32) -> usize {
+        let ix = |i: usize| w16(self.d, self.ix + i * 2);
+        let c = c as usize;
+        let i = if c < if self.small { 0x1000 } else { 0x10000 } { ix(c >> 6) + (c & 63) } else if c as u32 >= self.high { self.last - 2 } else {
+            let b = ix(ix((c >> 14) + if self.small { 64 } else { 1020 }) + (c >> 9 & 31));
+            let k = c >> 4 & 31;
+            (if b & 0x8000 == 0 { ix(b + k) } else { let b = (b & 0x7fff) + (k & !7) + (k >> 3); let k = k & 7; ix(b) << (2 + 2 * k) & 0x30000 | ix(b + 1 + k) }) + (c & 15)
+        };
+        if self.wide { w16(self.d, self.data + i * 2) } else { crate::mem::at(self.d, self.data + i, 1); self.d[self.data + i] as usize }
+    }
+}
+/// What is only asked for scripts that need more than one letter behind the other. `form`: how letters are put together and taken apart (nfc.nrm): its table, where the lists are, and the numbers that
+/// part the kinds from each other. `india`: which part of a syllable a sign is, and on which side of the letter it stands (ulayout.icu)
+struct More { form: Trie, list: usize, maybe: usize, lim: [usize; 5], d: &'static [u8], place: Trie, role: Trie }
+static MORE: OnceLock<Option<More>> = OnceLock::new();
+static DATA: OnceLock<&'static [u8]> = OnceLock::new();
+fn more() -> Option<&'static More> {
+    MORE.get_or_init(|| {
+        let dat = *DATA.get()?;
+        let of = |n: &str| { let d = crate::natives::bundle::item(dat, n)?; Some((d, w16(d, 0))) };
+        let ((n, h), (l, i)) = (of("nfc.nrm")?, of("ulayout.icu")?);
+        let ix = |k: usize| w32(n, h + k * 4);
+        // yes and no, no and no, their end, maybe, and those of the first that have no list
+        let lim = [ix(10), ix(11), ix(12), ix(13), ix(14)];
+        let maybe = h + ix(1);
+        Some(More { form: Trie::new(n, h + ix(0)), maybe, list: maybe + (0xfc00 - lim[3]), lim, d: n, place: Trie::new(l, i + w32(l, i) * 4), role: Trie::new(l, i + w32(l, i + 4)) })
+    }).as_ref()
+}
+/// The order of marks on one letter: 0 for everything that is none
+pub fn order(c: u32) -> u8 {
+    if c < 0x300 { return 0; }
+    let Some(m) = more() else { return 0 };
+    let n = m.form.get(c);
+    if n >= 0xfc00 { return (n >> 1) as u8; }
+    if n < m.lim[1] || n >= m.lim[2] { return 0; }
+    let p = m.list + (n & !1);
+    if w16(m.d, p) & 0x80 != 0 { w16(m.d, p - 2) as u8 } else { 0 }
+}
+/// A letter as the two that it is made of; the second one is 0 if it is only another way to write the first
+pub fn split(c: u32) -> Option<(u32, u32)> {
+    if c < 0xc0 { return None; }
+    if (0xac00..0xd7a4).contains(&c) { let s = c - 0xac00; return Some(if s % 28 == 0 { (0x1100 + s / 588, 0x1161 + s % 588 / 28) } else { (c - s % 28, 0x11a7 + s % 28) }); }
+    let m = more()?;
+    let n = m.form.get(c);
+    if n < m.lim[0] || n >= m.lim[3] { return None; }
+    if n >= m.lim[2] { return Some(((c as i32 + (n >> 3) as i32 - (m.lim[3] >> 3) as i32 + 65) as u32, 0)); }
+    let p = m.list + (n & !1);
+    let f = w16(m.d, p);
+    let mut t: Vec<u16> = (0..f & 31).map(|i| w16(m.d, p + 2 + i * 2) as u16).collect();
+    if f & 0x40 != 0 {
+        // the first step alone lies in front of it
+        let q = p - 2 - if f & 0x80 != 0 { 2 } else { 0 };
+        let r = w16(m.d, q);
+        if r <= 31 { t = (0..r).map(|i| w16(m.d, q - r * 2 + i * 2) as u16).collect(); } else { t.splice(..2, [r as u16]); }
+    }
+    let mut i = char::decode_utf16(t).map(|c| c.map_or(0xfffd, |c| c as u32));
+    Some((i.next()?, i.next().unwrap_or(0)))
+}
+/// Two letters as one
+pub fn join(a: u32, b: u32) -> Option<u32> {
+    if (0x1100..0x1113).contains(&a) && (0x1161..0x1176).contains(&b) { return Some(0xac00 + ((a - 0x1100) * 21 + b - 0x1161) * 28); }
+    if (0xac00..0xd7a4).contains(&a) && (a - 0xac00) % 28 == 0 && (0x11a8..0x11c3).contains(&b) { return Some(a + b - 0x11a7); }
+    let m = more()?;
+    let n = m.form.get(a);
+    if n <= 2 || n >= 0xfc00 || n >= m.lim[4] && n < m.lim[3] { return None; }
+    let mut p = if n >= m.lim[3] { m.maybe + (n - m.lim[3]) } else { m.list + (n & !1) };
+    if n >= m.lim[0] && n < m.lim[3] { p += 2 + (w16(m.d, p) & 31) * 2; }
+    let (key, low) = if b < 0x3400 { ((b << 1) as usize, None) } else { (0x3400 + ((b >> 9) as usize & !1), Some((b << 6) as usize & 0xffc0)) };
+    loop {
+        let f = w16(m.d, p);
+        let three = f & 1 != 0;
+        if f & 0x7ffe == key {
+            match low {
+                None => return Some((if three { w16(m.d, p + 2) << 16 | w16(m.d, p + 4) } else { w16(m.d, p + 2) }) as u32 >> 1),
+                Some(l) => { let g = w16(m.d, p + 2); if g & 0xffc0 == l { return Some(((g & 63) << 16 | w16(m.d, p + 4)) as u32 >> 1); } if g & 0xffc0 > l { return None; } }
+            }
+        } else if f & 0x7ffe > key { return None; }
+        if f & 0x8000 != 0 { return None; }
+        p += if three { 6 } else { 4 };
+    }
+}
+/// The part that a sign has in a syllable, in ICU's numbers (UIndicSyllabicCategory), and where it stands (UIndicPositionalCategory)
+pub fn role(c: u32) -> u8 { more().map_or(0, |m| m.role.get(c) as u8) }
+pub fn place(c: u32) -> u8 { more().map_or(0, |m| m.place.get(c) as u8) }
+/// The scripts by ICU's numbers, four letters each
+const SCRIPTS: &str = "ZyyyZinhArabArmnBengBopoCherCoptCyrlDsrtDevaEthiGeorGothGrekGujrGuruHaniHangHebrHiraKndaKanaKhmrLaooLatnMlymMongMymrOgamItalOryaRunrSinhSyrcTamlTeluThaaThaiTibtCansYiiiTglgHanoBuhdTagbBraiCprtLimbLinbOsmaShawTaleUgarHrktBugiGlagKharSyloTaluTfngXpeoBaliBatkBlisBrahChamCirtCyrsEgydEgyhEgypGeokHansHantHmngHungIndsJavaKaliLatfLatgLepcLinaMandMayaMeroNkooOrkhPermPhagPhnxPlrdRoroSaraSyreSyrjSyrnTengVaiiVispXsuxZxxxZzzzCariJpanLanaLyciLydiOlckRjngSaurSgnwSundMoonMteiArmiAvstCakmKoreKthiManiPhliPhlpPhlvPrtiSamrTavtZmthZsymBamuLisuNkgbSarbBassDuplElbaGranKpelLomaMendMercNarbNbatPalmSindWaraAfakJurcMrooNshuShrdSoraTakrTangWoleHluwKhojTirhAghbMahjAhomHatrModiMultPaucSiddAdlmBhksMarcNewaOsgeHanbJamoZsyeGonmSoyoZanbDogrGongMakaMedfRohgSogdSogoElymHmnpNandWchoChrsDiakKitsYezi";
+pub type Script = [u8; 4];
+pub const COMMON: Script = *b"Zyyy";
+pub const INHERITED: Script = *b"Zinh";
+/// The script that a character belongs to
+pub fn script(c: u32) -> Script {
+    let Some(i) = ICU.get() else { return COMMON };
+    let x = word(c, 0) & 0xf0_00ff;
+    let k = x >> 12 & 0x300 | x & 255;
+    let n = match x { 0..=0x3f_ffff => k, 0x40_0000..=0x7f_ffff => 0, 0x80_0000..=0xbf_ffff => 1, _ => w16(i.words.0, i.exts + k * 2) };
+    SCRIPTS.as_bytes().get(n * 4..n * 4 + 4).map_or(COMMON, |s| s.try_into().unwrap())
+}
 
 #[cfg(test)]
 mod tests {
@@ -150,5 +261,15 @@ mod tests {
         for (c, l, u, t) in [('Ä', 'ä', 'Ä', 'Ä'), ('ß', 'ß', 'ß', 'ß'), ('ǆ', 'ǆ', 'Ǆ', 'ǅ'), ('İ', 'i', 'İ', 'İ'), ('ᾳ', 'ᾳ', 'ᾼ', 'ᾼ'), ('Ω', 'ω', 'Ω', 'Ω'), ('ÿ', 'ÿ', 'Ÿ', 'Ÿ'), ('字', '字', '字', '字'), ('𐐀', '𐐨', '𐐀', '𐐀'), ('Ა', 'ა', 'Ა', 'Ა'), ('ა', 'ა', 'Ა', 'ა')] { let c = c as u32; assert_eq!((lower(c), upper(c), title(c)), (l as u32, u as u32, t as u32), "{c:x}"); }
         assert!(is('字' as u32, IDEOGRAPHIC) && is('\u{345}' as u32, ALPHABETIC) && is(0xe0100, IGNORABLE) && is(0x85, SPACE) && !is('1' as u32, ID_START) && is('1' as u32, ID_PART));
         assert_eq!((case('ª' as u32), case('Ⅷ' as u32), case('ǅ' as u32), wide('字' as u32), wide('ﾊ' as u32)), (1, 2, 3, 5, 2));
+    }
+    #[test]
+    fn scripts() {
+        let Ok(p) = std::env::var("TINYDROID_SYS") else { return };
+        open(Box::leak(std::fs::read(format!("{p}/apex/com.android.i18n/etc/icu/icudt66l.dat")).unwrap().into_boxed_slice()));
+        assert_eq!(['a', 'я', 'ب', 'क', '1', '\u{301}', 'ー', '漢', '한', '\u{951}'].map(|c| script(c as u32)), [*b"Latn", *b"Cyrl", *b"Arab", *b"Deva", COMMON, INHERITED, COMMON, *b"Hani", *b"Hang", INHERITED]);
+        assert_eq!((order(0x301), order(0x323), order(0x94d), order(0x651), order('a' as u32), order(0xe48)), (230, 220, 9, 33, 0, 107));
+        assert_eq!((split('é' as u32), split('ế' as u32), split(0x958), split('한' as u32), split(0x212b), split('x' as u32)), (Some(('e' as u32, 0x301)), Some(('ê' as u32, 0x301)), Some((0x915, 0x93c)), Some(('하' as u32, 0x11ab)), Some(('Å' as u32, 0)), None));
+        assert_eq!((join('e' as u32, 0x301), join(0x9c7, 0x9be), join(0x915, 0x93c), join('하' as u32, 0x11ab), join('b' as u32, 0x301)), (Some('é' as u32), Some(0x9cb), None, Some('한' as u32), None));
+        assert_eq!((role(0x915), role(0x94d), role(0x93f), place(0x93f), place(0x941), role('a' as u32)), (5, 31, 34, 4, 1, 0));
     }
 }

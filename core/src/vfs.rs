@@ -575,10 +575,10 @@ impl Door { pub fn waiting(&self) -> bool { !self.wait.borrow().is_empty() } }
 type Queue = Rc<RefCell<VecDeque<u8>>>;
 /// A pipe with a name, while somebody has it open. `owed` stands for the other end that open(2) would have waited for: whoever opens it takes that place.
 struct Pipe { q: std::rc::Weak<RefCell<VecDeque<u8>>>, reads: bool, owed: Option<Queue> }
-/// The same for a local socket with a path
-const SOCK: &[u8] = b"\0tinydroid:socket:5e0b7c2914ad37\0";
 /// What lies on the disk for a pipe with a name: not every host has pipes, and the next process has to find it, too.
 const PIPE: &[u8] = b"\0tinydroid:fifo:7c1e9a54d2b80f36\0";
+/// The same for a local socket with a path
+const SOCK: &[u8] = b"\0tinydroid:socket:5e0b7c2914ad37\0";
 // (`mark` reads as many bytes for one as for the other)
 const _: () = assert!(SOCK.len() == PIPE.len());
 /// What an epoll descriptor watches. An edge is a change of what is ready, or readiness after the descriptor was used.

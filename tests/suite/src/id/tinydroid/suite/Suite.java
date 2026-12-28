@@ -48,6 +48,7 @@ public class Suite extends Activity {
         TextView v = new TextView(this); v.setTextSize(11);
         ScrollView s = new ScrollView(this); s.setFitsSystemWindows(true); s.addView(v); setContentView(s);
         if (prop("debug.tulis").length() > 0) { new Thread(() -> { try { Simpan.loop(this); } catch (Exception e) { Log.e("Suite", "loop", e); } }).start(); return; }
+        if (prop("debug.page").length() > 0) { String[] p = prop("debug.page").split(","); Letters.page(this, Float.parseFloat(p[0]), Integer.parseInt(p[1])); return; }
         // falls on a thread of its own, with something that cannot be printed (tests/pergi.sh)
         if (prop("debug.fall").length() > 0) { new Thread(() -> { throw new RuntimeException("falls") { @Override public void printStackTrace(PrintWriter w) { throw new IllegalStateException("not now"); } }; }).start(); return; }
         new Thread(() -> { all(); Putar.last(this); Log.i("Suite", "done"); runOnUiThread(() -> v.setText(String.join("\n", out))); }, "suite").start();
@@ -80,7 +81,8 @@ public class Suite extends Activity {
         return all(c.getInputStream());
     }
     void all() {
-        Read.all(this); Kunci.all(this); Galeri.all(this); Lain.all(this); Tabel.all(this); Jari.all(this); Kabar.all(this); Buku.all(this); Layanan.all(this); Rakit.all(this); Suara.all(this); Sistem.all(this); Crowd.all(this); Google.all(this); Parts.all(this); Asli.all(this); Simpan.all(this); Putar.all(this); Gambar.all(this); Pembaca.all(this); Rekening.all(this); Ponsel.all(this); Teks.all(this); Tahan.all(this); Kebal.all(this);
+        if (prop("debug.tes").equals("few")) World.few(this);
+        Read.all(this); Kunci.all(this); Galeri.all(this); Lain.all(this); World.all(this); Letters.all(this); Tabel.all(this); Jari.all(this); Kabar.all(this); Buku.all(this); Layanan.all(this); Rakit.all(this); Suara.all(this); Sistem.all(this); Crowd.all(this); Google.all(this); Parts.all(this); Asli.all(this); Simpan.all(this); Putar.all(this); Gambar.all(this); Pembaca.all(this); Rekening.all(this); Ponsel.all(this); Teks.all(this); Tahan.all(this); Kebal.all(this);
         test("keys", () -> {
             KeyPairGenerator g = KeyPairGenerator.getInstance("EC"); g.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));
             KeyPair a = g.generateKeyPair(), b = g.generateKeyPair();

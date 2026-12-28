@@ -768,7 +768,7 @@ pub fn register(n: &mut Nats) {
     n.n("nativeSetLayer", |_, a| { let mut s = sf(a.j(2)).borrow_mut(); s.z = a.i(4); s.rel = None; Ok(0) });
     n.n("nativeSetRelativeLayer", |_, a| { let r = Rc::downgrade(sf(a.j(4))); sf(a.j(2)).borrow_mut().rel = Some((r, a.i(6))); Ok(0) });
     n.n("nativeSetPosition", |_, a| { let mut s = sf(a.j(2)).borrow_mut(); s.x = a.f(4); s.y = a.f(5); Ok(0) });
-    n.n("nativeSetSize", |_, a| { let mut s = sf(a.j(2)).borrow_mut(); s.w = a.i(4); s.h = a.i(5); Ok(0) });
+    n.n("nativeSetSize", |vm, a| { { let mut s = sf(a.j(2)).borrow_mut(); s.w = a.i(4); s.h = a.i(5); } super::gl::resized(vm); Ok(0) });
     n.n("nativeSetAlpha", |_, a| { sf(a.j(2)).borrow_mut().alpha = a.f(4); Ok(0) });
     n.n("nativeSetMatrix", |_, a| { let mut s = sf(a.j(2)).borrow_mut(); s.sx = a.f(4); s.sy = a.f(7); Ok(0) });
     n.n("nativeSetColor", |vm, a| { let c = [0, 1, 2].map(|i| f32::from_bits(vm.heap.r32(a.r(4), 8 + i * 4))); let mut s = sf(a.j(2)).borrow_mut(); s.c = Content::Color(c); s.dirty = true; Ok(0) });
@@ -804,7 +804,7 @@ pub fn register(n: &mut Nats) {
         Ok(0)
     });
     fn st(vm: &Vm, a: A) -> Option<&'static SurfRc> { let h = vm.get_field(a.r(0), "mSurfaceTexture") as i64; if h == 0 { None } else { Some(sf(h)) } }
-    n.n("nativeSetDefaultBufferSize", |vm, a| { if let Some(s) = st(vm, a) { let mut s = s.borrow_mut(); s.w = a.i(1); s.h = a.i(2); } Ok(0) });
+    n.n("nativeSetDefaultBufferSize", |vm, a| { if let Some(s) = st(vm, a) { { let mut s = s.borrow_mut(); s.w = a.i(1); s.h = a.i(2); } super::gl::resized(vm); } Ok(0) });
     n.n("nativeGetTransformMatrix", |vm, a| { let m = st(vm, a).map_or(place(0), |s| matrix(&s.borrow())); for (i, v) in m.iter().enumerate() { vm.heap.w32(a.r(1), 8 + i as u32 * 4, v.to_bits()); } Ok(0) });
     n.n("nativeGetTimestamp", |vm, a| Ok(st(vm, a).map_or(0, |s| { let id = s.borrow().id; super::gl::egl(vm).shot.get(&id).map_or(0, |s| s.1) })));
     n.n("nativeUpdateTexImage", |vm, a| { if let Some(s) = st(vm, a) { let s = s.clone(); super::gl::update_tex(vm, &s); } Ok(0) });

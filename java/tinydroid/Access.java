@@ -101,6 +101,8 @@ public abstract class Access extends IAccessibilityManager.Stub {
             AccessibilityServiceInfo i = u.getServiceInfo();
             i.flags = i.flags & ~AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS | (few ? 0 : AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS);
             u.setServiceInfo(i);
+            // an app that draws its views itself begins to describe them when somebody looks, and that takes it some pictures: what is there after a moment of silence counts
+            try { u.waitForIdle(250, 3000); } catch (java.util.concurrent.TimeoutException e) { }
             AccessibilityNodeInfo n = null;
             for (int k = 0; n == null && k < 20; k++) { n = u.getRootInActiveWindow(); if (n == null) SystemClock.sleep(100); }
             if (n == null) throw new java.io.IOException("null root node returned by UiTestAutomationBridge.");

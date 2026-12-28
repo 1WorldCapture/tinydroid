@@ -288,7 +288,8 @@ pub fn functions(r: &mut dyn Table) {
     r.f("ExceptionOccurred", |_, c| { let e = c.exc; Ok(local(c, e)) });
     r.f("ExceptionCheck", |_, c| Ok((c.exc != 0) as u64));
     r.f("ExceptionClear", |_, c| { c.exc = 0; Ok(0) });
-    r.f("ExceptionDescribe", |vm, c| { if c.exc != 0 { let s = vm.describe(c.exc); vm.log(5, "jni", &s); c.exc = 0; } Ok(0) });
+    // (Android writes it down and leaves it: whoever returns to Java afterwards throws it there)
+    r.f("ExceptionDescribe", |vm, c| { if c.exc != 0 { let s = vm.describe(c.exc); vm.log(5, "jni", &s); } Ok(0) });
     r.f("FatalError", |vm, c| { let s = unsafe { cstr(x!(c, 1)) }; vm.log(7, "jni", &s); Err(Trap::New("Ljava/lang/InternalError;", format!("JNI FatalError: {s}"))) });
     r.f("PushLocalFrame", |_, c| { let n = c.locals.len() as u32; c.marks.push(n); Ok(0) });
     r.f("PopLocalFrame", |vm, c| { let r = deref(vm, c, x!(c, 1)); if let Some(n) = c.marks.pop() { c.locals.truncate(n as usize); } Ok(local(c, r)) });

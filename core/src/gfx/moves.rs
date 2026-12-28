@@ -38,7 +38,7 @@ fn tell(n: &N, deep: usize) { let n = n.borrow(); let pad = "  ".repeat(deep); p
 fn as_if_painted() {
     // letters only with a system image: TINYDROID_SYS=<image>
     let f = std::env::var("TINYDROID_SYS").ok().map(|p| { let d: &'static [u8] = Box::leak(std::fs::read(format!("{p}/system/fonts/Roboto-Regular.ttf")).unwrap().into_boxed_slice()); Rc::new(Font::open(d, 0, "f", 1).unwrap()) });
-    let run = |s: &str, size: f32| -> Rc<Run> { let Some(f) = &f else { return Rc::new(Run { gs: vec![], fonts: vec![], width: 0., size, sx: 1., skew: 0. }) }; let mut x = 0.; let gs = s.chars().map(|c| { let g = f.glyph(c as u32); let r = G { g, f: 0, y: 0, x }; x += (f.advance(g) * size).round(); r }).collect(); Rc::new(Run { gs, fonts: vec![(f.clone(), false, false)], width: x, size, sx: 1., skew: 0. }) };
+    let run = |s: &str, size: f32| -> Rc<Run> { let Some(f) = &f else { return Rc::new(Run { gs: vec![], fonts: vec![], width: 0., size, sx: 1., skew: 0. }) }; let mut x = 0.; let gs = s.chars().map(|c| { let g = f.glyph(c as u32); let r = G::new(g, 0, x, 0.); x += (f.advance(g) * size).round(); r }).collect(); Rc::new(Run { gs, fonts: vec![(f.clone(), false, false)], width: x, size, sx: 1., skew: 0. }) };
     let soft;
     { let b = Bmp::with(90, 70, Fmt::Rgba, vec![0; 90 * 70 * 4]); let mut r = R(77); { let mut p = b.px.borrow_mut(); for q in p.chunks_exact_mut(4) { let a = r.to(256) as u32; q[3] = a as u8; for k in 0..3 { q[k] = (r.to(256) as u32 * a / 255) as u8; } } } soft = Rc::new(b); }
     let pics = [noise(64, 64, Fmt::Rgb565), noise(150, 110, Fmt::Rgba), soft, noise(48, 48, Fmt::A8)];

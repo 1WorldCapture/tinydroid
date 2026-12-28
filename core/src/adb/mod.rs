@@ -57,7 +57,12 @@ impl Cx {
         poll_fn(|_| if self.vm().host.now() >= at || self.leaving() { self.moved(); Poll::Ready(()) } else { self.0.wake.set(self.0.wake.get().min(at)); Poll::Pending }).await
     }
     /// The answer to this command comes from another process, which is about to take the place of this one: `droid::follow` goes on there with these words.
-    pub async fn follow(&self, words: Vec<String>) -> i32 { *self.0.follow.borrow_mut() = Some(words); std::future::pending().await }
+    pub async fn follow(&self, words: Vec<String>) -> i32 {
+        *self.0.follow.borrow_mut() = Some(words);
+        let end = self.vm().host.now() + 10_000_000_000;
+        while !self.leaving() { if self.vm().host.now() > end { return 1; } self.sleep(20_000_000).await; }
+        std::future::pending().await
+    }
     /// Let the device have a turn.
     pub async fn turn(&self) { let mut n = 0; poll_fn(|_| { n += 1; self.0.wake.set(0); if n > 1 { Poll::Ready(()) } else { Poll::Pending } }).await }
     /// So much was written, or read, without a wait: a turn for the device after each MiB
@@ -452,3 +457,27 @@ async fn carry(c: Cx, s: File, rx: Rc<Pipe>, tx: Rc<Pipe>) {
 }
 /// What went wrong with a file, in the words of the C library
 pub fn strerror(e: i32) -> &'static str { crate::natives::io::words(e).unwrap_or("I/O error") }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// What one process says of a connection is what the next one says of it, too.
+    #[test]
+    fn from_one_process_to_the_next() {
+        let mut c = Conn::new();
+        (c.up, c.last, c.max) = (true, 9, 70000);
+        let s = |id: u32, follow: Option<Vec<String>>| Stream { id, peer: id + 100, rx: Default::default(), owe: false, tx: Default::default(), busy: false, job: None, v2: id == 3, follow, door: false, over: false };
+        // `am instrument`, a command that goes on, and one that ends with this process
+        c.streams = vec![s(3, Some(vec![])), s(4, Some(vec!["monkey".into(), "a_b/c:d+".into(), "\u{e9} ".into()])), s(5, None)];
+        c.rev = vec![Rev { at: "tcp:8081".into(), to: "tcp:19000".into(), fd: 7 }, Rev { at: "localabstract:a b".into(), to: "tcp:1".into(), fd: 8 }];
+        c.later = vec![(77, b"shell:echo ,_:+\0".to_vec())];
+        c.head = b"WRTE".to_vec();
+        let t = c.state().unwrap();
+        // (a comma stands between two connections, and the first colon behind the number of the socket)
+        assert!(!t.contains(','));
+        let d = Conn::resume(&t).unwrap();
+        assert_eq!((d.ver, d.max, d.last, d.up, &d.head), (c.ver, 70000, 9, true, &c.head));
+        assert_eq!(d.streams.iter().map(|s| (s.id, s.peer, s.v2)).collect::<Vec<_>>(), [(3, 103, true), (4, 104, false)]);
+        assert_eq!((d.rev.iter().map(|r| format!("{}>{}", r.at, r.to)).collect::<Vec<_>>(), &d.later), (vec!["tcp:8081>tcp:19000".to_string(), "localabstract:a b>tcp:1".into()], &c.later));
+        for t in ["", "1", "1/2/3_", "1/2/3_x:zz", "1/2/3_1/2/3:0g", "1/2/3_r:41"] { assert!(Conn::resume(t).is_none(), "{t}"); }
+    }
+}

@@ -44,6 +44,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     }
     /** Does this belong to the activity in front? */
     boolean front(IBinder t) { return resumed != null && resumed.token == t; }
+    synchronized ActivityInfo info(IBinder t) { Act a = of(t); return a == null ? null : a.info; }
     /** Place in the stack; windows of nobody go in front. */
     int level(IBinder t) { int i = 0; for (Act a : stack) { if (a.token == t) return i; i++; } return Integer.MAX_VALUE; }
     private Act of(IBinder t) { for (Act a : stack) if (a.token == t) return a; return null; }
@@ -104,8 +105,11 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         return true;
     }
     /** What the activity in front or somebody before the device wants is something else now. */
-    synchronized void follow() {
-        if (leaving != null || resumed == null || !turn()) return;
+    void follow() { follow(false); }
+    /** `other`: something else than the way it is held has changed, such as the language */
+    synchronized void follow(boolean other) {
+        if (other) { Boot.turned(); if (held == null && Am.get().app != null) { ClientTransaction x = ClientTransaction.obtain(Am.get().app, null); x.addCallback(ConfigurationChangeItem.obtain(new Configuration(Boot.config()))); send(x); } }
+        if (leaving != null || resumed == null || !turn() && !other) return;
         ArrayList<Act> l = new ArrayList<>(stack);
         // the one in front, and those that one sees through it; the others hear of it when they are in front again
         for (int i = l.size() - 1; i >= 0; i--) {
@@ -371,7 +375,15 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(Pm.get().app.packageName);
         List<ResolveInfo> l = Pm.get().activities(i, null, 0);
         if (l.isEmpty() && Pm.get().home()) l = Pm.get().activities(i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(Pm.get().app.packageName), null, 0);
-        if (l.isEmpty()) { Log.e("tinydroid", "no launcher activity"); return; }
+        if (l.isEmpty()) {
+            // it is there for others (an icon pack, a plug-in, a service): nothing to show, and that is said on the home screen
+            Log.e("tinydroid", "no launcher activity");
+            // (the app itself is not on its way yet)
+            Handler h = new Handler(Looper.getMainLooper());
+            h.postDelayed(() -> { if (stack.isEmpty()) Sys.host("toast 5000 " + Pm.get().app.applicationInfo.loadLabel(Boot.thread.getApplication().getPackageManager()) + " tidak punya layar sendiri untuk dibuka"); }, 300);
+            h.postDelayed(() -> { if (stack.isEmpty()) leave("home"); }, 2500);
+            return;
+        }
         ActivityInfo a = l.get(0).activityInfo;
         i.setComponent(new ComponentName(a.packageName, a.name)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         start(i, null, null, -1);
@@ -392,6 +404,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         if (Intent.ACTION_CHOOSER.equals(i.getAction())) { Intent x = i.getParcelableExtra(Intent.EXTRA_INTENT); if (x != null && Share.takes(x) && (x.getAction().startsWith(Intent.ACTION_SEND) || Pm.get().someone(x, x.getType(), 0x10000) == null)) return start(Share.sheet(x), null, to, req, who, wish); if (x != null && Pm.get().someone(x, x.getType(), 0x10000) != null) return start(x, x.getType(), to, req, null, wish); }
         // an app that has made its own list of those who take it, and ours is the only one
         if (i.getComponent() != null && i.getComponent().getClassName().equals("tinydroid.Share") && !i.hasExtra(Intent.EXTRA_INTENT)) return start(Share.sheet(new Intent(i).setComponent(null)), null, to, req, who, wish);
+        if (i.hasCategory(Intent.CATEGORY_HOME) && i.getComponent() == null && !Pm.get().home()) { leave("home"); return 0; }
         ResolveInfo r = Pm.get().someone(i, type, 0x10000);
         if (r != null && r.activityInfo.name.equals(Pm.WHICH)) return start(Share.which(i, type), null, to, req, who, wish);
         if (r == null && i.getComponent() != null) r = Pm.get().someone(i, type, 0);
@@ -455,7 +468,6 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     /** Things a phone always has an app for. */
     private boolean system(Intent i) {
         String a = String.valueOf(i.getAction()), s = String.valueOf(i.getScheme());
-        if (i.hasCategory(Intent.CATEGORY_HOME)) { leave("home"); return true; }
         if (Intent.ACTION_VIEW.equals(a) && (s.equals("http") || s.equals("https"))) { String b = Pm.get().names(); if (!b.isEmpty()) Sys.host("kembali " + Boot.file + b); Sys.host("url " + i.getDataString()); return true; }
         String t = null;
         if (a.startsWith("android.settings.") || Pm.settings(a) || a.equals("android.app.role.action.REQUEST_ROLE") || a.startsWith("android.app.action.")) t = "Tinydroid tidak punya layar setelan untuk ini";
@@ -707,6 +719,17 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         for (Act x : stack) { if (b == null) b = x; n++; }
         if (a != null && b != null) { ActivityManager.RunningTaskInfo t = new ActivityManager.RunningTaskInfo(); t.taskId = 1; t.id = 1; t.isRunning = true; t.numActivities = n; t.topActivity = new ComponentName(a.info.packageName, a.info.name); t.baseActivity = new ComponentName(b.info.packageName, b.info.name); t.baseIntent = b.intent; l.add(t); }
         return l;
+    }
+    /** The one task there is */
+    public List<IBinder> getAppTasks(String pkg) { ArrayList<IBinder> l = new ArrayList<>(); if (top() != null) l.add(Sys.implement(Task.class)); return l; }
+    public abstract static class Task extends IAppTask.Stub {
+        public ActivityManager.RecentTaskInfo getTaskInfo() {
+            ActivityManager.RecentTaskInfo r = new ActivityManager.RecentTaskInfo();
+            for (ActivityManager.RunningTaskInfo t : me.getTasks(1)) { r.taskId = r.id = r.persistentId = t.taskId; r.isRunning = true; r.numActivities = t.numActivities; r.topActivity = t.topActivity; r.baseActivity = t.baseActivity; r.baseIntent = t.baseIntent; r.origActivity = t.baseActivity; }
+            return r;
+        }
+        public void finishAndRemoveTask() { synchronized (me) { for (Act a : new ArrayList<>(me.stack)) if (!a.finishing) { a.finishing = true; if (a != me.resumed && a != me.pausing) me.destroy(a); } me.next(); } }
+        public int startActivity(IBinder w, String pkg, String feat, Intent i, String type, Bundle o) { return me.start(i, type, null, -1, null, o); }
     }
     public ParceledListSlice getRecentTasks(int m, int f, int u) { return new ParceledListSlice<>(new ArrayList<ActivityManager.RecentTaskInfo>()); }
     public android.graphics.Point getAppTaskThumbnailSize() { return new android.graphics.Point(64, 64); }

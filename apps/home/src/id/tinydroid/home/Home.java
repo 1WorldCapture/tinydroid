@@ -10,7 +10,6 @@ import android.os.*;
 import android.text.TextUtils;
 import android.view.*;
 import android.widget.*;
-import java.text.SimpleDateFormat;
 import java.util.*;
 import tinydroid.Apps;
 import tinydroid.Sys;
@@ -62,7 +61,7 @@ public class Home extends Activity {
         TextView of = text(14, 0xff4a5a78, "sans-serif");
         of.setText("RAM seluruh sistem, batas " + BATAS + " MB");
         row.addView(used);
-        LinearLayout.LayoutParams ol = new LinearLayout.LayoutParams(0, -2, 1); ol.leftMargin = dp(10); ol.bottomMargin = dp(2);
+        LinearLayout.LayoutParams ol = new LinearLayout.LayoutParams(0, -2, 1); ol.setMarginStart(dp(10)); ol.bottomMargin = dp(2);
         row.addView(of, ol);
         sheet.addView(row);
         gauge = new Gauge(this);
@@ -81,7 +80,8 @@ public class Home extends Activity {
 
     final Runnable tick = new Runnable() { public void run() {
         Date d = new Date();
-        clock.setText(new SimpleDateFormat("HH.mm", Locale.ROOT).format(d));
+        // without the part of the day, which is plain to see
+        clock.setText(android.text.format.DateFormat.getTimeFormat(Home.this).format(d).replaceAll("[^\\p{Nd}:.]+", ""));
         String[] hari = { "Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu" }, bulan = { "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember" };
         Calendar c = Calendar.getInstance();
         date.setText(hari[c.get(Calendar.DAY_OF_WEEK) - 1] + ", " + c.get(Calendar.DAY_OF_MONTH) + " " + bulan[c.get(Calendar.MONTH)] + " " + c.get(Calendar.YEAR));
@@ -138,12 +138,14 @@ public class Home extends Activity {
         final int H = dp(100); int down = -1;
         final Runnable hold = new Runnable() { public void run() { if (down >= 0 && down < apps.size()) { int k = down; down = -1; invalidate(); menu(apps.get(k)); } } };
         Cells(Context x) { super(x); t.setTextSize(dp(12.5f)); t.setColor(0xff17233d); t.setTextAlign(Paint.Align.CENTER); s.setTextSize(dp(11)); s.setColor(0xff5b6b8a); s.setTextAlign(Paint.Align.CENTER); setContentDescription("Aplikasi"); }
+        /** The first one is on the right where one reads from there. */
+        private boolean back() { return getLayoutDirection() == LAYOUT_DIRECTION_RTL; }
         int count() { return apps.size() + waiting + 1; }
         @Override protected void onMeasure(int w, int hh) { setMeasuredDimension(MeasureSpec.getSize(w), (count() + 3) / 4 * H + dp(8)); }
         @Override protected void onDraw(Canvas c) {
             int w = getWidth() / 4, i56 = dp(56);
             for (int i = 0; i < count(); i++) {
-                int x = i % 4 * w, y = i / 4 * H, cx = x + w / 2, top = y + dp(8);
+                int x = (back() ? 3 - i % 4 : i % 4) * w, y = i / 4 * H, cx = x + w / 2, top = y + dp(8);
                 dst.set(cx - i56 / 2f, top, cx + i56 / 2f, top + i56);
                 if (i == down) { p.setColor(0x14000000); c.drawRoundRect(x + dp(2), y + dp(2), x + w - dp(2), y + H - dp(4), dp(14), dp(14), p); }
                 String n, m = "";
@@ -191,7 +193,7 @@ public class Home extends Activity {
         }
         String fit(String n, float w) { if (t.measureText(n) <= w) return n; int k = t.breakText(n, true, w - t.measureText("…"), null); return n.substring(0, k).trim() + "…"; }
         @Override public boolean onTouchEvent(MotionEvent e) {
-            int i = (int) (e.getY() / H) * 4 + Math.min(3, (int) (e.getX() * 4 / getWidth()));
+            int i = (int) (e.getY() / H) * 4 + Math.min(3, (int) ((back() ? getWidth() - 1 - e.getX() : e.getX()) * 4 / getWidth()));
             switch (e.getAction()) {
                 case MotionEvent.ACTION_DOWN: down = i < count() ? i : -1; h.postDelayed(hold, ViewConfiguration.getLongPressTimeout()); invalidate(); return true;
                 case MotionEvent.ACTION_UP: h.removeCallbacks(hold); if (down == i && i >= 0) { if (i < apps.size()) open(apps.get(i)); else if (i == count() - 1) Sys.host("pick"); } down = -1; invalidate(); return true;
@@ -204,7 +206,7 @@ public class Home extends Activity {
         final Paint p = new Paint(1); float v;
         Gauge(Context c) { super(c); }
         void set(float x) { v = Math.min(1, x); invalidate(); }
-        @Override protected void onDraw(Canvas c) { float w = getWidth(), h = getHeight(), r = h / 2; p.setColor(0xffdce7fa); c.drawRoundRect(0, 0, w, h, r, r, p); p.setColor(0xff1f57c3); c.drawRoundRect(0, 0, Math.max(h, w * v), h, r, r, p); }
+        @Override protected void onDraw(Canvas c) { float w = getWidth(), h = getHeight(), r = h / 2; if (getLayoutDirection() == LAYOUT_DIRECTION_RTL) c.scale(-1, 1, w / 2, 0); p.setColor(0xffdce7fa); c.drawRoundRect(0, 0, w, h, r, r, p); p.setColor(0xff1f57c3); c.drawRoundRect(0, 0, Math.max(h, w * v), h, r, r, p); }
     }
     /** Mega mendung, the layered clouds of Cirebon batik: a few circles, no bitmap. */
     static class Clouds extends Drawable {
@@ -217,6 +219,8 @@ public class Home extends Activity {
             c.drawColor(0xff0b2a6f);
             c.save();
             c.clipRect(0, 0, getBounds().width(), 270 * d);
+            // the clock stands on the other side then
+            if (getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) c.scale(-1, 1, getBounds().width() / 2f, 0);
             for (float[] k : K) for (int l = 0; l < C.length; l++) {
                 p.setColor(C[l]);
                 float out = (C.length - 1 - l) * 5.5f;

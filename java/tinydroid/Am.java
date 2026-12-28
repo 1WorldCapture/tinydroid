@@ -28,6 +28,11 @@ public abstract class Am extends IActivityManager.Stub {
     public void attachApplication(IApplicationThread t, long seq) {
         app = t;
         Probe test = Probe.asked(Boot.intent);
+        // (`am instrument` has looked already, but others can start this process, too)
+        if (test != null && (test.name == null || !test.name.getPackageName().equals(Pm.get().app.packageName))) {
+            Apps.App of = test.name == null ? null : Apps.find(test.name.getPackageName());
+            if (of == null || Apps.other(Boot.file, of)) { Log.e("tinydroid", "Permission Denial: starting instrumentation " + test.name + ": it does not have a signature matching the target " + Pm.get().app.packageName); Probe.now = test = null; Boot.intent = ""; }
+        }
         if (test != null && !test.name.getPackageName().equals(Pm.get().app.packageName)) try { Pm.get().read(Apps.find(test.name.getPackageName()).file); } catch (Exception e) { Log.e("tinydroid", "instrument", e); }
         // how the device has to be held is up to what it begins with, and the app is to find it like that
         Atm.get().hold();
@@ -36,11 +41,13 @@ public abstract class Am extends IActivityManager.Stub {
             Pm pm = Pm.get();
             ApplicationInfo ai = pm.getApplicationInfo(pm.app.packageName, 0x400 | 0x80, 0);
             Bundle core = new Bundle();
-            core.putString("time_12_24", "24");
+            core.putString("time_12_24", Boot.hours());
             core.putInt("debug_view_attributes", 0);
             t.bindApplication(ai.processName, ai, ProviderInfoList.fromList(pm.providers()), test == null ? null : test.name, null, test == null ? null : test.args, test, test == null ? null : Sys.implement(Probe.Hand.class), 0, false, false, false, false,
                 new Configuration(Boot.config()), compat(), null, core, "unknown", null, null, new long[0]);
         } catch (RemoteException e) { throw new RuntimeException(e); }
+        Boot.clock();
+        Setelan.moved();
         Atm.get().go();
     }
 
@@ -160,6 +167,8 @@ public abstract class Am extends IActivityManager.Stub {
         if (again) i.putExtra(Intent.EXTRA_REPLACING, true);
         tell(i);
     }
+    /** For everybody who has said in his manifest that he wants to know, too */
+    void news(Intent i) { if (app != null) tell(i.addFlags(Intent.FLAG_RECEIVER_INCLUDE_BACKGROUND | Intent.FLAG_RECEIVER_REPLACE_PENDING)); }
     /** News from the system. */
     void tell(Intent i) { broadcastIntentWithFeature(null, null, i, null, null, 0, null, null, null, 0, null, false, false, 0); }
 
@@ -168,7 +177,7 @@ public abstract class Am extends IActivityManager.Stub {
     static class Bind { Intent i; IBinder b; boolean asked, got, again, off; final ArrayList<Conn> conns = new ArrayList<>(); }
     static class Conn { IServiceConnection c; int flags; }
     static class Svc extends Binder {
-        ServiceInfo info; ComponentName n; boolean started; int id; final ArrayList<Bind> binds = new ArrayList<>();
+        ServiceInfo info; ComponentName n; boolean started; int id, /* its notification while it is in the foreground, and as what it is there */ note, kind; final ArrayList<Bind> binds = new ArrayList<>();
         int conns() { int k = 0; for (Bind b : binds) k += b.conns.size(); return k; }
         boolean needed() { if (started) return true; for (Bind b : binds) for (Conn c : b.conns) if ((c.flags & Context.BIND_AUTO_CREATE) != 0) return true; return false; }
         Bind bind(Intent i) { for (Bind b : binds) if (b.i.filterEquals(i)) return b; Bind b = new Bind(); b.i = new Intent(i); binds.add(b); return b; }
@@ -216,9 +225,30 @@ public abstract class Am extends IActivityManager.Stub {
     }
     private void drop(Svc s, List<Say> l) {
         if (s.needed() || svcs.remove(s.n) == null) return;
+        if (s.note != 0) Notes.remove(null, s.note, true);
         for (Bind b : s.binds) for (Conn k : b.conns) l.add(new Say(k.c, s.n, null, true));
         Say x = new Say(null, s.n, null, true); x.stop = s; l.add(x);
     }
+    /** A service that somebody sees, by its notification. Without an id it goes back to being an ordinary one. */
+    public void setServiceForeground(ComponentName n, IBinder t, int id, Notification x, int flags, int kind) {
+        Svc s; int was;
+        synchronized (svcs) {
+            s = svcs.get(n);
+            if (s == null || s != t) return;
+            was = s.note;
+            if (id != 0) {
+                if (x == null) throw new IllegalArgumentException("null notification");
+                if (Pm.get().app.applicationInfo.targetSdkVersion >= 28 && Pm.get().perm("android.permission.FOREGROUND_SERVICE", n.getPackageName()) != 0) throw new SecurityException("Permission Denial: startForeground from pid=" + android.os.Process.myPid() + ", uid=" + Pm.UID + " requires android.permission.FOREGROUND_SERVICE");
+                int may = s.info.getForegroundServiceType();
+                if (kind != -1 && (kind & may) != kind) throw new IllegalArgumentException(String.format("foregroundServiceType 0x%08X is not a subset of foregroundServiceType attribute 0x%08X in service element of manifest file", kind, may));
+                s.kind = kind == -1 ? may : kind;
+            } else s.kind = 0;
+            s.note = id;
+        }
+        if (was != 0 && was != id) { if (id != 0 || (flags & android.app.Service.STOP_FOREGROUND_REMOVE) != 0) Notes.remove(null, was, true); else Notes.release(was); }
+        if (id != 0) Notes.put(n.getPackageName(), n.getPackageName(), null, id, x, Notification.FLAG_FOREGROUND_SERVICE);
+    }
+    public int getForegroundServiceType(ComponentName n, IBinder t) { synchronized (svcs) { Svc s = svcs.get(n); return s == null ? 0 : s.kind; } }
     public int stopService(IApplicationThread c, Intent i, String type, int user) {
         ArrayList<Say> l = new ArrayList<>(); int n = 0;
         for (ResolveInfo r : Pm.get().services(i, type, 0)) synchronized (svcs) { ComponentName c1 = new ComponentName(r.serviceInfo.packageName, r.serviceInfo.name); put.remove(c1); Svc s = svcs.get(c1); if (s != null) { s.started = false; drop(s, l); n = 1; break; } }
@@ -279,7 +309,7 @@ public abstract class Am extends IActivityManager.Stub {
     public IBinder peekService(Intent i, String type, String pkg) { for (ResolveInfo r : Pm.get().services(i, type, 0)) synchronized (svcs) { Svc s = svcs.get(new ComponentName(r.serviceInfo.packageName, r.serviceInfo.name)); if (s != null) for (Bind b : s.binds) if (b.got && b.i.filterEquals(i)) return b.b; } return null; }
     public List<ActivityManager.RunningServiceInfo> getServices(int max, int flags) {
         ArrayList<ActivityManager.RunningServiceInfo> l = new ArrayList<>();
-        synchronized (svcs) { for (Svc s : svcs.values()) { if (l.size() >= max) break; ActivityManager.RunningServiceInfo r = new ActivityManager.RunningServiceInfo(); r.service = s.n; r.process = s.info.processName; r.pid = android.os.Process.myPid(); r.uid = Pm.UID; r.started = s.started; r.clientCount = s.conns(); l.add(r); } }
+        synchronized (svcs) { for (Svc s : svcs.values()) { if (l.size() >= max) break; ActivityManager.RunningServiceInfo r = new ActivityManager.RunningServiceInfo(); r.service = s.n; r.foreground = s.note != 0; r.process = s.info.processName; r.pid = android.os.Process.myPid(); r.uid = Pm.UID; r.started = s.started; r.clientCount = s.conns(); l.add(r); } }
         return l;
     }
 

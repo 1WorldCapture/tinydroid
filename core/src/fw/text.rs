@@ -4,8 +4,10 @@ use super::graphics::*;
 use crate::gfx::breaks::*;
 use crate::gfx::canvas::Op;
 use crate::gfx::font::*;
+use crate::gfx::forms::{language, LANGUAGES};
 use crate::gfx::geom::*;
 use crate::gfx::paint::*;
+use crate::gfx::words::{which, Words, FILES};
 use crate::heap::*;
 use crate::vm::*;
 use std::rc::Rc;
@@ -54,9 +56,9 @@ pub const LENT: &[(&str, &str, &str)] = &[
     ("devanagari", "NotoSansDevanagari-Regular.otf", "und-Deva"), ("gujarati", "NotoSansGujarati-Regular.ttf", "und-Gujr"), ("gurmukhi", "NotoSansGurmukhi-Regular.ttf", "und-Guru"), ("tamil", "NotoSansTamil-Regular.otf", "und-Taml"),
     ("malayalam", "NotoSansMalayalam-Regular.otf", "und-Mlym"), ("bengali", "NotoSansBengali-Regular.otf", "und-Beng"), ("telugu", "NotoSansTelugu-Regular.ttf", "und-Telu"), ("kannada", "NotoSansKannada-Regular.ttf", "und-Knda"),
     ("oriya", "NotoSansOriya-Regular.ttf", "und-Orya"), ("sinhala", "NotoSansSinhala-Regular.otf", "und-Sinh"), ("khmer", "NotoSansKhmer-VF.ttf", "und-Khmr"), ("lao", "NotoSansLao-Regular.ttf", "und-Laoo"), ("myanmar", "NotoSansMyanmar-Regular.otf", "und-Mymr"),
-    ("han", "NotoSansCJK-Regular.ttc", "zh-Hans"), ("kana", "NotoSansCJKjp-Regular.otf", "ja"), ("hangul", "NotoSansCJKkr-Regular.otf", "ko"), ("emoji", "NotoColorEmoji.ttf", "und-Zsye"),
+    ("han", "NotoSansCJK-Regular.ttc", "zh-Hans"), ("hant", "NotoSansCJKtc-Regular.otf", "zh-Hant"), ("kana", "NotoSansCJKjp-Regular.otf", "ja"), ("hangul", "NotoSansCJKkr-Regular.otf", "ko"), ("emoji", "NotoColorEmoji.ttf", "und-Zsye"),
 ];
-/// Those of them that are there: file, which font of it, language. Japanese and Korean may lie in the file for Chinese.
+/// Those of them that are there: file, which font of it, language. Traditional Chinese, Japanese and Korean may lie in the file for Chinese.
 pub fn lent(vm: &mut Vm) -> Vec<(&'static str, usize, &'static str)> {
     let han = vm.host.font("han").map(|f| f.0.as_ptr());
     LENT.iter().filter_map(|(s, n, l)| { let (d, i) = vm.host.font(s)?; Some((if Some(d.as_ptr()) == han { "NotoSansCJK-Regular.ttc" } else { *n }, i, *l)) }).collect()
@@ -68,10 +70,13 @@ pub fn xml(vm: &mut Vm) -> Option<Vec<u8>> {
     let more: String = lent(vm).iter().map(|(n, i, l)| format!("    <family lang=\"{l}\">\n        <font weight=\"400\" style=\"normal\"{}>{n}</font>\n    </family>\n", if *i > 0 { format!(" index=\"{i}\"") } else { String::new() })).collect();
     Some(s.replace("</familyset>", &(more + "</familyset>")).into_bytes())
 }
-pub fn shape(vm: &mut Vm, t: &[u16], p: &Paint, adv: Option<&mut Vec<f32>>) -> Run { shape_as(vm, t, p, adv, None) }
-/// `dir`: does all of it run from right to left? None: look for yourself.
-fn shape_as(vm: &mut Vm, t: &[u16], p: &Paint, adv: Option<&mut Vec<f32>>, dir: Option<bool>) -> Run {
-    if p.hyphen != (0, 0) && !t.is_empty() { return hyphened(vm, t, p, adv, dir); }
+type Span = std::ops::Range<usize>;
+/// What a caller of Paint and Canvas says about the direction
+fn way(flags: i32) -> Way { match flags { 0 => Way::Look(Base::Left), 1 => Way::Look(Base::Right), 3 => Way::Look(Base::Ask(true)), 4 => Way::One(false), 5 => Way::One(true), _ => Way::Look(Base::Ask(false)) } }
+pub fn shape(vm: &mut Vm, t: &[u16], p: &Paint, adv: Option<&mut Vec<f32>>) -> Run { shape_as(vm, t, 0..t.len(), p, adv, way(2)) }
+/// `r`: the part of the text that is wanted; the rest is there for letters that join
+fn shape_as(vm: &mut Vm, t: &[u16], r: Span, p: &Paint, adv: Option<&mut Vec<f32>>, way: Way) -> Run {
+    if p.hyphen != (0, 0) && !r.is_empty() { return hyphened(vm, &t[r], p, adv, way); }
     let f = face_of(vm, p);
     if vm.ext.fw.shaper.load.is_none() {
         let v = vm as *mut Vm;
@@ -83,7 +88,7 @@ fn shape_as(vm: &mut Vm, t: &[u16], p: &Paint, adv: Option<&mut Vec<f32>>, dir: 
         }));
     }
     let s = &mut vm.ext.fw.shaper as *mut Shaper;
-    unsafe { (*s).shape(t, p, &f, adv, dir) }
+    unsafe { (*s).shape(t, r, p, &f, adv, way) }
 }
 fn written(vm: &mut Vm, p: &Paint, e: (u8, u8)) -> (&'static [u16], &'static [u16], bool) {
     let f = face_of(vm, p);
@@ -91,14 +96,14 @@ fn written(vm: &mut Vm, p: &Paint, e: (u8, u8)) -> (&'static [u16], &'static [u1
 }
 fn hyphen(vm: &mut Vm, p: &Paint) -> f32 { let s = written(vm, p, (0, 2)).1; shape(vm, s, p, None).width }
 /// A line that begins or ends in the middle of a word: what is written there has its width added to that of the letter beside it.
-fn hyphened(vm: &mut Vm, t: &[u16], p: &Paint, adv: Option<&mut Vec<f32>>, dir: Option<bool>) -> Run {
+fn hyphened(vm: &mut Vm, t: &[u16], p: &Paint, adv: Option<&mut Vec<f32>>, way: Way) -> Run {
     let (a, b, instead) = written(vm, p, p.hyphen);
     let keep = if instead { t.len() - if t.len() > 1 && t[t.len() - 1] & 0xfc00 == 0xdc00 { 2 } else { 1 } } else { t.len() };
     let s = [a, &t[..keep], b].concat();
     let mut q = p.clone();
     q.hyphen = (0, 0);
     let mut v = vec![];
-    let r = shape_as(vm, &s, &q, Some(&mut v), dir);
+    let r = shape_as(vm, &s, 0..s.len(), &q, Some(&mut v), way);
     if let Some(o) = adv {
         o.clear();
         o.extend_from_slice(&v[a.len()..a.len() + keep]);
@@ -118,45 +123,44 @@ fn metrics(vm: &mut Vm, p: &Paint) -> (f32, f32, f32, f32, f32) {
 }
 fn inked(r: &Run, p: &Paint) -> Rect {
     let mut b = Rect::new(0., 0., 0., 0.);
-    for g in &r.gs { let mut o = r.fonts[g.f as usize].0.outline(g.g); if o.p.is_empty() { continue; } o.transform(&Matrix::translate(g.x, g.y as f32).mul(&Matrix::scale(p.size * p.sx, p.size))); b = b.union(&o.bounds()); }
+    for g in &r.gs { let mut o = r.fonts[g.f()].0.outline(g.g); if o.p.is_empty() { continue; } o.transform(&Matrix::translate(g.x, g.y() * p.size).mul(&Matrix::scale(p.size * p.sx, p.size))); b = b.union(&o.bounds()); }
     b
 }
 fn bounds(r: &Run, p: &Paint) -> IRect { let b = inked(r, p); if b.empty() { IRect::default() } else { IRect::of(&b) } }
-fn draw(vm: &mut Vm, c: i64, t: &[u16], x: f32, y: f32, ph: i64) { draw_as(vm, c, t, x, y, ph, None) }
-fn draw_as(vm: &mut Vm, c: i64, t: &[u16], mut x: f32, y: f32, ph: i64, dir: Option<bool>) {
-    if t.is_empty() { return; }
+fn draw(vm: &mut Vm, c: i64, t: &[u16], part: Span, mut x: f32, y: f32, ph: i64, way: Way) {
+    if part.is_empty() { return; }
     let p = snap(ph);
-    let r = shape_as(vm, t, &p, None, dir);
+    let r = shape_as(vm, t, part, &p, None, way);
     match p.align { 1 => x -= r.width / 2., 2 => x -= r.width, _ => {} }
     if r.gs.is_empty() && p.flags & (F_UNDER | F_STRIKE) == 0 { return; }
     cv(c).emit(Op::Text(Rc::new(r), x, y, p));
 }
-fn on_path(vm: &mut Vm, c: i64, t: &[u16], pth: i64, h: f32, v: f32, ph: i64) {
+fn on_path(vm: &mut Vm, c: i64, t: &[u16], pth: i64, h: f32, v: f32, ph: i64, flags: i32) {
     let p = snap(ph);
     let ms = path(pth).measure(false);
-    let r = shape(vm, t, &p, None);
+    let r = shape_as(vm, t, 0..t.len(), &p, None, way(flags));
     let Some(m) = ms.first() else { return };
     let mut x0 = h;
     match p.align { 1 => x0 += (m.total() - r.width) / 2., 2 => x0 += m.total() - r.width, _ => {} }
     let mut out = Path::default();
     for g in &r.gs {
-        let f = &r.fonts[g.f as usize].0;
+        let f = &r.fonts[g.f()].0;
         let half = f.advance(g.g) * p.size * p.sx / 2.;
         let at = x0 + g.x + half;
         if at < 0. || at > m.total() { continue; }
         let (q, d) = m.at(at);
-        out.add(&f.outline(g.g), &Matrix([d.0, -d.1, q.0, d.1, d.0, q.1, 0., 0., 1.]).mul(&Matrix::translate(-half, v + g.y as f32)).mul(&Matrix::scale(p.size * p.sx, p.size)));
+        out.add(&f.outline(g.g), &Matrix([d.0, -d.1, q.0, d.1, d.0, q.1, 0., 0., 1.]).mul(&Matrix::translate(-half, v + g.y() * p.size)).mul(&Matrix::scale(p.size * p.sx, p.size)));
     }
     cv(c).emit(Op::Path(Rc::new(out), p));
 }
 fn text_ops(n: &mut Nats, cls: &'static str) {
     n.class(cls);
-    n.n("nDrawText(JLjava/lang/String;IIFFIJ)V", |vm, a| { let s = vm.str_to16(a.r(2)); draw(vm, a.j(0), &s[a.u(3) as usize..a.u(4) as usize], a.f(5), a.f(6), a.j(8)); Ok(0) });
-    n.n("nDrawText(J[CIIFFIJ)V", |vm, a| { let s = chars(vm, a.r(2)); let o = a.u(3) as usize; draw(vm, a.j(0), &s[o..o + a.u(4) as usize], a.f(5), a.f(6), a.j(8)); Ok(0) });
-    n.n("nDrawTextRun(JLjava/lang/String;IIIIFFZJ)V", |vm, a| { let s = vm.str_to16(a.r(2)); draw_as(vm, a.j(0), &s[a.u(3) as usize..a.u(4) as usize], a.f(7), a.f(8), a.j(10), Some(a.z(9))); Ok(0) });
-    n.n("nDrawTextRun(J[CIIIIFFZJJ)V", |vm, a| { let s = chars(vm, a.r(2)); let o = a.u(3) as usize; draw_as(vm, a.j(0), &s[o..o + a.u(4) as usize], a.f(7), a.f(8), a.j(10), Some(a.z(9))); Ok(0) });
-    n.n("nDrawTextOnPath(JLjava/lang/String;JFFIJ)V", |vm, a| { let s = vm.str_to16(a.r(2)); on_path(vm, a.j(0), &s, a.j(3), a.f(5), a.f(6), a.j(8)); Ok(0) });
-    n.n("nDrawTextOnPath(J[CIIJFFIJ)V", |vm, a| { let s = chars(vm, a.r(2)); let o = a.u(3) as usize; on_path(vm, a.j(0), &s[o..o + a.u(4) as usize], a.j(5), a.f(7), a.f(8), a.j(10)); Ok(0) });
+    n.n("nDrawText(JLjava/lang/String;IIFFIJ)V", |vm, a| { let s = vm.str_to16(a.r(2)); let t = &s[a.u(3) as usize..a.u(4) as usize]; draw(vm, a.j(0), t, 0..t.len(), a.f(5), a.f(6), a.j(8), way(a.i(7))); Ok(0) });
+    n.n("nDrawText(J[CIIFFIJ)V", |vm, a| { let s = chars(vm, a.r(2)); let o = a.u(3) as usize; draw(vm, a.j(0), &s[o..o + a.u(4) as usize], 0..a.u(4) as usize, a.f(5), a.f(6), a.j(8), way(a.i(7))); Ok(0) });
+    n.n("nDrawTextRun(JLjava/lang/String;IIIIFFZJ)V", |vm, a| { let s = vm.str_to16(a.r(2)); let c = a.u(5) as usize; draw(vm, a.j(0), &s[c..a.u(6) as usize], a.u(3) as usize - c..a.u(4) as usize - c, a.f(7), a.f(8), a.j(10), Way::One(a.z(9))); Ok(0) });
+    n.n("nDrawTextRun(J[CIIIIFFZJJ)V", |vm, a| { let s = chars(vm, a.r(2)); let o = a.u(3) as usize; let c = a.u(5) as usize; draw(vm, a.j(0), &s[c..c + a.u(6) as usize], o - c..o - c + a.u(4) as usize, a.f(7), a.f(8), a.j(10), Way::One(a.z(9))); Ok(0) });
+    n.n("nDrawTextOnPath(JLjava/lang/String;JFFIJ)V", |vm, a| { let s = vm.str_to16(a.r(2)); on_path(vm, a.j(0), &s, a.j(3), a.f(5), a.f(6), a.j(8), a.i(7)); Ok(0) });
+    n.n("nDrawTextOnPath(J[CIIJFFIJ)V", |vm, a| { let s = chars(vm, a.r(2)); let o = a.u(3) as usize; on_path(vm, a.j(0), &s[o..o + a.u(4) as usize], a.j(5), a.f(7), a.f(8), a.j(10), a.i(9)); Ok(0) });
 }
 
 /// A part of a measured text: one paint, something else that has a width (None), or letters that came from another font
@@ -190,9 +194,15 @@ fn rules(vm: &mut Vm, k: u8) -> Option<Rules> {
     let at = k.min(6) as usize;
     if let Some(r) = vm.ext.fw.cuts[at] { return r; }
     let name = ["line", "line_cj", "line_normal", "line_normal_cj", "line_loose", "line_loose_cj", "char"][at];
-    let r = crate::natives::names::icu(vm).and_then(|d| crate::natives::names::item(d, &format!("brkitr/{name}.brk"))).and_then(Rules::open);
+    let r = crate::natives::bundle::icu(vm).and_then(|d| crate::natives::bundle::item(d, &format!("brkitr/{name}.brk"))).and_then(Rules::open);
     vm.ext.fw.cuts[at] = Some(r);
     r
+}
+/// The dictionaries that a text needs, if there are any
+fn books(vm: &mut Vm, t: &[u16]) -> Books {
+    let mut b: Books = Default::default();
+    for c in t { if *c < 0xe01 { continue; } if let Some(k) = which(*c).filter(|k| b[*k].is_none()) { b[k] = crate::natives::bundle::data(vm).and_then(|d| d.item(&format!("brkitr/{}.dict", FILES[k]))).and_then(Words::open); if b[k].is_none() { return b; } } }
+    b
 }
 fn clusters(vm: &mut Vm) -> Option<Clusters> { if vm.ext.fw.clusters.is_none() { vm.ext.fw.clusters = rules(vm, 6).map(Clusters::new); } vm.ext.fw.clusters }
 
@@ -207,8 +217,8 @@ pub fn register(n: &mut Nats) {
     n.n("nGetTextAlign", |_, a| Ok(pt(a.j(0)).p.align as u64));
     n.n("nSetTextAlign", |_, a| { setp(a.j(0)).align = a.i(2) as u8; Ok(0) });
     n.n("nSetTypeface", |_, a| { setp(a.j(0)).face = if a.j(2) == 0 { None } else { Some(face(a.j(2))) }; Ok(0) });
-    n.n("nSetTextLocales", |vm, a| { let k = rules_for(&vm.str_get(a.r(2))); setp(a.j(0)).rules = k; Ok(k as u64) });
-    n.n("nSetTextLocalesByMinikinLocaleListId", |_, a| { setp(a.j(0)).rules = a.u(2) as u8; Ok(0) });
+    n.n("nSetTextLocales", |vm, a| { let s = vm.str_get(a.r(2)); let k = (rules_for(&s), language(s.split(',').next().unwrap_or(""))); { let p = setp(a.j(0)); (p.rules, p.lang) = k; } Ok(k.0 as u64 | (k.1 as u64) << 8) });
+    n.n("nSetTextLocalesByMinikinLocaleListId", |_, a| { let p = setp(a.j(0)); (p.rules, p.lang) = (a.u(2) as u8, ((a.u(2) >> 8) as usize % LANGUAGES.len()) as u8); Ok(0) });
     n.n("nSetElegantTextHeight", |_, a| { setp(a.j(0)).tall = a.z(2); Ok(0) });
     n.n("nIsElegantTextHeight", |_, a| Ok(pt(a.j(0)).p.tall as u64));
     n.n("nSetHinting", |_, a| { setp(a.j(0)).loose = a.i(2) == 0; Ok(0) });
@@ -233,19 +243,19 @@ pub fn register(n: &mut Nats) {
     n.n("nGetUnderlineThickness", |vm, a| Ok(und(vm, a).1.to_bits() as u64));
     n.n("nGetStrikeThruPosition", |vm, a| Ok((-0.28 * und(vm, a).2).to_bits() as u64));
     n.n("nGetStrikeThruThickness", |vm, a| Ok((0.05 * und(vm, a).2).to_bits() as u64));
-    n.n("nGetStringBounds", |vm, a| { let s = vm.str_to16(a.r(2)); let p = &pt(a.j(0)).p; let r = shape(vm, &s[a.u(3) as usize..a.u(4) as usize], p, None); let b = bounds(&r, p); set_recti(vm, a.r(6), &b); Ok(0) });
-    n.n("nGetCharArrayBounds", |vm, a| { let s = chars(vm, a.r(2)); let p = &pt(a.j(0)).p; let o = a.u(3) as usize; let r = shape(vm, &s[o..o + a.u(4) as usize], p, None); let b = bounds(&r, p); set_recti(vm, a.r(6), &b); Ok(0) });
-    fn advances(vm: &mut Vm, p: i64, t: &[u16], out: Ref, oi: u32) -> NRes {
+    n.n("nGetStringBounds", |vm, a| { let s = vm.str_to16(a.r(2)); let p = &pt(a.j(0)).p; let r = shape_as(vm, &s[a.u(3) as usize..a.u(4) as usize], 0..(a.u(4) - a.u(3)) as usize, p, None, way(a.i(5))); let b = bounds(&r, p); set_recti(vm, a.r(6), &b); Ok(0) });
+    n.n("nGetCharArrayBounds", |vm, a| { let s = chars(vm, a.r(2)); let p = &pt(a.j(0)).p; let o = a.u(3) as usize; let r = shape_as(vm, &s[o..o + a.u(4) as usize], 0..a.u(4) as usize, p, None, way(a.i(5))); let b = bounds(&r, p); set_recti(vm, a.r(6), &b); Ok(0) });
+    fn advances(vm: &mut Vm, p: i64, t: &[u16], part: Span, flags: i32, out: Ref, oi: u32) -> NRes {
         let mut v = Vec::new();
-        let r = shape(vm, t, &pt(p).p, if out != 0 { Some(&mut v) } else { None });
+        let r = shape_as(vm, t, part, &pt(p).p, if out != 0 { Some(&mut v) } else { None }, way(flags));
         if out != 0 { for (i, x) in v.iter().enumerate() { vm.heap.w32(out, 8 + (oi + i as u32) * 4, x.to_bits()); } }
         Ok(r.width.to_bits() as u64)
     }
-    n.n("nGetTextAdvances(JLjava/lang/String;IIIII[FI)F", |vm, a| { let s = vm.str_to16(a.r(2)); advances(vm, a.j(0), &s[a.u(3) as usize..a.u(4) as usize], a.r(8), a.u(9)) });
-    n.n("nGetTextAdvances(J[CIIIII[FI)F", |vm, a| { let s = chars(vm, a.r(2)); let o = a.u(3) as usize; advances(vm, a.j(0), &s[o..o + a.u(4) as usize], a.r(8), a.u(9)) });
-    fn brk(vm: &mut Vm, p: i64, t: &[u16], fwd: bool, max: f32, out: Ref) -> NRes {
+    n.n("nGetTextAdvances(JLjava/lang/String;IIIII[FI)F", |vm, a| { let s = vm.str_to16(a.r(2)); let c = a.u(5) as usize; advances(vm, a.j(0), &s[c..a.u(6) as usize], a.u(3) as usize - c..a.u(4) as usize - c, a.i(7), a.r(8), a.u(9)) });
+    n.n("nGetTextAdvances(J[CIIIII[FI)F", |vm, a| { let s = chars(vm, a.r(2)); let o = a.u(3) as usize; let c = a.u(5) as usize; advances(vm, a.j(0), &s[c..c + a.u(6) as usize], o - c..o - c + a.u(4) as usize, a.i(7), a.r(8), a.u(9)) });
+    fn brk(vm: &mut Vm, p: i64, t: &[u16], fwd: bool, max: f32, flags: i32, out: Ref) -> NRes {
         let mut v = Vec::new();
-        shape(vm, t, &pt(p).p, Some(&mut v));
+        shape_as(vm, t, 0..t.len(), &pt(p).p, Some(&mut v), way(flags));
         let (mut w, mut k) = (0f32, 0);
         let n = t.len();
         // from behind, a letter is only there with all that belongs to it
@@ -253,22 +263,22 @@ pub fn register(n: &mut Nats) {
         if out != 0 && vm.heap.len(out) > 0 { vm.heap.w32(out, 8, w.to_bits()); }
         Ok(k as u64)
     }
-    n.n("nBreakText(JLjava/lang/String;ZFI[F)I", |vm, a| { let s = vm.str_to16(a.r(2)); brk(vm, a.j(0), &s, a.z(3), a.f(4), a.r(6)) });
-    n.n("nBreakText(J[CIIFI[F)I", |vm, a| { let s = chars(vm, a.r(2)); let (i, c) = (a.u(3) as usize, a.i(4)); let k = c.unsigned_abs() as usize; brk(vm, a.j(0), &s[i..i + k], c >= 0, a.f(5), a.r(7)) });
+    n.n("nBreakText(JLjava/lang/String;ZFI[F)I", |vm, a| { let s = vm.str_to16(a.r(2)); brk(vm, a.j(0), &s, a.z(3), a.f(4), a.i(5), a.r(6)) });
+    n.n("nBreakText(J[CIIFI[F)I", |vm, a| { let s = chars(vm, a.r(2)); let (i, c) = (a.u(3) as usize, a.i(4)); let k = c.unsigned_abs() as usize; brk(vm, a.j(0), &s[i..i + k], c >= 0, a.f(5), a.i(6), a.r(7)) });
     n.n("nGetRunAdvance", |vm, a| {
         // paint, text, start, end, ctxStart, ctxEnd, isRtl, offset
         let s = chars(vm, a.r(2));
-        let (b, e, o) = (a.u(3) as usize, a.u(4) as usize, a.u(8) as usize);
+        let (b, e, c, o) = (a.u(3) as usize, a.u(4) as usize, a.u(5) as usize, a.u(8) as usize);
         let mut v = Vec::new();
-        let r = shape_as(vm, &s[b..e], &pt(a.j(0)).p, Some(&mut v), Some(a.z(7)));
+        let r = shape_as(vm, &s[c..a.u(6) as usize], b - c..e - c, &pt(a.j(0)).p, Some(&mut v), Way::One(a.z(7)));
         if o >= e { return Ok(r.width.to_bits() as u64); }
         Ok(match clusters(vm) { Some(k) => k.caret(s, &v, b, e, o.max(b)), None => v[..o.max(b) - b].iter().sum::<f32>() }.to_bits() as u64)
     });
     n.n("nGetOffsetForAdvance", |vm, a| {
         let s = chars(vm, a.r(2));
-        let (b, e, want) = (a.u(3) as usize, a.u(4) as usize, a.f(8));
+        let (b, e, c, want) = (a.u(3) as usize, a.u(4) as usize, a.u(5) as usize, a.f(8));
         let mut v = Vec::new();
-        shape_as(vm, &s[b..e], &pt(a.j(0)).p, Some(&mut v), Some(a.z(7)));
+        shape_as(vm, &s[c..a.u(6) as usize], b - c..e - c, &pt(a.j(0)).p, Some(&mut v), Way::One(a.z(7)));
         if let Some(k) = clusters(vm) { return Ok(k.nearest(s, &v, b, e, want) as u64); }
         let mut w = 0.;
         for (i, x) in v.iter().enumerate() { if want < w + x / 2. { return Ok((b + i) as u64); } w += x; }
@@ -277,17 +287,17 @@ pub fn register(n: &mut Nats) {
     /// `s` and `e`: the text around the caret; what the font makes one glyph of stays one
     fn cursor(vm: &mut Vm, p: i64, t: &[u16], s: usize, e: usize, rtl: bool, off: i32, op: i32) -> NRes {
         let mut v = Vec::new();
-        shape_as(vm, &t[s..e], &pt(p).p, Some(&mut v), Some(rtl));
+        shape_as(vm, t, s..e, &pt(p).p, Some(&mut v), Way::One(rtl));
         Ok(match clusters(vm) { Some(k) => k.cursor(t, Some(&v), s, e, off as usize, op), None => off } as u32 as u64)
     }
     // instance methods: `this` comes first
     n.n("nGetTextRunCursor(JLjava/lang/String;IIIII)I", |vm, a| { let s = vm.str_to16(a.r(3)); cursor(vm, a.j(1), &s, a.u(4) as usize, a.u(5) as usize, a.i(6) == 1, a.i(7), a.i(8)) });
     n.n("nGetTextRunCursor(J[CIIIII)I", |vm, a| { let s = chars(vm, a.r(3)); cursor(vm, a.j(1), s, a.u(4) as usize, (a.i(4) + a.i(5)) as usize, a.i(6) == 1, a.i(7), a.i(8)) });
     n.n("nHasGlyph", |vm, a| { let s = vm.str_to16(a.r(3)); if s[..] == [32] || s[..] == [0xa0] { return Ok(1); } let r = shape(vm, &s, &pt(a.j(0)).p, None); Ok((r.gs.len() == 1 && r.gs[0].g != 0) as u64) });
-    fn tpath(vm: &mut Vm, p: i64, t: &[u16], x: f32, y: f32, out: i64) { let q = pt(p).p.clone(); let r = shape(vm, t, &q, None); let x = match q.align { 1 => x - r.width / 2., 2 => x - r.width, _ => x }; let mut o = Path::default(); for g in &r.gs { o.add(&r.fonts[g.f as usize].0.outline(g.g), &Matrix::translate(x + g.x, y + g.y as f32).mul(&Matrix([q.size * q.sx, q.skew * -q.size, 0., 0., q.size, 0., 0., 0., 1.]))); } *path(out) = o; }
-    n.n("nGetTextPath(JILjava/lang/String;IIFFJ)V", |vm, a| { let s = vm.str_to16(a.r(3)); tpath(vm, a.j(0), &s[a.u(4) as usize..a.u(5) as usize], a.f(6), a.f(7), a.j(8)); Ok(0) });
-    n.n("nGetTextPath(JI[CIIFFJ)V", |vm, a| { let s = chars(vm, a.r(3)); let o = a.u(4) as usize; tpath(vm, a.j(0), &s[o..o + a.u(5) as usize], a.f(6), a.f(7), a.j(8)); Ok(0) });
-    n.n("nEqualsForTextMeasurement", |_, a| { let (x, y) = (&pt(a.j(0)).p, &pt(a.j(2)).p); Ok((x.size == y.size && x.sx == y.sx && x.skew == y.skew && x.letter == y.letter && x.word == y.word && x.rules == y.rules && x.tall == y.tall && x.loose == y.loose && x.features == y.features && x.flags & F_LINEAR == y.flags & F_LINEAR && x.flags & F_BOLD == y.flags & F_BOLD && match (&x.face, &y.face) { (Some(a), Some(b)) => Rc::ptr_eq(a, b), (None, None) => true, _ => false }) as u64) });
+    fn tpath(vm: &mut Vm, p: i64, flags: i32, t: &[u16], x: f32, y: f32, out: i64) { let q = pt(p).p.clone(); let r = shape_as(vm, t, 0..t.len(), &q, None, way(flags)); let x = match q.align { 1 => x - r.width / 2., 2 => x - r.width, _ => x }; let mut o = Path::default(); for g in &r.gs { o.add(&r.fonts[g.f()].0.outline(g.g), &Matrix::translate(x + g.x, y + g.y() * q.size).mul(&Matrix([q.size * q.sx, q.skew * -q.size, 0., 0., q.size, 0., 0., 0., 1.]))); } *path(out) = o; }
+    n.n("nGetTextPath(JILjava/lang/String;IIFFJ)V", |vm, a| { let s = vm.str_to16(a.r(3)); tpath(vm, a.j(0), a.i(2), &s[a.u(4) as usize..a.u(5) as usize], a.f(6), a.f(7), a.j(8)); Ok(0) });
+    n.n("nGetTextPath(JI[CIIFFJ)V", |vm, a| { let s = chars(vm, a.r(3)); let o = a.u(4) as usize; tpath(vm, a.j(0), a.i(2), &s[o..o + a.u(5) as usize], a.f(6), a.f(7), a.j(8)); Ok(0) });
+    n.n("nEqualsForTextMeasurement", |_, a| { let (x, y) = (&pt(a.j(0)).p, &pt(a.j(2)).p); Ok((x.size == y.size && x.sx == y.sx && x.skew == y.skew && x.letter == y.letter && x.word == y.word && x.rules == y.rules && x.lang == y.lang && x.tall == y.tall && x.loose == y.loose && x.features == y.features && x.flags & F_LINEAR == y.flags & F_LINEAR && x.flags & F_BOLD == y.flags & F_BOLD && match (&x.face, &y.face) { (Some(a), Some(b)) => Rc::ptr_eq(a, b), (None, None) => true, _ => false }) as u64) });
 
     // ---- typefaces ----
     n.class("Landroid/graphics/Typeface;");
@@ -377,7 +387,7 @@ pub fn register(n: &mut Nats) {
         for (p, s, e, w, rtl) in std::mem::take(&mut mb(a.j(0)).runs) {
             let Some(p) = p else { if (s as usize) < m.adv.len() { m.adv[s as usize] = w; } m.parts.push(Mp { from: s, to: e, asc: 0., desc: 0., paint: None, rtl, other: false }); continue };
             let mut v = Vec::with_capacity((e - s) as usize);
-            let r = shape_as(vm, &t[s as usize..e as usize], &p, Some(&mut v), Some(rtl));
+            let r = shape_as(vm, t, s as usize..e as usize, &p, Some(&mut v), Way::One(rtl));
             m.adv[s as usize..e as usize].copy_from_slice(&v);
             let k = metrics(vm, &p);
             // letters of other fonts may be higher than the ones of the text
@@ -398,7 +408,7 @@ pub fn register(n: &mut Nats) {
         let (mut b, mut x) = (Rect::new(0., 0., 0., 0.), 0f32);
         for q in mt(a.j(0)).parts.iter().filter(|q| !q.other && q.from < e && q.to > s) {
             let Some(p) = &q.paint else { x += mt(a.j(0)).adv[q.from.max(s) as usize..q.to.min(e) as usize].iter().sum::<f32>(); continue };
-            let r = shape_as(vm, &t[q.from.max(s) as usize..q.to.min(e) as usize], p, None, Some(q.rtl));
+            let r = shape_as(vm, t, q.from.max(s) as usize..q.to.min(e) as usize, p, None, Way::One(q.rtl));
             let mut o = inked(&r, p);
             o.l += x;
             o.r += x;
@@ -432,7 +442,8 @@ pub fn register(n: &mut Nats) {
         for i in 1..parts.len() { if !parts[i].cut { parts[i].rules = parts[i - 1].rules; } }
         let mut known = [None; 6];
         for p in &mut parts { p.rules = p.rules.min(5); known[p.rules as usize] = rules(vm, p.rules); }
-        let v = Para { t, adv: &m.adv, parts: &parts, width: &width, min, tab: &tab, rules: &|k| known[k as usize], full: lb.full, just: lb.just }.lines(lb.plan);
+        let books = books(vm, t);
+        let v = Para { t, adv: &m.adv, parts: &parts, width: &width, min, tab: &tab, rules: &|k| known[k as usize], books, full: lb.full, just: lb.just }.lines(lb.plan);
         let mut s = 0;
         let mut start = 0;
         Ok(crate::handle(Lines { v: v.iter().map(|l| {

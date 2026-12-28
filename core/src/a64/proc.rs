@@ -45,7 +45,7 @@ pub struct Proc {
     pub ctx: HashMap<u32, Box<Ctx>>, // by VM thread
     pub ready: bool,
     pub scs: bool, /* where a thread's shadow stack got less room than it asked for */ short: std::collections::HashSet<u64>, pub tls: (u8, u32), /* the JNIEnv of the main thread, the table of functions that all begin with, and those of threads that are over */ pub env: u64, pub table: u64, pub envs: Vec<u64>, pub jvm: u64, pub ret: u64, pub park: u64,
-    pub sigs: HashMap<u32, [u64; 4]>, pub sigret: u64, linker: (u64, u64),
+    pub sigs: HashMap<u32, [u64; 4]>, pub sigret: u64, pub linker: (u64, u64),
     pub brk: u64,
     pub libs: Vec<(String, u64)>, // opened libraries and their handles
     pub near: Vec<u64>, // those that came with them
@@ -110,12 +110,15 @@ fn load_elf(vm: &mut Vm, path: &str) -> Result<(u64, u64, u64, u64, String), Str
     let g32 = |o: usize| u32::from_le_bytes(h[o..o + 4].try_into().unwrap());
     let g64 = |o: usize| u64::from_le_bytes(h[o..o + 8].try_into().unwrap());
     let (entry, phoff, phn) = (g64(24), g64(32) as usize, g16(56));
+    if phoff.saturating_add(phn as usize * 56) > h.len() { return Err(format!("{path}: its head is too long")); }
     let seg: Vec<(u32, u64, u64, u64, u64)> = (0..phn as usize).map(|i| { let o = phoff + i * 56; (g32(o), g64(o + 8), g64(o + 16), g64(o + 32), g64(o + 40)) }).collect();
     let end = seg.iter().filter(|s| s.0 == 1).map(|s| s.2 + s.4).max().unwrap_or(0) + 4095 & !4095;
-    let base = mmap(vm, 0, end, 0, 0x22, -1, 0).map_err(|e| format!("reserve: {e}"))?;
+    // a program that says where it lies: static ones may
+    let from = if g16(16) == 2 { seg.iter().filter(|s| s.0 == 1).map(|s| s.2 & !4095).min().unwrap_or(0) } else { 0 };
+    let base = mmap(vm, from, end - from, 0, if from != 0 { 0x32 } else { 0x22 }, -1, 0).map_err(|e| format!("reserve: {e}"))? - from;
     let mut interp = String::new();
     for s in &seg {
-        if s.0 == 3 { interp = String::from_utf8_lossy(&h[s.1 as usize..(s.1 + s.3 - 1) as usize]).into_owned(); }
+        if s.0 == 3 { let mut b = [0u8; 256]; let n = (s.3 as usize).clamp(1, 256); let _ = vm.ext.files.read(fd, &mut b[..n], Some(s.1), &mut |_| {}); interp = String::from_utf8_lossy(&b[..n - 1]).into_owned(); }
         if s.0 != 1 { continue; }
         let pg = s.2 & 4095;
         let va = base + s.2 - pg;
@@ -126,7 +129,9 @@ fn load_elf(vm: &mut Vm, path: &str) -> Result<(u64, u64, u64, u64, String), Str
         if s.4 > s.3 { sl(fe, pe.min(me) - fe).fill(0); if me > pe { mmap(vm, pe, me - pe, 3, 0x32, -1, 0).map_err(|e| format!("bss: {e}"))?; } }
     }
     let _ = vm.ext.files.close(fd);
-    Ok((base, base + entry, base + phoff as u64, phn, interp))
+    // where that list lies in memory; Go begins its programs above 0
+    let list = seg.iter().find(|s| s.0 == 1 && s.1 <= phoff as u64 && (phoff as u64) < s.1 + s.3).map_or(phoff as u64, |s| s.2 - s.1 + phoff as u64);
+    Ok((base, base + entry, base + list, phn, interp))
 }
 const GUARD: u64 = 16 << 20;
 /// Room for the stack of the main thread, as on a phone; what nobody touches costs nothing
@@ -177,10 +182,12 @@ fn apart(vm: &mut Vm, fd: i32, at: u64, off: u64, len: u64) {
 }
 const ENV: [&str; 8] = ["PATH=/system/bin", "ANDROID_ROOT=/system", "ANDROID_DATA=/data", "ANDROID_STORAGE=/storage", "EXTERNAL_STORAGE=/sdcard", "ANDROID_ART_ROOT=/apex/com.android.art", "ANDROID_I18N_ROOT=/apex/com.android.i18n", "ANDROID_TZDATA_ROOT=/apex/com.android.tzdata"];
 /// Map a program and the linker, with arguments, environment and auxiliary vector on a fresh stack: the registers with which it starts, and where the program
-/// itself begins. `at`: where the linker goes instead when it is done
+/// itself begins, 0 if it does so at once. `at`: where the linker goes instead when it is done
 fn image(vm: &mut Vm, path: &str, args: &[String], envs: &[String], at: Option<u64>) -> Result<(Cpu, u64), String> {
     let (_, entry, ph, phn, interp) = load_elf(vm, path)?;
-    let (ib, ie, ..) = load_elf(vm, &interp)?;
+    // a static program needs no linker
+    let alone = interp.is_empty();
+    let (ib, ie, ..) = if alone { (0, entry, 0, 0, interp) } else { load_elf(vm, &interp)? };
     let end = vm.proc().maps.iter().filter(|m| m.2.ends_with("/linker64")).map(|m| m.1).max().unwrap_or(ib);
     vm.proc().linker = (ib, end);
     let size = STACK;
@@ -201,13 +208,13 @@ fn image(vm: &mut Vm, path: &str, args: &[String], envs: &[String], at: Option<u
     v.extend(&envs);
     v.push(0);
     // AT_HWCAP: floating point, SIMD, and the optional parts every phone has: AES, PMULL, SHA, CRC32
-    for (k, x) in [(3u64, ph), (4, 56), (5, phn), (6, 4096), (7, ib), (8, 0), (9, at.unwrap_or(entry)), (11, 10085), (12, 10085), (13, 10085), (14, 10085), (15, plat), (16, 0xfb), (17, 100), (23, 0), (25, rnd), (26, 0), (31, exe), (0, 0)] { v.push(k); v.push(x); }
+    for (k, x) in [(3u64, ph), (4, 56), (5, phn), (6, 4096), (7, ib), (8, 0), (9, at.filter(|_| !alone).unwrap_or(entry)), (11, 10085), (12, 10085), (13, 10085), (14, 10085), (15, plat), (16, 0xfb), (17, 100), (23, 0), (25, rnd), (26, 0), (31, exe), (0, 0)] { v.push(k); v.push(x); }
     let sp = (top - v.len() as u64 * 8) & !15;
     for (i, x) in v.iter().enumerate() { w64(sp + i as u64 * 8, *x); }
     let mut cpu = Cpu::default();
     cpu.pc = ie;
     cpu.sp = sp;
-    Ok((cpu, entry))
+    Ok((cpu, if alone { 0 } else { entry }))
 }
 /// This process is a program that an app has started. It runs with the rest of the device from now on: no Java but for what every thread needs.
 pub fn program(vm: &mut Vm, p: &crate::vm::Program) -> Result<(), String> {
@@ -220,6 +227,8 @@ pub fn program(vm: &mut Vm, p: &crate::vm::Program) -> Result<(), String> {
     let tid = vm.main_tid;
     let mut c = Box::new(Ctx::new(cpu, tid));
     c.started = true;
+    // only apps begin with some signals held back
+    c.sigmask = 0;
     // when everything is linked, and before the program begins
     let linked: After = |vm, _, st| {
         hle::patch_libc(vm);
@@ -228,7 +237,7 @@ pub fn program(vm: &mut Vm, p: &crate::vm::Program) -> Result<(), String> {
         c.frames.push(Frame { kind: FrameKind::Host(|_, _, _| Ok(0), vec![]), vmfp: u32::MAX, sp: 0, lr: 0, locals: 1, saved: None, mask: c.sigmask, held: 0 });
         Err(Trap::Yield)
     };
-    c.frames.push(Frame { kind: FrameKind::Host(linked, vec![entry]), vmfp: u32::MAX, sp: 0, lr: 0, locals: 1, saved: None, mask: c.sigmask, held: 0 });
+    c.frames.push(Frame { kind: if entry == 0 { FrameKind::Host(|_, _, _| Ok(0), vec![]) } else { FrameKind::Host(linked, vec![entry]) }, vmfp: u32::MAX, sp: 0, lr: 0, locals: 1, saved: None, mask: c.sigmask, held: 0 });
     vm.proc().ctx.insert(tid, c);
     let k = vm.boot("Ltinydroid/Sys;");
     let m = vm.method(k, "nativeThread", "()V");
@@ -947,7 +956,7 @@ fn ready_file(vm: &mut Vm, f: &crate::vfs::Fd, ev: u32) -> u32 {
 }
 const EPOLLET: u32 = 1 << 31;
 const EPOLLONESHOT: u32 = 1 << 30;
-fn epoll_ctl(vm: &mut Vm, ep: i32, op: u64, fd: i32, ev: u32, data: u64) -> Result<(), i32> {
+pub fn epoll_ctl(vm: &mut Vm, ep: i32, op: u64, fd: i32, ev: u32, data: u64) -> Result<(), i32> {
     let (e, f) = (vm.ext.files.get(ep)?, vm.ext.files.get(fd)?);
     if std::rc::Rc::ptr_eq(&e, &f) { return Err(22); }
     // two that watch each other would ask each other without an end
@@ -962,7 +971,7 @@ fn epoll_ctl(vm: &mut Vm, ep: i32, op: u64, fd: i32, ev: u32, data: u64) -> Resu
     match (op, at) { (1, None) => l.push(w), (1, _) => return Err(17), (_, None) => return Err(2), (2, Some(i)) => { l.remove(i); } (_, Some(i)) => l[i] = w }
     Ok(())
 }
-fn epoll_ready(vm: &mut Vm, fd: i32, max: usize) -> Result<Vec<(u32, u64)>, i32> {
+pub fn epoll_ready(vm: &mut Vm, fd: i32, max: usize) -> Result<Vec<(u32, u64)>, i32> {
     let e = vm.ext.files.get(fd)?;
     let mut l = match &mut e.borrow_mut().kind { FKind::Epoll(l) => std::mem::take(l), _ => return Err(22) };
     // what nobody has open any more is not watched any more
@@ -1003,6 +1012,8 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         98 => return futex(vm, c, &a),
         220 => return clone_thread(vm, c, &a),
         63 | 67 => {
+            // a timer looks at the clock of the files
+            vm.ext.files.now = vm.host.now();
             let v = vm as *mut Vm;
             let r = unsafe { (*v).ext.files.read(fd, sl(a[1], a[2]), if nr == 67 { Some(a[3]) } else { None }, &mut |b| (*v).host.random(b)) };
             match r {
@@ -1200,6 +1211,8 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         96 => { c.clear_tid = a[0]; if c.tid == vm.main_tid { 4321 } else { c.tid as i64 } }
         93 | 94 => {
             if nr == 94 { vm.log(6, "native", &format!("exit_group({}) from {}", a[0], "native code")); let r = report(vm, c, &Stop::Svc); vm.log(6, "native", &r); if a[0] as i32 != 0 { vm.ext.fw.cmds.push(format!("crash menutup dirinya sendiri (kode {})", a[0] as i32)); } return Err(Trap::Exit(a[0] as i32)); }
+            // the last thread of a program ends it
+            if !vm.proc().exe.is_empty() && vm.proc().ctx.len() == 1 { return Err(Trap::Exit(a[0] as i32 & 255)); }
             // (whoever waits for its end looks at once at what it has written)
             if !c.late.is_empty() { super::jni::settle(vm, c); }
             if c.clear_tid != 0 { let p = c.clear_tid; w32(p, 0); wake_futex(vm, p, 1); }
@@ -1220,14 +1233,14 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
             let much = SAID.get(sig as usize).map_or(false, |s| s.fetch_update(std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed, |v| (v < 3).then_some(v + 1)).is_err());
             vm.log(if much { 3 } else { 5 }, "native", &format!("signal {sig} to {who}, handler {:x?}", h.map(|h| h[0])));
             let to = if nr == 129 { super::signal::any(vm, c.tid, sig as u32) } else if who == 4321 { vm.main_tid } else { who as u32 };
-            if sig < 65 && super::signal::send(vm, to, sig as u32) { ok!(0) }
+            if sig < 65 && super::signal::send(vm, c.tid, to, sig as u32) { ok!(0) }
             if sig == 9 || sig == 15 { return Err(Trap::Exit(128 + sig as i32)); }
             if sig == 6 { return Err(die(vm, c, "native code called abort()", &Stop::Svc)); }
             0
         }
         132 => { if a[1] != 0 { w64(a[1], c.altstack.0); w32(a[1] + 8, if c.altstack.1 == 0 { 2 } else { 0 }); w64(a[1] + 16, c.altstack.1); } if a[0] != 0 { c.altstack = (r64(a[0]), r64(a[0] + 16)); } 0 }
         134 => { let p = vm.proc(); let old = p.sigs.get(&(a[0] as u32)).copied().unwrap_or([0; 4]); // the linker sets up a handler that hands crashes to a daemon, which is not here
-            if a[1] != 0 && !(p.linker.0..p.linker.1).contains(&c.cpu.pc) { p.sigs.insert(a[0] as u32, [r64(a[1]), r64(a[1] + 8), r64(a[1] + 16), r64(a[1] + 24)]); } if a[2] != 0 { for k in 0..4 { w64(a[2] + k as u64 * 8, old[k]); } } 0 }
+            if a[1] != 0 && !(p.linker.0..p.linker.1).contains(&c.cpu.pc) { let h = r64(a[1]); p.sigs.insert(a[0] as u32, [h, r64(a[1] + 8), r64(a[1] + 16), r64(a[1] + 24)]); if h == 1 || h == 0 && matches!(a[0], 17 | 18 | 23 | 28) { super::signal::forget(vm, a[0] as u32); } } if a[2] != 0 { for k in 0..4 { w64(a[2] + k as u64 * 8, old[k]); } } 0 }
         135 => { if a[2] != 0 { w64(a[2], c.sigmask); } if a[1] != 0 { let m = r64(a[1]); c.sigmask = match a[0] { 0 => c.sigmask | m, 1 => c.sigmask & !m, _ => m }; } 0 }
         136 => { w64(a[0], c.sigpend & c.sigmask); 0 }
         137 if a[0] != 0 && c.sigpend & r64(a[0]) != 0 => return super::signal::wait(vm, c, a[0], a[1], 0),
@@ -1319,6 +1332,8 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
             match crate::fw::proxy::read(vm, a[1] as i32, &[(b.as_mut_ptr(), b.len())], off, c.pend == Pend::None) { Ok(Some(k)) => { if let Some(o) = off { w64(a[2], o + k as u64); } let r = e(vm.ext.files.write_whole(fd, &b[..k]).map(|n| n as u64)); crate::natives::io::wake_io(vm); r } Ok(None) => return block_fd(vm, c, u64::MAX, &[a[1] as i32]), Err(x) => -(x as i64) }
         }
         71 => { let n = a[3].min(1 << 20); let mut b = vec![0u8; n as usize]; let off = if a[2] != 0 { Some(r64(a[2])) } else { None }; match vm.ext.files.read(a[1] as i32, &mut b, off, &mut |_| {}) { Ok(Some(k)) => { if let Some(o) = off { w64(a[2], o + k as u64); } e(vm.ext.files.write_whole(fd, &b[..k]).map(|n| n as u64)) } Ok(None) => -11, Err(x) => -(x as i64) } }
+        // attributes of files: nobody can give a file one, so none has any
+        5..=7 => -95, 8..=10 | 14..=16 => -61, 11..=13 => 0,
         260 => return super::child::wait4(vm, c, &a), 95 => return super::child::waitid(vm, c, &a), 37 => -1, 291 => ENOSYS, 281 | 221 => -13,
         45 => { let p = path_at(vm, -100, a[0]); match soon!(open_path(vm, &p, 1, 0)) { Ok(f) => { let r = syscall(vm, c, 46, [f as u64, a[1], 0, 0, 0, 0]); let _ = close(vm, f); return r; } Err(x) => -(x as i64) } } 157 => 4321, 241 => ENOSYS, 277 => -22, 434..=450 => ENOSYS,
         _ => { vm.log(5, "native", &format!("syscall {nr} is not implemented")); ENOSYS }

@@ -152,8 +152,6 @@ pub fn outside(data: &str, share: &str, guest: &str) -> Option<String> {
     if !r.is_empty() && !r.starts_with('/') { return None; }
     Some(match r.strip_prefix("/Komputer") { Some(k) if !share.is_empty() && (k.is_empty() || k.starts_with('/')) => format!("{share}{k}"), _ => format!("{data}/storage/emulated/0{r}") })
 }
-/// The name of a time zone, by minutes east of Greenwich.
-fn zone(m: i32) -> String { match m { 420 => "Asia/Jakarta".into(), 480 => "Asia/Makassar".into(), 540 => "Asia/Jayapura".into(), 210 => "Asia/Tehran".into(), 270 => "Asia/Kabul".into(), 330 => "Asia/Kolkata".into(), 345 => "Asia/Kathmandu".into(), 390 => "Asia/Yangon".into(), 570 => "Australia/Darwin".into(), 0 => "UTC".into(), _ => format!("Etc/GMT{:+}", -(m / 60)) } }
 /// The browser has started this process with an address. False: another one has it now, or nobody waits for it.
 fn linked(o: &mut Opt) -> bool {
     let Some(u) = &o.link else { return true };
@@ -203,7 +201,7 @@ const HELP: &str = "  --serve PORT     show the screen at http://localhost:PORT
   --script \"...\"  headless: wait ms; tap x y; swipe x y x y ms; key n; text s; rotate 0|1; shot f.png; mem.
                    What touches or reads an app (tap, swipe, key, text ...) works for apps under development (android:debuggable)
   --log 2..7       least important message to print";
-struct Opt { link: Option<String>, console: bool, #[cfg(windows)] window: bool, #[cfg(windows)] from: isize, #[cfg(windows)] died: Option<String>, nopack: bool, program: bool, adb: Option<u16>, afds: Option<String>, serve: Option<u16>, fds: Option<String>, proxy: Option<String>, apk: String, apps: Vec<String>, open: Option<String>, age: f64, share: String, script: String, cfg: Config, trace: u32, sys: String, data: String, dex: String, quiet: i32, stats: bool }
+struct Opt { link: Option<String>, speaks: Option<String>, console: bool, #[cfg(windows)] window: bool, #[cfg(windows)] from: isize, #[cfg(windows)] died: Option<String>, nopack: bool, program: bool, adb: Option<u16>, afds: Option<String>, serve: Option<u16>, fds: Option<String>, proxy: Option<String>, apk: String, apps: Vec<String>, open: Option<String>, age: f64, share: String, script: String, cfg: Config, trace: u32, sys: String, data: String, dex: String, quiet: i32, stats: bool }
 /// The kinds of --trace, by name
 fn traces(v: &str) -> u32 { v.split(',').map(|t| match t { "class" => T_CLASS, "call" => T_CALL, "exc" => T_EXC, "native" => T_NATIVE, "gc" => T_GC, "thread" => T_THREAD, "jni" => T_JNI, "svc" => T_SVC, "step" => T_STEP, "slow" => T_SLOW, _ => 0 }).fold(0, |x, y| x | y) }
 fn main() {
@@ -215,15 +213,12 @@ fn main() {
     if std::env::var("TINYDROID_HEAP").is_ok() { prof::begin(); }
     #[cfg(feature = "trace")]
     if std::env::var_os("TINYDROID_USED").is_some() { tinydroid_core::dex::used::ON.store(true, std::sync::atomic::Ordering::Relaxed); }
-    let mut o = Opt { link: None, console: false, #[cfg(windows)] window: true, #[cfg(windows)] from: 0, #[cfg(windows)] died: None, nopack: false, program: false, adb: None, afds: None, serve: None, fds: None, proxy: None, apk: String::new(), apps: vec![], open: None, age: 0., share: String::new(), script: "wait 3000; shot /tmp/shot.png; mem".into(), cfg: Config::default(), trace: 0, sys: String::new(), data: String::new(), dex: String::new(), quiet: 4, stats: false };
+    let mut o = Opt { link: None, speaks: None, console: false, #[cfg(windows)] window: true, #[cfg(windows)] from: 0, #[cfg(windows)] died: None, nopack: false, program: false, adb: None, afds: None, serve: None, fds: None, proxy: None, apk: String::new(), apps: vec![], open: None, age: 0., share: String::new(), script: "wait 3000; shot /tmp/shot.png; mem".into(), cfg: Config::default(), trace: 0, sys: String::new(), data: String::new(), dex: String::new(), quiet: 4, stats: false };
     let a: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
     let mut raw: Vec<String> = vec![];
     let mut noadb = false;
     let mut jit = std::env::var("TINYDROID_JIT").map_or(true, |v| v != "0");
-    // the clock and the language of this computer
-    if let Some(m) = os::zone() { o.cfg.tz_min = m; o.cfg.tz = zone(m); }
-    if os::indonesian() { o.cfg.locale = "id-ID".into(); }
     #[cfg(windows)]
     let (mut pick, mut off, mut check, mut probe) = (None, false, None, None);
     while i < a.len() {
@@ -264,7 +259,7 @@ fn main() {
             // these are for tests, and a package does not know them
             "--dex" if cfg!(feature = "trace") => o.dex = v,
             "--log" => o.quiet = v.parse().unwrap(),
-            "--locale" => o.cfg.locale = v,
+            "--locale" => o.speaks = Some(v),
             "--sim" => o.cfg.sim = if v == "none" { String::new() } else { v.to_lowercase() },
             "--budget" => o.cfg.budget_mb = v.parse().unwrap(),
             "--app" => o.apps.push(v),
@@ -350,11 +345,14 @@ fn stress(m: &mut Machine, data: &str) {
 fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     if std::env::var("TINYDROID_CLOCK").map_or(false, |v| v == "work") { SKIPPED.store(1_000_000_000, std::sync::atomic::Ordering::Relaxed); }
     if let Ok(k) = std::env::var("TINYDROID_WROTE") { disk::resume(&k); }
+    // language, time zone and clock are those of this computer, unless somebody has chosen others for the device or just for this time
+    o.cfg.here(os::languages(), os::zone(), os::hours(), &disk::text(format!("{}/data/system/setelan", o.data)).unwrap_or_default());
+    if let Some(l) = &o.speaks { o.cfg.locale = l.clone(); }
     // the settings of the device can say so, too
     if chosen(&o.data, "aman=1") { disk::SAFE.store(true, std::sync::atomic::Ordering::Relaxed); }
     // (a program may start others)
     let _ = prog::WITH.set({
-        let mut v: Vec<String> = [("--sys", &o.sys), ("--data", &o.data), ("--dex", &o.dex), ("--share", &o.share), ("--locale", &o.cfg.locale)].into_iter().filter(|x| !x.1.is_empty()).flat_map(|x| [x.0.to_string(), x.1.clone()]).collect();
+        let mut v: Vec<String> = [("--sys", &o.sys), ("--data", &o.data), ("--dex", &o.dex), ("--share", &o.share), ("--locale", o.speaks.as_ref().unwrap_or(&String::new()))].into_iter().filter(|x| !x.1.is_empty()).flat_map(|x| [x.0.to_string(), x.1.clone()]).collect();
         if let Some(p) = &o.proxy { v.extend(["--proxy".into(), p.clone()]); }
         if o.cfg.net { v.push("--net".into()); }
         v
@@ -386,7 +384,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
         for (k, v) in l.iter().filter_map(|l| l.split_once('=')) { o.cfg.props.push((k.into(), v.into())); }
     }
     if o.cfg.net && o.proxy.is_none() { o.cfg.props.push(("tinydroid.dns".into(), os::sock::resolvers())); }
-    web::home(&o.data, &o.cfg.locale, if o.cfg.net { o.proxy.as_deref() } else { Some("") });
+    web::home(&o.data, o.cfg.locale.split(',').next().unwrap_or(""), if o.cfg.net { o.proxy.as_deref() } else { Some("") });
     let t0 = std::time::Instant::now() - std::time::Duration::from_secs_f64(o.age);
     let sound = std::rc::Rc::new(std::cell::RefCell::new(Sound::default()));
     let page = match o.serve { Some(p) => Some(match o.fds.as_deref().and_then(serve::Serve::resume) { Some(w) => w, None => { println!("http://localhost:{p}/"); serve::Serve::new(p)? } }), None => None };
@@ -493,7 +491,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             link::turn(&mut m, &o.data);
             one::look(&mut m);
             for e in m.events() {
-                let to = match e { Event::Home => String::new(), Event::Open(x) => x, Event::Keyboard(b) => { w.borrow_mut().tell(&format!("keyboard {}", b as i32)); continue; } Event::Crash(s) => { eprintln!("crash: {s}"); fell(&mut m, Some((&guest, &s))); continue; } Event::Drawn(_) => { fell(&mut m, None); continue; } Event::Other(s) if s.starts_with("fps ") || s.starts_with("typing ") || s.starts_with("url http") => { w.borrow_mut().tell(&s); continue; } Event::Other(s) if s.starts_with("reveal ") => { if let Some(p) = outside(&o.data, &o.share, &s[7..]) { println!("{p}"); } continue; } Event::Other(s) if s == "pick" => { let t = format!("Taruh berkas .apk di {}/data/app", o.data); tinydroid_core::fw::sysui::toast(&mut m.vm, &t, 5000); continue; } _ => continue };
+                let to = match e { Event::Home => String::new(), Event::Open(x) => x, Event::Keyboard(b) => { w.borrow_mut().tell(&format!("keyboard {}", b as i32)); continue; } Event::Crash(s) => { eprintln!("crash: {s}"); fell(&mut m, Some((&guest, &s))); continue; } Event::Drawn(_) => { fell(&mut m, None); continue; } Event::Other(s) if s.starts_with("fps ") || s.starts_with("typing ") || s.starts_with("caret ") || s.starts_with("url http") => { w.borrow_mut().tell(&s); continue; } Event::Other(s) if s.starts_with("reveal ") => { if let Some(p) = outside(&o.data, &o.share, &s[7..]) { println!("{p}"); } continue; } Event::Other(s) if s == "pick" => { let t = format!("Taruh berkas .apk di {}/data/app", o.data); tinydroid_core::fw::sysui::toast(&mut m.vm, &t, 5000); continue; } _ => continue };
                 become_(&to, "", t0.elapsed().as_secs_f64(), w.borrow().keep(), &mut m, &mut adb, &mut talk);
             }
             if m.vm.exit_code.is_some() { become_("", "", t0.elapsed().as_secs_f64(), w.borrow().keep(), &mut m, &mut adb, &mut talk); }
@@ -563,6 +561,8 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             "diam" => m.hush(),
             "key" => { hand!().key(0, f(1) as i32); hand!().key(1, f(1) as i32); run_for(&mut m, 100, false); }
             "text" => { hand!().text(c[4..].trim()); run_for(&mut m, 100, false); }
+            // what an input method is working on
+            "compose" => { hand!().compose(c[7..].trim()); run_for(&mut m, 100, false); }
             "fps" => { m.fps(f(1) as u32); run_for(&mut m, 50, false); }
             "game" => { m.game(w.get(1).copied().unwrap_or("on")); run_for(&mut m, 50, false); }
             // held another way, for apps that do not mind
@@ -911,6 +911,7 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
                 Event::Other(s) if s.starts_with("fps ") => w::fps(s[4..].parse().unwrap_or(0)),
                 Event::Other(s) if s.starts_with("penuh ") => w::full(s.ends_with('1')),
                 Event::Other(s) if s.starts_with("typing ") => w::typing(s.ends_with('1')),
+                Event::Other(s) if s.starts_with("caret ") => { let v: Vec<i32> = s.split(' ').filter_map(|n| n.parse().ok()).collect(); if let [l, t, r, b] = v[..] { w::caret(l, t, r, b); } }
                 Event::Other(s) if s.starts_with("chosen ") => w::chosen(match &s[7..] { "on" => 1, "off" => 2, _ => 0 }),
                 Event::Other(s) if s.starts_with("reveal ") => if let Some(p) = outside(&o.data, &o.share, &s[7..]) { w::explore(&p) },
                 Event::Other(s) if s.starts_with("url http") => { let u = &s[4..]; if w::yes(&format!("Aplikasi ingin membuka halaman ini di browser:\n\n{}", u.chars().take(300).collect::<String>())) { let _ = std::process::Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", u]).spawn(); } }

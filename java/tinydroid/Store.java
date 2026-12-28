@@ -175,13 +175,15 @@ public final class Store {
 
     // ---- screens of the system, which run in the process of the app ----
     static boolean ours(String cls) { return cls.startsWith("tinydroid."); }
+    /** Those that can be asked for by name */
+    private static final List<String> SCREENS = Arrays.asList("tinydroid.Pick", "tinydroid.Downloads", "tinydroid.Paper", "tinydroid.Share", "tinydroid.Allow", "tinydroid.Ask", "tinydroid.Crop", "tinydroid.Whom", "tinydroid.Install", Tempat.PAGE);
     static ActivityInfo screen(String cls) {
         ActivityInfo a = new ActivityInfo();
         ApplicationInfo p = a.applicationInfo = new ApplicationInfo();
         // without a source of its own it gets the resources of the framework and nothing else
-        p.packageName = a.packageName = "android"; p.processName = a.processName = Pm.get().app.applicationInfo.processName; p.uid = Pm.UID; p.targetSdkVersion = 30; p.minSdkVersion = 30; p.dataDir = p.credentialProtectedDataDir = p.deviceProtectedDataDir = "/data/system"; p.enabled = true; p.flags = ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_INSTALLED | ApplicationInfo.FLAG_HAS_CODE;
+        p.packageName = a.packageName = "android"; p.processName = a.processName = Pm.get().app.applicationInfo.processName; p.uid = Pm.UID; p.targetSdkVersion = 30; p.minSdkVersion = 30; p.dataDir = p.credentialProtectedDataDir = p.deviceProtectedDataDir = "/data/system"; p.enabled = true; p.flags = ApplicationInfo.FLAG_SYSTEM | ApplicationInfo.FLAG_INSTALLED | ApplicationInfo.FLAG_HAS_CODE | ApplicationInfo.FLAG_SUPPORTS_RTL;
         a.name = cls; a.enabled = a.exported = true; a.nonLocalizedLabel = p.nonLocalizedLabel = "Berkas";
-        a.theme = !cls.equals("tinydroid.Pick") && !cls.equals("tinydroid.Crop") ? android.R.style.Theme_Translucent_NoTitleBar : android.R.style.Theme_Material_Light_NoActionBar;
+        a.theme = !cls.equals("tinydroid.Pick") && !cls.equals("tinydroid.Downloads") && !cls.equals("tinydroid.Crop") && !cls.equals(Tempat.PAGE) ? android.R.style.Theme_Translucent_NoTitleBar : android.R.style.Theme_Material_Light_NoActionBar;
         a.softInputMode = android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN;
         a.configChanges = -1;
         return a;
@@ -189,13 +191,15 @@ public final class Store {
     /** The screen of the system that answers an intent, or null. */
     static String answers(Intent i, String type) {
         String a = i.getAction(), p = i.getPackage(), t = type != null ? type : i.getType();
-        if (i.getComponent() != null) { String c = i.getComponent().getClassName(); return c.equals("tinydroid.Pick") || c.equals("tinydroid.Share") || c.equals("tinydroid.Allow") || c.equals("tinydroid.Ask") || c.equals("tinydroid.Crop") || c.equals("tinydroid.Whom") || c.equals("tinydroid.Install") ? c : c.equals(Ask.CHOOSER) || c.equals(Vpn.ASK) || c.equals(Ask.RECORD) ? "tinydroid.Ask" : null; }
+        if (i.getComponent() != null) { String c = i.getComponent().getClassName(); return SCREENS.contains(c) ? c : c.equals(Ask.CHOOSER) || c.equals(Vpn.ASK) || c.equals(Ask.RECORD) ? "tinydroid.Ask" : null; }
         if (Ask.takes(i)) return "tinydroid.Ask";
         if (p == null && Whom.takes(i, type)) return "tinydroid.Whom";
+        if (Tempat.takes(a)) return Tempat.PAGE;
         if (a != null && Install.takes(a, i, t)) return "tinydroid.Install";
         if (a == null || p != null && !p.endsWith(".documentsui")) return null;
         switch (a) {
             case Crop.ACTION: return "tinydroid.Crop";
+            case android.app.DownloadManager.ACTION_VIEW_DOWNLOADS: return "tinydroid.Downloads";
             case Intent.ACTION_GET_CONTENT: case Intent.ACTION_OPEN_DOCUMENT: case Intent.ACTION_CREATE_DOCUMENT: case Intent.ACTION_OPEN_DOCUMENT_TREE: case "android.provider.action.PICK_IMAGES": return "tinydroid.Pick";
             case Intent.ACTION_PICK: { Uri u = i.getData(); return u != null && MEDIA.equals(u.getAuthority()) || t != null && (t.startsWith("image/") || t.startsWith("video/") || t.startsWith("audio/")) ? "tinydroid.Pick" : null; }
         }

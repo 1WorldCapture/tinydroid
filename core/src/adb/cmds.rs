@@ -2,6 +2,7 @@
 use super::sh::{like, num, Fds, Io, Sh};
 use super::*;
 use crate::vfs::{Stat, S_DIR};
+use crate::zone::date;
 
 /// What a process says of itself to itself: here that is the app, and not whoever has the shell
 pub fn inner(cx: &Cx, p: &str) -> bool { if cx.app() { return false; } let p = crate::vfs::norm(p); p.strip_prefix("/proc/self/").or(p.strip_prefix("/proc/4321/")).is_some_and(|r| ["fd", "fdinfo", "task", "maps", "smaps", "mem", "environ", "exe", "cwd", "root", "auxv"].contains(&r.split('/').next().unwrap())) || p.starts_with("/dev/fd/") }
@@ -72,20 +73,9 @@ pub fn opts(a: &[String], with: &str) -> (Vec<(char, String)>, Vec<String>) {
     (o, r)
 }
 pub fn mode_text(m: u32) -> String { let t = match m & 0o170000 { 0o040000 => 'd', 0o120000 => 'l', 0o020000 => 'c', 0o140000 => 's', 0o010000 => 'p', _ => '-' }; std::iter::once(t).chain((0..9).map(|i| if m >> (8 - i) & 1 != 0 { b"rwxrwxrwx"[i] as char } else { '-' })).collect() }
-/// Year, month, day, hour, minute, second
-pub fn date(s: i64) -> [i64; 6] {
-    let (d, t) = (s.div_euclid(86400), s.rem_euclid(86400));
-    let z = d + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    [yoe + era * 400 + (m <= 2) as i64, m, doy - (153 * mp + 2) / 5 + 1, t / 3600, t / 60 % 60, t % 60]
-}
-pub fn zone(cx: &Cx) -> i64 { cx.vm().ext.fw.tz_min as i64 * 60 }
-fn stamp(cx: &Cx, ms: i64) -> String { let d = date(ms / 1000 + zone(cx)); format!("{:04}-{:02}-{:02} {:02}:{:02}", d[0], d[1], d[2], d[3], d[4]) }
+/// Seconds east of Greenwich where the device is, at that moment
+pub fn zone(cx: &Cx, at: i64) -> i64 { crate::zone::offset(cx.vm(), at) }
+fn stamp(cx: &Cx, ms: i64) -> String { let t = ms.div_euclid(1000); let d = date(t + zone(cx, t)); format!("{:04}-{:02}-{:02} {:02}:{:02}", d[0], d[1], d[2], d[3], d[4]) }
 fn human(n: u64) -> String { if n < 1024 { return n.to_string(); } let (mut v, mut u) = (n as f64, 0); while v >= 999.5 && u < 4 { v /= 1024.; u += 1; } let u = ["", "K", "M", "G", "T"][u]; if v < 9.95 { format!("{v:.1}{u}") } else { format!("{v:.0}{u}") } }
 /// Backslash letters of echo -e and printf
 fn unescape(s: &str) -> Vec<u8> {
@@ -439,8 +429,10 @@ pub async fn run(sh: &mut Sh, a: Vec<String>, fd: Fds) -> i32 {
             for x in f {
                 let p = sh.path(&x);
                 let s = match stat(cx, &p, true) { Ok(s) => s, Err(e) => { r = err(format!("'{x}': {}", strerror(e))).await; continue; } };
-                let d = date(s.mtime / 1000 + zone(cx));
-                let when = format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}000000 {:+05}", d[0], d[1], d[2], d[3], d[4], d[5], s.mtime.rem_euclid(1000), cx.vm().ext.fw.tz_min / 60 * 100 + cx.vm().ext.fw.tz_min % 60);
+                let t = s.mtime.div_euclid(1000);
+                let z = zone(cx, t);
+                let d = date(t + z);
+                let when = format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}000000 {:+05}", d[0], d[1], d[2], d[3], d[4], d[5], s.mtime.rem_euclid(1000), z / 3600 * 100 + z / 60 % 60);
                 let (u, g) = owner(&p);
                 let kind = match s.mode & 0o170000 { 0o040000 => "directory", 0o020000 => "character device", _ if s.size == 0 => "regular empty file", _ => "regular file" };
                 if let Some((_, f)) = o.iter().find(|x| x.0 == 'c') {
@@ -690,10 +682,10 @@ pub async fn run(sh: &mut Sh, a: Vec<String>, fd: Fds) -> i32 {
             if let Some(d) = o.iter().find(|x| x.0 == 'd') { if let Ok(v) = d.1.trim_start_matches('@').parse() { s = v; } }
             if let Some(f) = o.iter().find(|x| x.0 == 'r') { match stat(cx, &sh.path(&f.1), true) { Ok(x) => s = x.mtime / 1000, Err(e) => return err(format!("{}: {}", f.1, strerror(e))).await } }
             let utc = o.iter().any(|x| x.0 == 'u');
-            let z = if utc { 0 } else { zone(cx) };
-            say(strftime(r.iter().find_map(|x| x.strip_prefix('+')).unwrap_or("%a %b %e %H:%M:%S %Z %Y"), s, z) + "\n").await
+            let (z, short) = if utc { (0, "UTC".to_string()) } else { let z = crate::zone::here(cx.vm(), s); (z.off, z.short.clone()) };
+            say(strftime(r.iter().find_map(|x| x.strip_prefix('+')).unwrap_or("%a %b %e %H:%M:%S %Z %Y"), s, z, &short) + "\n").await
         }
-        "uptime" => { let s = cx.vm().host.now() / 1_000_000_000; let d = date(cx.vm().host.wall_ms() / 1000 + zone(cx)); say(format!(" {:02}:{:02}:{:02} up {} min,  0 users,  load average: 0.10, 0.10, 0.10\n", d[3], d[4], d[5], s / 60)).await }
+        "uptime" => { let s = cx.vm().host.now() / 1_000_000_000; let t = cx.vm().host.wall_ms() / 1000; let d = date(t + zone(cx, t)); say(format!(" {:02}:{:02}:{:02} up {} min,  0 users,  load average: 0.10, 0.10, 0.10\n", d[3], d[4], d[5], s / 60)).await }
         "id" => {
             let (o, r) = opts(&a, "");
             let has = |c| o.iter().any(|x| x.0 == c);
@@ -718,7 +710,8 @@ pub async fn run(sh: &mut Sh, a: Vec<String>, fd: Fds) -> i32 {
 }
 /// "1.5", "10s", "2m" in ns
 fn secs(t: &str) -> u64 { let (n, u) = t.split_at(t.find(|c: char| c.is_ascii_alphabetic()).unwrap_or(t.len())); (n.parse::<f64>().unwrap_or(0.).max(0.) * match u { "ms" => 1e-3, "m" => 60., "h" => 3600., "d" => 86400., _ => 1. } * 1e9) as u64 }
-fn strftime(f: &str, s: i64, z: i64) -> String {
+/// `z`: seconds east of Greenwich, `short`: how that zone is written
+fn strftime(f: &str, s: i64, z: i64, short: &str) -> String {
     const D: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
     const M: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
     let d = date(s + z);
@@ -731,9 +724,9 @@ fn strftime(f: &str, s: i64, z: i64) -> String {
         o.push_str(&match k {
             'Y' => d[0].to_string(), 'y' => format!("{:02}", d[0] % 100), 'm' => format!("{:02}", d[1]), 'd' => format!("{:02}", d[2]), 'e' => format!("{:2}", d[2]), 'H' => format!("{:02}", d[3]), 'I' => format!("{:02}", (d[3] + 11) % 12 + 1), 'M' => format!("{:02}", d[4]), 'S' => format!("{:02}", d[5]), 'p' => if d[3] < 12 { "AM" } else { "PM" }.into(),
             'F' => format!("{}-{:02}-{:02}", d[0], d[1], d[2]), 'T' => format!("{:02}:{:02}:{:02}", d[3], d[4], d[5]), 'D' => format!("{:02}/{:02}/{:02}", d[1], d[2], d[0] % 100), 'R' => format!("{:02}:{:02}", d[3], d[4]),
-            'a' => wd[..3].into(), 'A' => wd.into(), 'b' | 'h' => mo[..3].into(), 'B' => mo.into(), 's' => s.to_string(), 'N' => "000".into(), 'z' => format!("{}{:02}{:02}", if z < 0 { '-' } else { '+' }, z.abs() / 3600, z.abs() / 60 % 60), 'Z' => match z { 0 => "UTC".into(), 25200 => "WIB".into(), 28800 => "WITA".into(), 32400 => "WIT".into(), _ => format!("{:+03}", z / 3600) }, 'n' => "\n".into(), 't' => "\t".into(), 'u' => (((s + z).div_euclid(86400) + 3).rem_euclid(7) + 1).to_string(),
+            'a' => wd[..3].into(), 'A' => wd.into(), 'b' | 'h' => mo[..3].into(), 'B' => mo.into(), 's' => s.to_string(), 'N' => "000".into(), 'z' => format!("{}{:02}{:02}", if z < 0 { '-' } else { '+' }, z.abs() / 3600, z.abs() / 60 % 60), 'Z' => short.into(), 'n' => "\n".into(), 't' => "\t".into(), 'u' => (((s + z).div_euclid(86400) + 3).rem_euclid(7) + 1).to_string(),
             'j' => { let (mut n, y) = (d[2], d[0]); for m in 1..d[1] { n += [31, if y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m as usize - 1]; } format!("{n:03}") }
-            'c' => return strftime(&format!("{}%a %b %e %H:%M:%S %Y{}", o.replace('%', "%%"), c.as_str()), s, z), k => k.to_string(),
+            'c' => return strftime(&format!("{}%a %b %e %H:%M:%S %Y{}", o.replace('%', "%%"), c.as_str()), s, z, short), k => k.to_string(),
         });
     }
     o

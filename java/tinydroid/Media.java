@@ -165,8 +165,8 @@ public final class Media extends ContentProvider implements Index.Told {
         q.setTables(TABLE[w.k]);
         q.setStrict(true);
         if (!o.system) { q.setProjectionMap(map(w.k)); q.setStrictColumns(true); q.setStrictGrammar(true); if (o.sdk < 29) q.setProjectionGreylist(odd()); }
-        // nothing is kept about the sounds of the system
-        if (w.inside) q.appendWhereStandalone("0");
+        // of the system there is nothing but its sounds
+        if (w.inside && w.k != AUDIO) q.appendWhereStandalone("0");
         String m = may(w, o, write);
         if (m != null) q.appendWhereStandalone(m);
         if (w.media() != 0) q.appendWhereStandalone("media_type=" + w.media());
@@ -261,6 +261,7 @@ public final class Media extends ContentProvider implements Index.Told {
         if (w.k == LISTS || w.k == MEMBERS) lists(w);
         SQLiteDatabase d = ix.open();
         try {
+            if (w.inside && w.k == AUDIO) q.setTables(Bells.table(d));
             Cursor c = q.query(d, p, sel, args, Table.none(group) ? null : group, Table.none(having) ? null : having, sort, Table.none(limit) ? null : limit, stop);
             if (o.sdk < 29 && c.getCount() == 0 && (w.k == THUMBS || w.k == FILMTHUMBS) && sel != null) { Matcher m = Pattern.compile("(?:image|video)_id\\s*=\\s*(\\d+|\\?)").matcher(sel); if (m.find()) { long id = Table.num(m.group(1).equals("?") && args != null && args.length > 0 ? args[0] : m.group(1)); Cursor r = id < 0 ? null : drawn(w, id, c.getColumnNames()); if (r != null) { c.close(); return r; } } }
             Bundle b = new Bundle(); b.putStringArray(ContentResolver.EXTRA_HONORED_ARGS, heard.toArray(new String[0])); c.setExtras(b);
@@ -297,6 +298,7 @@ public final class Media extends ContentProvider implements Index.Told {
     @Override public String getType(Uri u) {
         What w = new What(u);
         if (w.small || w.k == COVERS || w.k == THUMBS || w.k == FILMTHUMBS) return "image/jpeg";
+        if (w.inside && w.item()) { if (w.k != AUDIO || !Bells.known(w.id)) throw new IllegalArgumentException("No row for " + u); return Bells.MIME; }
         if (w.item()) { ix.sync(); flush(); read(w, SIZES); String s = text("SELECT mime_type FROM files WHERE _id=?", w.id); if (s == null) throw new IllegalArgumentException("No row for " + u); return s; }
         switch (w.k) {
             case IMAGES: return MediaStore.Images.Media.CONTENT_TYPE; case VIDEO: return MediaStore.Video.Media.CONTENT_TYPE; case AUDIO: case GENRE: case MEMBERS: return MediaStore.Audio.Media.CONTENT_TYPE;
@@ -722,7 +724,8 @@ public final class Media extends ContentProvider implements Index.Told {
             if (p == null) throw new FileNotFoundException("No small picture with number " + w.id);
             return ParcelFileDescriptor.open(new File(p), ParcelFileDescriptor.parseMode(mode));
         }
-        if (!w.item()) throw new FileNotFoundException("No file at " + u);
+        if (!w.item() || w.inside && w.k != AUDIO) throw new FileNotFoundException("No file at " + u);
+        if (w.inside) { if (!mode.equals("r")) throw new FileNotFoundException("The sounds of the system cannot be changed"); return Bells.open(w.id); }
         int bits = ParcelFileDescriptor.parseMode(mode);
         boolean write = (bits & ParcelFileDescriptor.MODE_WRITE_ONLY) != 0;
         String[] it;
@@ -812,7 +815,7 @@ public final class Media extends ContentProvider implements Index.Told {
     private AssetFileDescriptor typed(Uri u, String mime, Bundle o, CancellationSignal c) throws FileNotFoundException {
         What w = new What(u);
         boolean small = o != null && o.containsKey(ContentResolver.EXTRA_SIZE) && mime != null && mime.startsWith("image/");
-        if (small && w.item()) {
+        if (small && w.item() && !w.inside) {
             Who a = who();
             ix.sync(); flush();
             String[] it = item(w, a, false);

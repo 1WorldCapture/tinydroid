@@ -23,7 +23,7 @@ public class Berkas extends Browse {
     @Override public void go(File d) { marked.clear(); super.go(d); bar(); }
     @Override public void onBackPressed() { if (!marked.isEmpty()) { marked.clear(); bar(); refresh(); } else super.onBackPressed(); }
 
-    private void add(String s, boolean strong, Runnable r) { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(40)); p.rightMargin = dp(4); foot.addView(button(s, strong ? BLUE : 0, strong ? -1 : BLUE, r), p); }
+    private void add(String s, boolean strong, Runnable r) { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(40)); p.setMarginEnd(dp(4)); foot.addView(button(s, strong ? BLUE : 0, strong ? -1 : BLUE, r), p); }
     private void bar() {
         foot.removeAllViews();
         title.setText(marked.isEmpty() ? "Berkas" : marked.size() + " dipilih");
@@ -31,7 +31,7 @@ public class Berkas extends Browse {
             foot.setPadding(dp(8), dp(8), dp(8), dp(8));
             add("Salin", false, () -> hold(false)); add("Pindah", false, () -> hold(true)); add("Bagikan", false, () -> share(new ArrayList<>(marked))); add("Hapus", false, () -> delete(new ArrayList<>(marked)));
         } else if (!held.isEmpty()) {
-            foot.setPadding(dp(16), dp(8), dp(12), dp(8));
+            foot.setPaddingRelative(dp(16), dp(8), dp(12), dp(8));
             foot.addView(text(held.size() == 1 ? held.get(0).getName() : held.size() + " berkas", 14, INK, "sans-serif"), new LinearLayout.LayoutParams(0, -2, 1));
             add("Batal", false, () -> { held.clear(); bar(); }); add(moving ? "Pindahkan ke sini" : "Salin ke sini", true, this::drop);
         }

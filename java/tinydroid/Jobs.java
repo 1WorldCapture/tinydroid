@@ -25,7 +25,18 @@ public abstract class Jobs extends IJobScheduler.Stub {
         final ArrayList<JobWorkItem> work = new ArrayList<>(), given = new ArrayList<>();
         /** while it runs */
         Run run;
+        /** For one that waits until something changes: who looks, what has changed, since when and when last */
+        android.database.ContentObserver eye; final java.util.LinkedHashSet<android.net.Uri> seen = new java.util.LinkedHashSet<>(); long first, last;
+        boolean ripe(long t) { long wait = i.getTriggerContentUpdateDelay(), most = i.getTriggerContentMaxDelay(); synchronized (seen) { return !seen.isEmpty() && (t >= last + (wait < 0 ? 10_000 : Math.max(wait, 500)) || t >= first + (most < 0 ? 120_000 : Math.max(most, 1000))); } }
     }
+    private void look(Job j) {
+        if (j.i.getTriggerContentUris() == null) return;
+        j.eye = new android.database.ContentObserver(h) {
+            @Override public void onChange(boolean self, android.net.Uri u) { long t = now(); synchronized (j.seen) { if (j.seen.isEmpty()) j.first = t; j.last = t; if (u != null && j.seen.size() < 50) j.seen.add(u); } wake(500); }
+        };
+        for (JobInfo.TriggerContentUri u : j.i.getTriggerContentUris()) Boot.thread.getApplication().getContentResolver().registerContentObserver(u.getUri(), (u.getFlags() & JobInfo.TriggerContentUri.FLAG_NOTIFY_FOR_DESCENDANTS) != 0, j.eye);
+    }
+    private static void blind(Job j) { if (j.eye != null) { Boot.thread.getApplication().getContentResolver().unregisterContentObserver(j.eye); j.eye = null; } }
     private static Jobs me;
     static Jobs get() { if (me == null) { Jobs j = Sys.implement(Jobs.class); j.load(); if (me == null) { me = j; /* the app has other things to do first */ if (!j.l.isEmpty()) j.h.postDelayed(j::pump, 4000); } } return me; }
     private ArrayList<Job> l;
@@ -55,7 +66,9 @@ public abstract class Jobs extends IJobScheduler.Stub {
             if (s != null || over) return;
             s = IJobService.Stub.asInterface(b);
             JobInfo i = j.i;
-            p = new JobParameters(back, i.getId(), i.getExtras(), i.getTransientExtras(), i.getClipData(), i.getClipGrantFlags(), !i.isPeriodic() && now() >= j.until, null, null, null);
+            android.net.Uri[] uris = null; String[] auths = null;
+            synchronized (j.seen) { if (!j.seen.isEmpty()) { uris = j.seen.toArray(new android.net.Uri[0]); java.util.LinkedHashSet<String> a = new java.util.LinkedHashSet<>(); for (android.net.Uri u : uris) a.add(u.getAuthority()); auths = a.toArray(new String[0]); j.seen.clear(); } }
+            p = new JobParameters(back, i.getId(), i.getExtras(), i.getTransientExtras(), i.getClipData(), i.getClipGrantFlags(), !i.isPeriodic() && now() >= j.until, uris, auths, null);
             try { s.startJob(p); } catch (RemoteException e) { h.post(() -> end(this, true)); }
         }
     }
@@ -107,6 +120,7 @@ public abstract class Jobs extends IJobScheduler.Stub {
         j.until = !i.isPeriodic() && i.hasLateConstraint() ? t + i.getMaxExecutionDelayMillis() : Long.MAX_VALUE;
         if (w != null) { w.setWorkId(++ids); j.work.add(w); }
         l.add(j);
+        look(j);
         wake(SOON);
         return JobScheduler.RESULT_SUCCESS;
     }
@@ -114,22 +128,22 @@ public abstract class Jobs extends IJobScheduler.Stub {
     public int schedule(JobInfo i) { return put(i, null); }
     public int enqueue(JobInfo i, JobWorkItem w) { return put(i, w); }
     public int scheduleAsPackage(JobInfo i, String pkg, int user, String tag) { return put(i, null); }
-    public synchronized void cancel(int id) { Job j = find(id); if (j != null) { l.remove(j); if (j.run != null) stop(j.run); } }
+    public synchronized void cancel(int id) { Job j = find(id); if (j != null) { l.remove(j); blind(j); if (j.run != null) stop(j.run); } }
     public synchronized void cancelAll() { for (Job j : new ArrayList<>(l)) cancel(j.i.getId()); }
     public synchronized ParceledListSlice getAllPendingJobs() { ArrayList<JobInfo> r = new ArrayList<>(); for (Job j : l) r.add(j.i); return new ParceledListSlice<>(r); }
     public synchronized JobInfo getPendingJob(int id) { Job j = find(id); return j == null ? null : j.i; }
 
     private final Runnable pump = this::pump;
     private void wake(long ms) { h.removeCallbacks(pump); h.postDelayed(pump, ms); }
-    private boolean may(JobInfo i) { return (i.getRequiredNetwork() == null || Misc.online()) && !i.isRequireDeviceIdle() && i.getTriggerContentUris() == null; }
+    private boolean may(JobInfo i) { return (i.getRequiredNetwork() == null || Misc.online()) && !i.isRequireDeviceIdle(); }
     private synchronized void pump() {
         long t = now(), next = Long.MAX_VALUE;
         int n = 0;
         for (Job j : l) if (j.run != null) n++;
         for (Job j : new ArrayList<>(l)) {
             if (j.run != null) continue;
-            boolean due = t >= j.until || t >= j.from && may(j.i);
-            if (!due) { next = Math.min(next, Math.max(Math.min(j.from, j.until) - t, 15_000)); continue; }
+            boolean due = t >= j.until || t >= j.from && may(j.i) && (j.eye == null || j.ripe(t));
+            if (!due) { long w = Math.min(j.from, j.until); next = Math.min(next, w > t ? w - t : j.eye != null ? j.seen.isEmpty() ? Long.MAX_VALUE : 250 : 15_000); continue; }
             if (n >= MOST) continue;
             n++;
             j.run = new Run(j);
@@ -155,7 +169,7 @@ public abstract class Jobs extends IJobScheduler.Stub {
             j.fails++;
             j.from = t + Math.min(Math.max(d, 10_000), 5 * 3600_000L); j.until = Long.MAX_VALUE;
         } else if (j.i.isPeriodic()) { j.fails = 0; j.from = t + j.i.getIntervalMillis(); }
-        else if (j.work.isEmpty()) l.remove(j);
+        else if (j.work.isEmpty()) { l.remove(j); blind(j); }
         wake(0);
     }
 }

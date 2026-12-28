@@ -423,10 +423,32 @@ pub fn resident() -> (u64, u64) { let c = counters(); let ws = c.ws.max(c.pws); 
 pub fn shown() -> (u64, u64) { let u = usage(); (u.2, u.3) }
 /// Working set, the same, private part of it, the rest; in KiB
 pub fn usage() -> (u64, u64, u64, u64) { let c = counters(); let ws = c.ws.max(c.pws); ((ws >> 10) as u64, (ws >> 10) as u64, (c.pws >> 10) as u64, ((ws - c.pws) >> 10) as u64) }
-/// Minutes east of Greenwich
-pub fn zone() -> Option<i32> { let mut t = [0i32; 43]; match unsafe { GetTimeZoneInformation(t.as_mut_ptr()) } { u32::MAX => None, k => Some(-(t[0] + if k == 2 { t[42] } else if k == 1 { t[21] } else { 0 })) } }
-/// Does this computer speak Indonesian, or is it set to Indonesia? The system image knows that language and English.
-pub fn indonesian() -> bool { unsafe { GetUserDefaultUILanguage() & 0x3ff == 0x21 || GetUserDefaultLangID() & 0x3ff == 0x21 } }
+/// What this computer calls its time zone, and minutes east of Greenwich in the last line (core/src/zone.rs)
+pub fn zone() -> String {
+    // DYNAMIC_TIME_ZONE_INFORMATION in halves of words: minutes, both names and dates with minutes of their own, the name that is the same in every language, and whether nobody wants summer time
+    let mut t = [0u16; 216];
+    let k = unsafe { GetDynamicTimeZoneInformation(t.as_mut_ptr()) };
+    if k == u32::MAX { return String::new(); }
+    let n = |i: usize| (t[i] as u32 | (t[i + 1] as u32) << 16) as i32;
+    let east = format!("{:+}", -(n(0) + if k == 2 { n(84) } else if k == 1 { n(42) } else { 0 }));
+    if t[214] & 255 != 0 { east } else { format!("{}\n{east}", said(&t[86..214])) }
+}
+fn said(w: &[u16]) -> String { String::from_utf16_lossy(&w[..w.iter().position(|c| *c == 0).unwrap_or(w.len())]) }
+/// What the settings of Windows say about how its user counts: LOCALE_SNAME (0x5c), LOCALE_SSHORTTIME (0x79)
+fn counts(what: u32) -> String { let mut b = [0u16; 86]; unsafe { GetLocaleInfoEx(std::ptr::null(), what, b.as_mut_ptr(), 86) }; said(&b) }
+/// The languages of this computer, the best one first
+pub fn languages() -> String {
+    let (mut n, mut len) = (0u32, 0u32);
+    let mut b = vec![];
+    unsafe {
+        // names, not numbers (8)
+        if GetUserPreferredUILanguages(8, &mut n, std::ptr::null_mut(), &mut len) != 0 { b.resize(len as usize, 0u16); if GetUserPreferredUILanguages(8, &mut n, b.as_mut_ptr(), &mut len) == 0 { b.clear(); } }
+    }
+    let v: Vec<String> = b.split(|c| *c == 0).filter(|s| !s.is_empty()).map(String::from_utf16_lossy).collect();
+    tinydroid_core::machine::languages(&v, &counts(0x5c))
+}
+/// Has its clock 24 hours? None: as the language has it
+pub fn hours() -> Option<bool> { let t = counts(0x79); if t.contains('H') { Some(true) } else if t.contains('h') { Some(false) } else { None } }
 /// Where everything is, for looking at the process from outside: name, start, length
 pub fn places() -> String {
     let (s, a) = (crate::cold::store(), mem::arena());
