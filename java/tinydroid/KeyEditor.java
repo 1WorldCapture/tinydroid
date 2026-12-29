@@ -112,7 +112,7 @@ final class KeyEditor {
     }
     private void button(String s, Runnable r) {
         TextView t = new TextView(c);
-        t.setText(s); t.setTextSize(14); t.setTextColor(Browse.BLUE); t.setTypeface(Typeface.create("sans-serif-medium", 0)); t.setPadding(dp(10), dp(10), dp(10), dp(10));
+        t.setText(s); t.setTextSize(s.length() == 1 ? 20 : 14); t.setTextColor(Browse.BLUE); t.setTypeface(Typeface.create("sans-serif-medium", 0)); t.setPadding(dp(10), dp(10), dp(10), dp(10));
         t.setBackground(new RippleDrawable(ColorStateList.valueOf(0x1f1f57c3), null, new ColorDrawable(-1)));
         t.setOnClickListener(v -> r.run());
         buttons.addView(t);
@@ -194,11 +194,11 @@ final class KeyEditor {
         p.setStyle(Paint.Style.FILL); p.setColor(color); r.run();
         p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2)); p.setColor(-1); r.run();
     }
-    /** A name that is too long for its place gets smaller. */
+    /** A name that is too long for its place gets smaller. (An arrow is small to begin with.) */
     private void word(Canvas g, float x, float y, String s, float room) {
-        p.setStyle(Paint.Style.FILL); p.setTypeface(Typeface.create("sans-serif-medium", 0)); p.setTextAlign(Paint.Align.CENTER); p.setTextSize(dp(16));
+        p.setStyle(Paint.Style.FILL); p.setTypeface(Typeface.create("sans-serif-medium", 0)); p.setTextAlign(Paint.Align.CENTER); p.setTextSize(dp(s.length() == 1 && s.charAt(0) > 0x2000 ? 26 : 16));
         float n = p.measureText(s);
-        if (n > room) p.setTextSize(dp(16) * room / n);
+        if (n > room) p.setTextSize(p.getTextSize() * room / n);
         g.drawText(s, x, y - (p.ascent() + p.descent()) / 2, p);
     }
 }

@@ -28,7 +28,8 @@ public final class KeyPage extends Activity {
         title.setGravity(Gravity.CENTER_VERTICAL); title.setBackgroundColor(Browse.DEEP); title.setPaddingRelative(dp(20), dp(24), dp(20), 0);
         root.addView(title, new LinearLayout.LayoutParams(-1, dp(80)));
         page = new LinearLayout(this); page.setOrientation(LinearLayout.VERTICAL); page.setPadding(0, 0, 0, dp(24));
-        ScrollView s = new ScrollView(this); s.addView(page);
+        // (with a keyboard it may have the focus itself, and would get dark)
+        ScrollView s = new ScrollView(this); s.setDefaultFocusHighlightEnabled(false); s.addView(page);
         root.addView(s, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
         fill();
