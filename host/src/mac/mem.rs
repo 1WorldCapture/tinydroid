@@ -284,6 +284,12 @@ pub fn zero(a: u64, n: usize) -> bool {
     madvise(a, n, 4);
     true
 }
+/// Has the guest said that it may read this memory, or write to it? Its pages that share one of ours can all be used like the freest of them, so nothing falls there.
+/// Memory that is not from here is nobody's business.
+pub fn may(a: u64, n: usize, into: bool) -> bool {
+    let (a, e) = (a as usize, (a as usize).saturating_add(n));
+    with(|t| t.within(a, e).all(|(_, m)| if into { m.prot & 2 != 0 } else { m.prot != 0 }) && (!inside(a) || t.covers(a, e)))
+}
 /// Is there memory of any kind?
 pub fn mapped(a: u64, n: usize) -> bool {
     let (mut p, e) = (a, a + n.max(1) as u64);
@@ -306,9 +312,13 @@ mod tests {
     fn file(name: &str, b: &[u8]) -> (std::path::PathBuf, std::fs::File) { let p = std::env::temp_dir().join(format!("tinydroid-{name}-{}", std::process::id())); std::fs::write(&p, b).unwrap(); let f = std::fs::OpenOptions::new().read(true).write(true).open(&p).unwrap(); (p, f) }
     fn at(a: u64) -> &'static mut u8 { unsafe { &mut *(a as *mut u8) } }
     fn page(k: usize) -> u64 { (k * PAGE) as u64 }
+    /// One test at a time: what one of them has given back another one may get, while the first still tries what happens there.
+    static ALONE: Mutex<()> = Mutex::new(());
+    fn alone() -> std::sync::MutexGuard<'static, ()> { ALONE.lock().unwrap_or_else(|e| e.into_inner()) }
     /// As the linker of Android does it: a place for all of a library, then its parts from a file, which lie closer together than the pages of this computer.
     #[test]
     fn a_library() {
+        let _one = alone();
         use std::os::fd::AsRawFd;
         let b: Vec<u8> = (0..12 * PAGE).map(|k| (k / PAGE + 1) as u8).collect();
         let (p, f) = file("library", &b);
@@ -322,7 +332,10 @@ mod tests {
         for k in 6..9 { assert_eq!(*at(a + page(k)), k as u8); }
         for k in 9..11 { assert_eq!(*at(a + page(k)), 0); *at(a + page(k) + 9) = 77; }
         *at(a + page(6)) = 99;
+        assert!(may(a + page(6), 3 * PAGE, true));
         mprotect(a + page(6), PAGE, 1);
+        // the page behind it lies in the same one of ours
+        assert!(!may(a + page(6) + 8, 16, true) && may(a + page(6), PAGE, false) && !may(a + page(7) - 8, 16, true) && may(a + page(7), 16, true) && !may(a + page(5), 1, false));
         assert_eq!((*at(a + page(6)), *at(a + page(4)), *at(a + page(9) + 9)), (99, 5, 77));
         // the file has not changed
         assert_eq!(std::fs::read(&p).unwrap(), b);
@@ -332,6 +345,7 @@ mod tests {
     /// What is written to a shared mapping is in the file, also from a place that is no multiple of 16 KiB; and what comes to the file is there.
     #[test]
     fn a_shared_file() {
+        let _one = alone();
         use std::os::fd::AsRawFd;
         use std::os::unix::fs::FileExt;
         let (p, f) = file("shared", &vec![1; 9 * PAGE]);
@@ -354,6 +368,7 @@ mod tests {
     /// Random calls, and a list that says what has to be in each page.
     #[test]
     fn pages_of_all_kinds() {
+        let _one = alone();
         const N: usize = 40;
         let mut x = 88172645463325252u64;
         let mut r = |n: usize| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; (x >> 20) as usize % n };

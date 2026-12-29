@@ -362,6 +362,8 @@ impl Fs for HostFs {
     fn move_to(&mut self, a: u64, o: usize, n: usize, to: u64) -> Result<u64, i32> { mem::move_to(a, o, n, to) }
     fn madvise(&mut self, a: u64, n: usize, k: i32) { mem::madvise(a, n, k) }
     fn zero(&mut self, a: u64, n: usize) -> bool { mem::zero(a, n) }
+    #[cfg(target_vendor = "apple")]
+    fn may(&self, a: u64, n: usize, into: bool) -> bool { mem::may(a, n, into) }
     fn forget(&mut self, d: &'static [u8]) { super::forget(d) }
     fn reclaim(&mut self, deep: bool, most: u64) -> (usize, usize, bool) { mem::reclaim(deep, most) }
     fn scan(&mut self, on: bool) { crate::cold::scan(on) }
