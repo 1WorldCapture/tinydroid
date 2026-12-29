@@ -192,6 +192,8 @@ public final class Misc {
         /** Somebody writes text, into a field for it or because the app has asked for a keyboard. Otherwise the keys of the computer are those of a keyboard for games. */
         private static boolean typing, field, shown;
         private static void typing() { boolean t = field || shown; if (t != typing) { typing = t; Sys.host("typing " + (t ? 1 : 0)); } }
+        /** The keys are for somebody else (KeyEditor), or again for whoever writes text. */
+        static void away(boolean on) { if (typing) Sys.host("typing " + (on ? 0 : 1)); }
         public List<InputMethodInfo> getInputMethodList(int u) { return new ArrayList<>(); }
         public List<InputMethodInfo> getEnabledInputMethodList(int u) { return new ArrayList<>(); }
         public InputBindResult startInputOrWindowGainedFocus(int reason, IInputMethodClient c, IBinder w, int f, int soft, int wf, EditorInfo a, IInputContext x, int miss, int sdk) {

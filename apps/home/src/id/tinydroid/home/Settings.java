@@ -52,6 +52,7 @@ public class Settings extends Activity {
         t = text(tr("In game mode RAM has no limit, and there are 60 frames per second unless something else is chosen above. All of this ends when the game is closed."), 13, 0xff5b6b8a, "sans-serif");
         t.setPadding(dp(20), 0, dp(20), dp(8));
         l.addView(t);
+        row(l, tr("Keys for games"), tr("What the keys of the keyboard touch in a game, for each app."), false, null, () -> startActivity(new android.content.Intent().setClassName("android", "tinydroid.KeyPage")));
         section(l, tr("Processor"));
         row(l, tr("Several cores at once"), tr("Apps that have a lot to compute use up to four cores and are done sooner. Turn this off if an app has problems with it. Applies from the next app you open."), false, Prefs::many, () -> Prefs.many(!Prefs.many()));
         section(l, tr("Game graphics (OpenGL)"));

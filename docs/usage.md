@@ -151,10 +151,13 @@ The device turns when an app asks for it. Rotation and full screen are remembere
 | Ctrl+R | turn the device |
 | F10 | show the frame rate |
 | Ctrl+V | paste text |
+| Ctrl+Shift+F9 | what the keys do in this game (see below) |
 | Esc, right mouse button | Back |
 | Wheel | scroll |
 
 The keyboard types into the text field that has the focus. If there is none, apps get the keys themselves, which games use (arrows, WASD, Space, Enter).
+
+**Keys for games that are made for fingers.** Open the game and press Ctrl+Shift+F9. A layer opens above it. Press a key, then click the place that it is to touch, or drag for a swipe. "Stick" makes a stick out of W, A, S and D or four other keys, and "Another key" makes one key into another, for example J into Enter. A click on a circle deletes it. "Done" or Ctrl+Shift+F9 closes the layer, and from then on the keys work whenever this app is open. A finger stays down as long as its key does, and several keys are several fingers. While a text field has the focus every key is what it is, and Esc is always the back button. Settings → "Keys for games" lists the apps that have such keys. There you can switch them off, copy them to another app and delete them. One press is one touch: there is no turbo, no repeating and no recording, because that would be an auto clicker, and Tinydroid does not help bots.
 
 ## Game mode and graphics
 

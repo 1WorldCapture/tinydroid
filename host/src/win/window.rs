@@ -528,7 +528,8 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             if a == 0x52 && ctrl && !alt { if !again { t.asks.push(Ask::Turn); } t.mute = true; return 0; }
             if a == 0x7a || a == 13 && alt { if !again { toggle(); } return 0; }
             if a == 0x79 { if !again { t.asks.push(Ask::Meter); } return 0; }
-            let c = code(a, b, t.typing);
+            // (Ctrl+Shift+F9 is for the keys of a game and never a text: core/src/keymap.rs)
+            let c = code(a, b, t.typing && !(a == 0x78 && ctrl && GetKeyState(0x10) < 0));
             t.mute = c != 0 && !alt;
             if t.mute { let m = meta(); t.input.push(In::Key(true, c, m)); if !t.held.contains(&c) { t.held.push(c); } return 0; }
         }
