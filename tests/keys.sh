@@ -170,4 +170,29 @@ for n in ('serve', 'web'):
         if a != b: print(f'{n}: "{b}" instead of "{a}"')
 sys.exit(any(got.get(n) != WANT for n in ('serve', 'web')))
 END
+
+# ---- the window of the Windows program under Wine (EXE; docs/building.md), with its image (tools/dev/winimage.sh) and real keys: what went down comes up, whatever the key stands for by then ----
+. tools/dev/env.sh; EXE=$(realpath -m "$EXE"); W=$T/w; G=$W/tinydroid.log
+x() { xdotool "$@"; sleep .3; }
+# so far from the left and from the lower edge of the window
+at() { x mousemove --window $w $1 $((HEIGHT - $2)) click 1; }
+window() {
+  mkdir -p $W/data/app $W/data/system/keys; cp target/suite.apk $W/data/app/; printf 'tap 51 0.25 0.5\ntap 148 0.5 0.3\ntap 59 0.3 0.7\ntap 60 0.7 0.7\n' > $W/data/system/keys/id.tinydroid.suite
+  # (a display that nobody else has)
+  Xvfb -displayfd 5 -screen 0 1920x1080x24 5> $T/display > /dev/null 2>&1 & X=$!; for i in $(seq 50); do [ -s $T/display ] && break; sleep .1; done
+  local w HEIGHT=0 i n; export DISPLAY=:$(cat $T/display) TINYDROID_GL=cpu
+  timeout 60 "$WINE" explorer /desktop=keys,1920x1080 "Z:${EXE//\//\\}" --sys "Z:$WSYS" --data "Z:$W" --log 3 --open '/data/app/suite.apk intent:#Intent;component=id.tinydroid.suite/.Touches;end' > /dev/null 2>&1 & M=$!
+  w=$(timeout 40 xdotool search --sync --onlyvisible --class "${EXE##*/}" | tail -1); eval "$(xdotool getwindowgeometry --shell $w | grep HEIGHT)"
+  for i in $(seq 50); do at 274 408; grep -aq 'touches: up' $G && break; done; sleep 1; n=$(wc -l < $G)
+  # a key of the number pad (83) is another one when it comes up with Shift
+  x key Num_Lock; for i in 'down 83' 'down Shift_L' 'up 83' 'up Shift_L' 'down Shift_L' 'down Shift_R' 'up Shift_L' 'up Shift_R'; do x key$i; done
+  # a menu keeps it for itself that W comes up
+  x keydown w; at 390 25; x keyup w; x key Escape
+  # from a field for text, F9 comes up before the layer is there. If the layer closes again after that, the app gets the last click
+  at 274 88; x key --delay 0 ctrl+shift+F9; sleep .7; x key ctrl+shift+F9; sleep .7; at 274 408
+  xdotool key alt+F4; wait $M 2> /dev/null; kill $X; wait $X 2> /dev/null; tail -n +$((n + 1)) $G | tr -d '\r' > $T/log
+}
+if [ -f "$EXE" ] && [ -d "$WSYS/system" ] && type "$WINE" Xvfb xdotool > /dev/null 2>&1; then window
+  ok "in the window of the Windows program, what went down comes up" "[ \"\$(came)\" = 'down 0: 0@270,288|pointer_down 1: 0@270,288 1@162,672|pointer_up 0: 0@270,288 1@162,672|up 1: 1@162,672|down 0: 0@162,672|pointer_down 1: 0@162,672 1@378,672|pointer_up 0: 0@162,672 1@378,672|up 1: 1@378,672|down 0: 0@135,480|up 0: 0@135,480|down 0: 0@270,920|up 0: 0@270,920|down 0: 0@270,600|up 0: 0@270,600' ]"
+else echo "no Windows program, no image for it, no Wine, Xvfb or xdotool here: its window is not tried"; fi
 rm -rf $T; echo "$N ok, $F failed"; [ $F = 0 ]

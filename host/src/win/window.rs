@@ -28,7 +28,7 @@ struct State {
     /// the device was turned to this size, and the window follows with the first picture; pixels of the window for one of the device
     later: Option<(i32, i32)>, zoom: f32, /* is it maximized, and has it got back a size since then that may not fit the way the device is held now */ wide: bool, askew: bool,
     /// keys that are down, whether somebody writes text, whether the character of the last key is not wanted
-    held: Vec<i32>, /* an input method works on something; where its list of words belongs, in points of the device */ half: bool, caret: [i32; 4], typing: bool, mute: bool,
+    /* which keys are down, and what each went down as */ held: Vec<(usize, i32)>, /* an input method works on something; where its list of words belongs, in points of the device */ half: bool, caret: [i32; 4], typing: bool, mute: bool,
     game: bool, how: u8, /* when the mouse has moved last and where, and whether one sees it */ mouse: (i32, i32), moved: Option<Instant>, gone: bool,
 }
 static mut S: State = State {
@@ -400,7 +400,9 @@ fn point(x: i32, y: i32) -> (f32, f32) { let t = s(); let a = t.at; ((x - a.l) a
 fn meta() -> i32 { let d = |k| unsafe { GetKeyState(k) < 0 }; (if d(0x10) { 0x41 } else { 0 }) | (if d(0x11) { 0x3000 } else { 0 }) | if unsafe { GetKeyState(0x14) } & 1 != 0 { 0x10_0000 } else { 0 } }
 fn key(c: i32) { let m = meta(); let i = &mut s().input; i.push(In::Key(true, c, m)); i.push(In::Key(false, c, m)); }
 /// Nothing is held down any more: somebody else gets the keys.
-fn release() { let t = s(); for c in std::mem::take(&mut t.held) { t.input.push(In::Key(false, c, 0)); } }
+fn release() { let t = s(); for (_, c) in std::mem::take(&mut t.held) { t.input.push(In::Key(false, c, 0)); } }
+/// Which key of the keyboard this is. What it stands for may be something else when it comes up: with Shift on the number pad, or when somebody writes text by then. (Programs that press keys do not always say which one)
+fn which(a: usize, b: isize) -> usize { let k = b as usize >> 16 & 0x1ff; if k & 0xff != 0 { k } else { 0x200 | a } }
 /// The number that a key has in Android. Those with characters on them are keys only when nobody writes text.
 fn code(a: usize, b: isize, typing: bool) -> i32 {
     let far = b >> 24 & 1 != 0;
@@ -529,13 +531,16 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             if a == 0x7a || a == 13 && alt { if !again { toggle(); } return 0; }
             if a == 0x79 { if !again { t.asks.push(Ask::Meter); } return 0; }
             // (Ctrl+Shift+F9 is for the keys of a game and never a text: core/src/keymap.rs)
-            let c = code(a, b, t.typing && !(a == 0x78 && ctrl && GetKeyState(0x10) < 0));
+            let k = which(a, b);
+            let (c, down) = match t.held.iter().find(|h| h.0 == k) { Some(h) => (h.1, true), None => (code(a, b, t.typing && !(a == 0x78 && ctrl && GetKeyState(0x10) < 0)), false) };
             t.mute = c != 0 && !alt;
-            if t.mute { let m = meta(); t.input.push(In::Key(true, c, m)); if !t.held.contains(&c) { t.held.push(c); } return 0; }
+            if t.mute { let m = meta(); t.input.push(In::Key(true, c, m)); if !down { t.held.push((k, c)); } return 0; }
         }
         0x101 | 0x105 => {
-            let c = code(a, b, t.typing);
-            if let Some(i) = t.held.iter().position(|x| *x == c) { t.held.swap_remove(i); let m = meta(); t.input.push(In::Key(false, c, m)); return 0; }
+            // (with both Shift keys down Windows says nothing of the one that comes up first, but it knows: VK_LSHIFT and VK_RSHIFT)
+            let (k, m, n, input) = (which(a, b), meta(), t.held.len(), &mut t.input);
+            t.held.retain(|h| { let up = h.0 == k || a == 0x10 && matches!(h.1, 59 | 60) && GetKeyState(h.1 - 59 + 0xa0) >= 0; if up { input.push(In::Key(false, h.1, m)); } !up });
+            if t.held.len() < n { return 0; }
         }
         0x102 => {
             // it has come as a key already
@@ -572,7 +577,8 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             return 0;
         }
         // while a window is moved, Windows runs a loop of its own: the device goes on with a timer
-        0x231 | 0x211 => { t.modal = true; SetTimer(w, 1, 10, 0); }
+        // (and a menu keeps it for itself when a key comes up)
+        0x231 | 0x211 => { if m == 0x211 { release(); } t.modal = true; SetTimer(w, 1, 10, 0); }
         0x232 | 0x212 => {
             t.modal = false;
             KillTimer(w, 1);
