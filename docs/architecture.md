@@ -402,6 +402,7 @@ The system image is one pack of blocks of 32 KiB that are compressed separately 
 - If the main thread of an app does not take a touch for 10 seconds, Tinydroid offers to open the app again, as Android does (`Machine::listens`).
 - Windows ends a program that frees a block with the wrong size, Linux says nothing. With `TINYDROID_STRICT_HEAP=1` every block is checked (`core/src/strict.rs`; always in `cargo test`).
 - If an app ends with an error, the log has its last 60 events with files and the network.
+- With statistics on, the crash is also described for them: its kind and up to three places in the code. Both are taken where the runtime knows them (`core/src/fall.rs`), never out of a message, which may hold a name or a link. They wait in `data/system/tally`, hidden from apps (`host/src/tally.rs`), until the home screen sends them (`Stats.java`, [privacy.md](privacy.md)). On Windows the next process writes down how the one before it broke.
 
 The log explains slow frames without any tools, also in released versions, and only if there is something to say:
 

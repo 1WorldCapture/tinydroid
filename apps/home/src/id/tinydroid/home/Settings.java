@@ -74,7 +74,8 @@ public class Settings extends Activity {
         row(l, tr("Show FPS"), tr("How many frames were really shown in the last second."), false, Prefs::meter, () -> Prefs.meter(!Prefs.meter()));
         if (Stats.can()) {
             section(l, tr("Statistics"));
-            row(l, tr("Send statistics"), tr("Once a day: a random ID, the version, Windows or Linux, the most RAM used, frames per second and the number of crashes. No names of apps, accounts or files."), false, Stats::on, () -> Stats.on(!Stats.on()));
+            row(l, tr("Send statistics"), tr("Once a day: how well Tinydroid ran, which apps crashed, and what kind of computer it runs on."), false, Stats::on, () -> Stats.on(!Stats.on()));
+            cur.addView(Home.more(this, 20));
         }
         // a device in a browser has no disk
         long[] w = Prefs.written();
