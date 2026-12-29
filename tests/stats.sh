@@ -1,5 +1,5 @@
 #!/bin/bash
-# stats.sh <tinydroid binary> <image>: statistics are sent only by a Tinydroid that has a key, only after somebody has agreed, once a day, and they say nothing else than docs/privacy.md.
+# stats.sh <tinydroid binary> <image>: statistics are sent only by a Tinydroid that has a key, only after it has said so, never when they are off, once a day, and they say nothing else than docs/privacy.md.
 B=$(realpath "$1"); I=$(realpath "$2"); cd "$(dirname "$0")/.."; T=$(mktemp -d); N=0; F=0; P=$T/d/data/system/prefs
 mkdir -p $T/d/data/app $T/p/src; : > $T/got
 # the server has a certificate that only this image trusts
@@ -22,14 +22,22 @@ ok() { if eval "$2"; then N=$((N + 1)); else F=$((F + 1)); echo "FAILED: $1"; ta
 run() { $B --sys $I --data $T/d --net --log 4 "$@" > $T/log 2>&1; }
 home() { run "${@:2}" --script "until tinydroid.home 20000; wait 2500; $1"; }
 got() { wc -l < $T/got; }
-YES="tap 560 850; wait 500"; NO="tap 420 850; wait 500"
-home "$YES"; ok "without a key nobody is asked" "! grep -q ^stats $P 2> /dev/null"
+SHUT="key 4; wait 500"; TALLY=$T/d/data/system/tally
+# where the button of the notice is: 52 pixels above the lower edge of its white window
+button() { python3 -I -c '
+import struct, sys, zlib
+d = open(sys.argv[1], "rb").read(); w, n = struct.unpack(">I", d[16:20])[0], struct.unpack(">I", d[33:37])[0]; p = zlib.decompress(d[41:41 + n]); most = run = end = 0
+for y in range(len(p) // (w * 4 + 1)):
+    o = y * (w * 4 + 1) + 1 + 645 * 4; run = run + 1 if p[o:o + 3] == b"\xff\xff\xff" else 0
+    if run > most: most, end = run, y
+print(end - 52)' $1; }
+home "$SHUT"; ok "without a key nobody is told" "! grep -q ^stats $P 2> /dev/null"
 export TINYDROID_STATS=$KEY
-home "$YES" --no-stats; ok "nor with --no-stats" "! grep -q ^stats $P 2> /dev/null"
-home "shot ${SHOT:-$T/question.png}; key 4; wait 500"; ok "whoever closes the question has said no" "grep -qx stats=0 $P"
-sed -i /^stats/d $P; home "$NO"; ok "no" "grep -qx stats=0 $P"
-home "$YES"; ok "nobody is asked again" "grep -qx stats=0 $P && [ ! -e $T/d/data/system/tally ] && [ $(got) = 0 ]"
-sed -i /^stats/d $P; home "$YES"; ID=$(sed -n s/^stats=//p $P); ok "yes" "[ ${#ID} = 36 ]"
+home "$SHUT" --no-stats; home "$SHUT" --no-telemetry; ok "nor with --no-stats or --no-telemetry" "! grep -q ^stats $P 2> /dev/null"
+echo 9000 0 0 0 > $TALLY; home "shot ${SHOT:=$T/notice.png}; wait 1500"; ok "nothing is sent before somebody has closed it" "! grep -q ^stats $P 2> /dev/null && [ $(got) = 0 ]"; rm -f $TALLY
+echo stats=0 >> $P; home "$SHUT"; ok "off stays off, also if it was an older version that asked" "grep -qx stats=0 $P && [ ! -e $TALLY ] && [ $(got) = 0 ]"
+sed -i /^stats/d $P; home "$SHUT"; ok "whoever has closed it was told" "grep -qxE 'stats=[0-9a-f-]{36}' $P"
+sed -i /^stats/d $P; home "tap 590 $(button $SHOT); wait 500"; ID=$(sed -n s/^stats=//p $P); ok "OK closes it, too" "[ ${#ID} = 36 ] && [ $(got) = 0 ]"
 echo 'package org.example.crash; public class Layar extends android.app.Activity { protected void onCreate(android.os.Bundle b) { super.onCreate(b); throw new IllegalStateException("secret"); } }' > $T/p/src/Layar.java
 echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.example.crash" android:versionCode="1" android:versionName="1"><uses-sdk android:minSdkVersion="26" android:targetSdkVersion="30" /><application android:label="Crash"><activity android:name=".Layar"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity></application></manifest>' > $T/p/AndroidManifest.xml
 bash tests/apk.sh $T/p $T/d/data/app/crash.apk > $T/apk.log 2>&1 || cat $T/apk.log
