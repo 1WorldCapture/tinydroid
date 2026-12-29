@@ -38,6 +38,7 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `tests/adb.sh target/quick/tinydroid image` | the real `adb` against the device |
 | `P=quick tests/bagian.sh` | apps that consist of several APKs, in all kinds of archives |
 | `tests/tautan.sh target/quick/tinydroid image` | an app that signs in through the browser of the computer |
+| `tests/stats.sh target/quick/tinydroid image` | statistics: asked once, sent only after a yes, once a day, and only what [privacy.md](privacy.md) says |
 | `tests/pergi.sh target/quick/tinydroid image` | apps that go away, come back, or crash |
 | `tests/ulang.sh target/quick/tinydroid image` | an app that ends its process and starts itself again |
 | `P=quick tests/mati.sh 5` | what is on the disk after the process was killed |

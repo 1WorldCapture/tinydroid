@@ -421,6 +421,8 @@ pub fn parts() -> String { count::said() }
 pub fn resident() -> (u64, u64) { let c = counters(); let ws = c.ws.max(c.pws); ((ws >> 10) as u64, ((ws - c.pws + mem::filled() * 4096).saturating_sub(code::held()).min(ws) >> 10) as u64) }
 /// The number that the Task Manager shows, and the rest of the working set: pages of this program, of Windows' libraries, and of caches (keep.rs). KiB
 pub fn shown() -> (u64, u64) { let u = usage(); (u.2, u.3) }
+/// The most that was resident at any time, in KiB
+pub fn most() -> u64 { (counters().peak >> 10) as u64 }
 /// Working set, the same, private part of it, the rest; in KiB
 pub fn usage() -> (u64, u64, u64, u64) { let c = counters(); let ws = c.ws.max(c.pws); ((ws >> 10) as u64, (ws >> 10) as u64, (c.pws >> 10) as u64, ((ws - c.pws) >> 10) as u64) }
 /// What this computer calls its time zone, and minutes east of Greenwich in the last line (core/src/zone.rs)
