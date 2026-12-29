@@ -42,6 +42,10 @@ rm $K; run "$E; views; board 0 35; board 1 35; tap 360 900; board 0 33; board 1 
 ok "a place and a swipe are made in the app" "has 'tap 35 0.5000 0.7031|swipe 33 0.5000 0.3906 0.8333 0.3906' && [ \"\$(came)\" = 'down 0: 0@360,900|up 0: 0@360,900' ]"
 S=$(spot Stick); A=$(spot "Another key"); run "$E; tap $S; tap 180 1000; tap $A; board 0 38; board 1 38; board 0 66; board 1 66; $E"
 ok "a stick and another key" "has 'tap 35 0.5000 0.7031|swipe 33 0.5000 0.3906 0.8333 0.3906|stick 51 29 47 32 0.2500 0.7813 0.1500|key 38 66'"
+M=$(paste -sd'|' $K); run "$E; tap $A; board 0 36; board 1 36; $Z; board 0 36; board 1 36"
+ok "Ctrl and Shift close the layer and are not chosen by that" "has '$M' && [ \"\$(came)\" = 'key 36 down|key 36 up' ]"
+cp $K $T/map; run "$E; board 0 59; board 1 59; tap 100 400; $Z"
+ok "but alone they are keys like others" "has '$M|tap 59 0.1389 0.3125'"; mv $T/map $K
 run "$E; board 0 35; board 1 35; tap 100 400; wait 200; views; board 0 4; board 1 4; $E"
 ok "a key that is used already is asked about, and Esc leaves it as it is" "grep -q 'G is used already. Replace it?' $T/log && grep -q '^tap 35 0.5000 0.7031$' $K"
 R=$(spot Replace); run "$E; board 0 35; board 1 35; tap 100 400; wait 200; tap $R; $E"

@@ -19,6 +19,8 @@ const PACE: u64 = 8_000_000;
 const OUT: [i32; 2] = [3, 4];
 /// Ctrl+Shift+F9 opens the layer in which the map is made, and closes it (tinydroid/KeyEditor.java).
 const EDIT: (i32, i32) = (139, 0x1001);
+/// Ctrl and Shift, on the left and on the right
+const WITH: [i32; 4] = [113, 114, 59, 60];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Does { Tap, Swipe, Stick, Key(i32) }
@@ -26,7 +28,7 @@ struct Entry { does: Does, keys: [i32; 4], at: [f32; 4], /* which of its keys ar
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Act { /* down, up or move, which finger, where on the screen */ Touch(i32, i32, f32, f32), /* down or up, and which one */ Key(i32, i32), /* for the layer in which the map is made */ Pressed(i32), Edit }
 #[derive(Default)]
-pub struct Map { all: Vec<Entry>, /* keys that are down and that the app knows nothing of */ held: Vec<i32>, /* somebody writes text */ typing: bool, /* the map is being made */ edit: bool, /* when swipes went on last */ went: u64, out: Vec<Act> }
+pub struct Map { all: Vec<Entry>, /* keys that are down and that the app knows nothing of */ held: Vec<i32>, /* somebody writes text */ typing: bool, /* the map is being made */ edit: bool, /* Ctrl or Shift, if one of them went down last while it is */ alone: Option<i32>, /* when swipes went on last */ went: u64, out: Vec<Act> }
 
 /// A line of the file; None: nobody understands it
 fn entry(l: &str) -> Option<Entry> {
@@ -64,10 +66,19 @@ impl Map {
         if action == 0 {
             // whoever holds a key down has pressed it once
             if held.is_some() { return true; }
-            let act = if code == EDIT.0 && meta & EDIT.1 == EDIT.1 { Some(Act::Edit) } else if self.edit && code != OUT[0] { Some(Act::Pressed(code)) } else { None };
-            if let Some(a) = act { self.held.push(code); self.out.push(a); return true; }
+            let done = code == EDIT.0 && meta & EDIT.1 == EDIT.1;
+            if done || self.edit && code != OUT[0] {
+                self.held.push(code);
+                // (whoever closes the layer presses Ctrl and Shift first: they are meant when they come up and nothing has come after them)
+                self.alone = Some(code).filter(|k| WITH.contains(k));
+                if self.alone.is_none() { self.out.push(if done { Act::Edit } else { Act::Pressed(code) }); }
+                return true;
+            }
             if self.typing { return false; }
-        } else if let Some(i) = held { self.held.swap_remove(i); } else { return false; }
+        } else if let Some(i) = held {
+            self.held.swap_remove(i);
+            if self.alone == Some(code) { self.alone = None; self.out.push(Act::Pressed(code)); }
+        } else { return false; }
         let Some((i, k)) = self.all.iter().enumerate().find_map(|(i, e)| e.keys.iter().position(|x| *x == code && code > 0).map(|k| (i, k))) else { return action != 0 };
         // each entry has one finger at most, and 0 is that of the mouse
         let (e, who, out) = (&mut self.all[i], i as i32 + 1, &mut self.out);
@@ -160,7 +171,7 @@ pub fn begin(vm: &mut Vm, edit: bool) {
     let f = format!("/data/system/keys/{}", vm.ext.fw.pkg);
     let s = if edit { None } else { vm.ext.files.slurp(&f) };
     let m = &mut vm.ext.fw.keymap;
-    (m.all, m.edit) = (s.map_or(vec![], |s| read(&String::from_utf8_lossy(&s))), edit);
+    (m.all, m.edit, m.alone) = (s.map_or(vec![], |s| read(&String::from_utf8_lossy(&s))), edit, None);
 }
 /// Somebody begins to write text, or has done so: until then every key is what it is.
 pub fn typing(vm: &mut Vm, on: bool) { if on { lift(vm); } vm.ext.fw.keymap.typing = on; }
@@ -247,6 +258,13 @@ mod tests {
         assert_eq!((key(&mut m, 0, 139, 0), key(&mut m, 1, 139, 0)), ((false, vec![]), (false, vec![])));
         m.edit = true;
         // Back is for the layer, too, but not Home
-        assert_eq!((key(&mut m, 0, 51, 0), key(&mut m, 1, 51, 0), key(&mut m, 0, 4, 0), key(&mut m, 0, 3, 0)), ((true, vec![Pressed(51)]), (true, vec![]), (true, vec![Pressed(4)]), (false, vec![])));
+        assert_eq!((key(&mut m, 0, 51, 0), key(&mut m, 1, 51, 0), key(&mut m, 0, 4, 0), key(&mut m, 1, 4, 0), key(&mut m, 0, 3, 0)), ((true, vec![Pressed(51)]), (true, vec![]), (true, vec![Pressed(4)]), (true, vec![]), (false, vec![])));
+        // Ctrl and Shift are keys like others, but whoever closes the layer presses them, too: they count when they come up and were alone
+        for k in [113, 59, 114, 60] { assert_eq!((key(&mut m, 0, k, 0), key(&mut m, 0, k, 400), key(&mut m, 1, k, 500)), ((true, vec![]), (true, vec![]), (true, vec![Pressed(k)]))); }
+        for k in [113, 59] { assert_eq!(key(&mut m, 0, k, 600), (true, vec![])); }
+        assert_eq!((m.key(0, 139, 0x3041, 0, S), std::mem::take(&mut m.out)), (true, vec![Edit]));
+        for k in [59, 139, 113] { assert_eq!(key(&mut m, 1, k, 700), (true, vec![])); }
+        // with one of them down any other key is what it always is
+        assert_eq!((key(&mut m, 0, 59, 800), key(&mut m, 0, 51, 810), key(&mut m, 1, 51, 820), key(&mut m, 1, 59, 830)), ((true, vec![]), (true, vec![Pressed(51)]), (true, vec![]), (true, vec![])));
     }
 }
