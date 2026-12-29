@@ -88,7 +88,7 @@ public final class Apps {
         return l;
     }
     /** Files lent for this run (--app) are known from the start: look into them once, before the first app can ask for one by name. */
-    static void lent() { for (String f : fresh()) if (f.startsWith("/data/app/") && lent(new File(f))) add(f); }
+    static void lent() { if (!android.os.SystemProperties.get("tinydroid.lent").isEmpty()) for (String f : fresh()) if (f.startsWith("/data/app/") && !f.equals(Bundles.wanted) && lent(new File(f))) add(f); }
     static App find(String pkg) { for (App a : list()) if (a.pkg.equals(pkg)) return a; return null; }
 
     // ---- what apps take from each other ----
