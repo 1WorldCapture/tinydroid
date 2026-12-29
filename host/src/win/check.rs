@@ -928,13 +928,15 @@ fn faults(dir: &str) {
 }
 /// LMDB, and ObjectBox with it, maps more than its file has, and looks there for what it has written since with ordinary calls.
 fn grows(dir: &str) {
-    let mut f = fs::HostFs::new(dir, &format!("{dir}\\berkas"));
+    // there a mapping ends with the file, and whoever looks behind that falls
+    if super::wine() { return info("a file that grows while it is mapped: Wine cannot do that".into()); }
+    let mut f = fs::HostFs::new(dir, &format!("{dir}\\files"));
     // a cache has its own way to write, see keep.rs
-    for (name, what) in [("/data/tumbuh.mdb", "a file"), ("/data/data/id.coba/cache/tumbuh.mdb", "a file of a cache")] {
+    for (name, what) in [("/data/grows.mdb", "a file"), ("/data/data/id.test/cache/grows.mdb", "a file of a cache")] {
         const ROOM: usize = 64 << 20;
         let at = |p: u64, i: usize| unsafe { ((p as usize + i) as *const u8).read_volatile() };
         let mut go = || -> Result<bool, i32> {
-            let _ = f.mkdir("/data/data/id.coba"); let _ = f.mkdir("/data/data/id.coba/cache");
+            let _ = f.mkdir("/data/data/id.test"); let _ = f.mkdir("/data/data/id.test/cache");
             let h = f.open(name, 2 | O_CREAT | 0o1000, 0o600)?;
             f.write(h, 0, &[1; 8192])?;
             let r = f.mmap(0, ROOM, 1, 1, Some(h), 0)?;
@@ -961,8 +963,7 @@ fn grows(dir: &str) {
             Ok(ok)
         };
         let r = go();
-        // (Wine cannot do it)
-        if super::wine() { info(format!("{what} that grows while it is mapped: {r:?}")); } else { yes(r == Ok(true), format!("{what} grows, and who has mapped it sees that{}", match r { Err(e) => format!(" (error {e})"), _ => String::new() })); }
+        yes(r == Ok(true), format!("{what} grows, and who has mapped it sees that{}", match r { Err(e) => format!(" (error {e})"), _ => String::new() }));
     }
 }
 fn packing(dir: &str) {
