@@ -21,6 +21,8 @@ final class KeyEditor {
     static void toggle(String s) {
         if (now != null) now.done();
         else if (Pm.get().home()) Sys.host("toast 5000 " + tr("Open a game first, then press Ctrl+Shift+F9."));
+        // (an app that has just begun may have nothing yet above which it could lie)
+        else if (Wm.get().focus == null) soon(100);
         else now = new KeyEditor();
     }
     /** A key, while it is open. Called by the runtime. */
