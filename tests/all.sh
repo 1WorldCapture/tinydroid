@@ -8,6 +8,8 @@
 cd "$(dirname "$0")/.."; . tools/dev/env.sh; export P=${P:-quick}; O=$(realpath -m ${O:-target/tests}); B=target/$P/tinydroid; mkdir -p $O; rm -f $O/*.log $O/wrong
 A=$TOOLS/platform-tools/adb; [ -x $A ] || A=$(command -v adb); export ADB=${ADB:-$A} APPS=${APPS:-$TOOLS/fdroid}; W=" $* "; F=${FIRST:-1}; N=${N:-24}
 [ -d "$APPS" ] || echo "Some tests open apps from F-Droid, and there are none in $APPS: tools/dev/fdroid.sh fetches them"
+# (whoever misspells one would think that it has passed)
+for w; do grep -qF "want $w && run $w " tests/all.sh || { echo "all.sh: there is no group \"$w\""; exit 2; }; done
 want() { [ "$W" = "  " ] || [[ "$W" = *" $1 "* ]]; }
 run() { local n=$1 t=$SECONDS r; shift; "$@" > $O/$n.log 2>&1; r=$?; [ $r = 0 ] || echo $n >> $O/wrong; echo "== $n: exit $r, $((SECONDS - t)) s: $(tail -1 $O/$n.log | cut -c1-160)"; }
 for a in suite web; do [ -f target/$a.apk ] && [ -z "$(find tests/$a tests/apk.sh -newer target/$a.apk -type f)" ] || bash tests/apk.sh tests/$a target/$a.apk > $O/$a.apk.log 2>&1 || { echo "$a.apk: not built"; echo $a.apk >> $O/wrong; tail -5 $O/$a.apk.log; }; done
