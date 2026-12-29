@@ -21,13 +21,13 @@ W=$!; trap 'kill $W; [ $F = 0 ] && rm -r $T' EXIT; echo 200 > $T/say; until [ -s
 # ---- an app that crashes in many ways, always with something that is nobody's business, and the same one while somebody is still making it ----
 cat > $T/p/src/Layar.java <<'J'
 package org.example.crash;
-import java.io.File;
+import android.opengl.*;
 import java.util.Arrays;
 public class Layar extends android.app.Activity {
     static native void fall(int how);
     @Override protected void onCreate(android.os.Bundle b) {
         super.onCreate(b);
-        android.util.Log.i("Layar", "sees " + (new File("/data/system/tally").exists() || Arrays.asList(new File("/data/system").list()).contains("tally")));
+        android.util.Log.i("Layar", "sees " + (new java.io.File("/data/system/tally").exists() || Arrays.asList(new java.io.File("/data/system").list()).contains("tally")));
         try { crash(getIntent().getStringExtra("how")); } catch (Exception e) { throw new RuntimeException("https://secret.example/", e); }
     }
     static void crash(String how) throws Exception {
@@ -42,6 +42,13 @@ public class Layar extends android.app.Activity {
         // it says so itself, in its own words
         Class<?> c = Class.forName("android.app.ApplicationErrorReport$ParcelableCrashInfo");
         if (how.equals("itself")) { Class.forName("android.app.IActivityManager").getMethod("handleApplicationCrash", android.os.IBinder.class, c).invoke(android.app.ActivityManager.class.getMethod("getService").invoke(null), null, c.getConstructor(Throwable.class).newInstance(e)); System.exit(10); }
+        // a game
+        if (how.equals("gl")) {
+            EGLDisplay d = EGL14.eglGetDisplay(0); EGLConfig[] g = new EGLConfig[1]; int[] n = new int[2]; EGL14.eglInitialize(d, n, 0, n, 1);
+            EGL14.eglChooseConfig(d, new int[] { EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT, EGL14.EGL_NONE }, 0, g, 0, 1, n, 0);
+            EGLSurface s = EGL14.eglCreatePbufferSurface(d, g[0], new int[] { EGL14.EGL_WIDTH, 8, EGL14.EGL_HEIGHT, 8, EGL14.EGL_NONE }, 0);
+            EGL14.eglMakeCurrent(d, s, s, EGL14.eglCreateContext(d, g[0], EGL14.EGL_NO_CONTEXT, new int[] { EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE }, 0)); GLES20.glFinish(); throw e;
+        }
         System.loadLibrary("crash"); fall(Integer.parseInt(how));
     }
 }
@@ -140,6 +147,9 @@ ok "it carries a number of its own" "look 1 nobody"; ok "and of its time nothing
 sed -i s/^stats-sent=.*/stats-sent=1/ $P; home "wait 2500" --no-stats; ok "--no-stats sends nothing" "[ $(got) = 2 ]"
 printf '9000 600 10000000000 4\nlinux 1\t16\tA processor\t8\tx86_64\tA card 3060\n20000\t3\t0.1\torg.example.game\t7\tSIGSEGV\tlibgame.so+0x10\tA card 3060\n20001\t1\t0.1\ttinydroid\t0.1\tpanic\tcore.src.lib.rs:1\t\n' > $TALLY
 home "wait 2500"; ok "the next day has a message, too, and names the graphics card if a game has used it" "[ $(got) = 3 ] && look 2 card"
+# the log has it with its maker and its driver. (Mesa's software driver is one, too)
+crash crash gl --gl gpu; G=$(sed -n 's/.*the graphics card draws: \(.*\) ([^()]*), .*/\1/p' $T/log | head -1 | tr -c 'A-Za-z0-9._$:<>+\n-' ' ' | xargs)
+if [ -n "$G" ]; then ok "the card has the name that its driver gives it" "[ \"\$(sed -n 2p $TALLY | cut -f6), \$(tail -1 $TALLY | cut -f8)\" = \"$G, $G\" ]"; else echo "no driver for a graphics card here: its name was not tried"; fi
 # ---- the settings, on a screen that shows all of them at once (they are the second one on the home screen) ----
 rows() { home "wait 300; tap 276 693; wait 700; $1" --size 720x4600; }
 rows views; ROW=$(at '(Send statistics)') LINK=$(at 'What is sent, and how'); rows "tap $LINK; tap $ROW; wait 300"; ok "the settings have the link" "url"
