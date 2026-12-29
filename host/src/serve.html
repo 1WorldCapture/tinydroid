@@ -64,7 +64,7 @@ c.oncontextmenu = e => { e.preventDefault(); key(4); };
 c.addEventListener('wheel', e => { e.preventDefault(); const k = [1, 33, 400][e.deltaMode] || 1, far = d => -Math.max(-120, Math.min(120, d * k)) * 1.4; say(`w ${at(e)} ${far(e.deltaX)} ${far(e.deltaY)} ${+((Math.abs(e.deltaY) + Math.abs(e.deltaX)) * k >= 50)}`); }, { passive: false });
 const key = (k, m) => { say(`k 0 ${k} ${m || 0}`); say(`k 1 ${k} ${m || 0}`); };
 for (const b of document.querySelectorAll('[data-k]')) b.onclick = () => key(+b.dataset.k);
-const K = { Backspace: 67, Enter: 66, Tab: 61, Escape: 4, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Delete: 112, Home: 122, End: 123 };
+const K = { Backspace: 67, Enter: 66, Tab: 61, Escape: 4, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Delete: 112, Home: 122, End: 123, PageUp: 92, PageDown: 93 };
 // without a text to write, letters are the keys of a keyboard as well, as games want them: by what stands on the key, as in a window, and by its place where that is no letter of ours
 const G = { Space: 62, ShiftLeft: 59, ShiftRight: 60, ControlLeft: 113 };
 const code = e => {
