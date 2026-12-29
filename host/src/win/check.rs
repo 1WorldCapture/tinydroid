@@ -477,7 +477,7 @@ fn tour(r: &mut Report, a: &All) {
     let (data, out) = (format!("{}\\jendela", a.dir), format!("{}\\jendela.txt", a.dir));
     let log = format!("{data}\\tinydroid.log");
     let _ = std::fs::create_dir_all(format!("{data}\\data\\app"));
-    for n in ["suite", "hello"] { let _ = std::fs::copy(format!("{}\\system\\etc\\check\\{n}.apk", a.sys), format!("{data}\\data\\app\\{n}.apk")); }
+    for n in ["suite", "hello"] { let _ = std::fs::copy(kit(&format!("{n}.apk")), format!("{data}\\data\\app\\{n}.apk")); }
     let at = TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_or(5585, |a| a.port());
     let port = at.to_string();
     let t = Instant::now();
