@@ -35,7 +35,7 @@ Allow
 Izinkan
 
 Don't allow
-Tolak
+Jangan izinkan
 
 Install
 Pasang
@@ -225,16 +225,13 @@ Send statistics
 Kirim statistik
 
 Once a day: a random ID, the version, Windows or Linux, the most RAM used, frames per second and the number of crashes. No names of apps, accounts or files.
-Sekali sehari: ID acak, versi, Windows atau Linux, RAM terbanyak yang dipakai, gambar per detik, dan jumlah aplikasi yang berhenti. Tanpa nama aplikasi, akun, atau file.
+Sekali sehari: ID acak, versi, Windows atau Linux, RAM terbanyak yang dipakai, gambar per detik, dan berapa kali aplikasi berhenti mendadak. Tanpa nama aplikasi, akun, atau berkas.
 
-Help improve Tinydroid?
-Bantu kembangkan Tinydroid?
+Tinydroid sends statistics
+Tinydroid mengirim statistik
 
-Tinydroid can send a few numbers once a day: a random ID, its version, Windows or Linux, the most RAM it used, frames per second and the number of crashes. It never sends the names of your apps, your accounts or your files. You can change this in Settings.
-Tinydroid bisa mengirim beberapa angka sekali sehari: ID acak, versinya, Windows atau Linux, RAM terbanyak yang dipakai, gambar per detik, dan jumlah aplikasi yang berhenti. Nama aplikasi, akun, dan file-mu tidak pernah dikirim. Kamu bisa mengubahnya di Setelan.
-
-Don't send
-Jangan kirim
+Once a day Tinydroid sends a few numbers: a random ID, its version, Windows or Linux, the most RAM it used, frames per second and the number of crashes. It never sends the names of your apps, your accounts or your files. You can turn this off in Settings, or start Tinydroid with --no-stats.
+Sekali sehari Tinydroid mengirim beberapa angka: ID acak, versinya, Windows atau Linux, RAM terbanyak yang dipakai, gambar per detik, dan berapa kali aplikasi berhenti mendadak. Nama aplikasi, akun, dan berkasmu tidak pernah dikirim. Kamu bisa mematikannya di Setelan, atau menjalankan Tinydroid dengan --no-stats.
 
 Cache in RAM
 Cache di RAM
@@ -243,7 +240,7 @@ Temporary videos and pictures of apps are not written to the SSD. Applies from t
 Video dan gambar sementara dari aplikasi tidak ditulis ke SSD. Berlaku mulai aplikasi berikutnya yang dibuka.
 
 Since Tinydroid was opened: {0} written to the SSD, {1} kept in RAM.
-Sejak Tinydroid dibuka: {0} ditulis ke SSD, {1} cukup di RAM.
+Sejak Tinydroid dibuka: {0} ditulis ke SSD, {1} tetap di RAM.
 
 # ---- Settings: language and time ----
 
@@ -390,7 +387,7 @@ Details
 Rincian
 
 Location: {0}
-Tempat: {0}
+Lokasi: {0}
 
 Modified: {0}
 Diubah: {0}
@@ -412,7 +409,7 @@ This picture is too large or can't be read
 Gambar ini terlalu besar atau tidak bisa dibaca
 
 (Only the beginning is shown. The whole file has {0}.)
-(Hanya awalnya yang ditampilkan: berkas ini {0})
+(Hanya awalnya yang ditampilkan. Ukuran seluruh berkas {0}.)
 
 Choose a file
 Pilih berkas
@@ -461,7 +458,7 @@ Replace
 Ganti
 
 Keep both
-Simpan terpisah
+Simpan keduanya
 
 Can't write to this folder
 Tidak bisa menulis di folder ini
@@ -650,7 +647,7 @@ Allow {0} to move {1} {1|item|items} to trash?
 Izinkan {0} untuk memindahkan {1} item ke sampah?
 
 Items in the trash are deleted after 30 days.
-Sesudah 30 hari dihapus untuk seterusnya.
+Item di sampah akan dihapus permanen setelah 30 hari.
 
 Allow {0} to move this item out of trash?
 Izinkan {0} untuk mengeluarkan item ini dari sampah?
@@ -668,7 +665,7 @@ Connection request
 Permintaan sambungan
 
 {0} wants to set up a VPN connection that allows it to monitor network traffic. Only accept if you trust the source.
-{0} ingin menyiapkan sambungan VPN yang memungkinkannya memantau traffic jaringan. Terima hanya jika Anda memercayai sumber.
+{0} ingin menyiapkan sambungan VPN yang memungkinkannya memantau lalu lintas jaringan. Terima hanya jika Anda memercayai sumbernya.
 
 Can't record the screen
 Tidak bisa merekam layar
@@ -711,7 +708,7 @@ Belum ada kontak di perangkat ini.
 
 # (a list of sounds to choose from)
 Sounds
-Nada
+Suara
 
 Default sound
 Suara bawaan
@@ -980,7 +977,7 @@ Frames per second
 Gambar per detik
 
 Connecting
-Menyambung
+Menghubungkan
 
 Disconnected, trying again
 Terputus, mencoba lagi

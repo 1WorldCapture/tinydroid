@@ -1,6 +1,6 @@
-//! What the statistics say, if somebody has agreed to them (java/tinydroid/Stats.java, docs/privacy.md): the most memory that Tinydroid has had, how many pictures there were a second
+//! What the statistics say, unless somebody has turned them off (java/tinydroid/Stats.java, docs/privacy.md): the most memory that Tinydroid has had, how many pictures there were a second
 //! while something moved, and how often an app or Tinydroid itself has crashed. Not which app that was. The numbers wait in a small file until the home screen sends them. Whoever has
-//! not agreed has no such file.
+//! turned them off has no such file.
 use crate::{disk, os, Machine};
 use std::sync::{atomic::{AtomicBool, AtomicU32, Ordering::Relaxed}, OnceLock};
 
@@ -10,11 +10,11 @@ static OFF: AtomicBool = AtomicBool::new(false);
 static CRASHES: AtomicU32 = AtomicU32::new(0);
 static DATA: OnceLock<String> = OnceLock::new();
 
-/// --no-stats: nothing is asked, counted or sent.
+/// --no-stats: nothing is said, counted or sent.
 pub fn off() { OFF.store(true, Relaxed); }
 pub fn crashed() { CRASHES.fetch_add(1, Relaxed); }
 /// For the home screen: where to, the key for it, the version and the system. Only the packages of this project are built with a key (.github/workflows/release.yml), so a Tinydroid that
-/// somebody has built for himself neither asks nor sends.
+/// somebody has built for himself sends nothing and says nothing about it.
 pub fn begin(data: &str) -> Option<String> {
     if OFF.load(Relaxed) { return None; }
     let key = option_env!("TINYDROID_STATS").map(String::from);

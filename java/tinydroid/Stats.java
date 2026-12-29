@@ -10,11 +10,11 @@ import java.util.UUID;
 import org.json.*;
 
 /**
- * Statistics, if somebody has agreed to them: once a day a few numbers go to PostHog. All that is sent is in `message`, and docs/privacy.md says it in words.
- * Only the packages of this project know where to send it. Any other Tinydroid neither asks nor sends.
+ * Statistics, unless somebody has turned them off: the home screen says that they are sent, and from then on once a day a few numbers go to PostHog. All that is sent is in `message`, and docs/privacy.md says it in words.
+ * Only the packages of this project know where to send it. Any other Tinydroid sends nothing and says nothing about it.
  */
 public final class Stats {
-    /** The most memory in KiB, pictures, for how many ns they followed each other, crashes: from the host (host/src/tally.rs), which only counts for somebody who has agreed */
+    /** The most memory in KiB, pictures, for how many ns they followed each other, crashes: from the host (host/src/tally.rs), which counts only while they are on */
     private static final File TALLY = new File("/data/system/tally");
     /** Where to, the key for it, the version of Tinydroid, the system that it runs on */
     private static String[] to() { return SystemProperties.get("tinydroid.stats", "").split(" "); }
@@ -28,8 +28,8 @@ public final class Stats {
         Prefs.stats(yes ? UUID.randomUUID().toString() : "0");
         if (!yes) TALLY.delete();
     }
-    /** Nobody has said yes or no so far. */
-    public static boolean ask() { return online() && Prefs.stats().isEmpty(); }
+    /** Nobody has been told so far. Whoever said no when an older version asked has been, and they stay off. */
+    public static boolean untold() { return online() && Prefs.stats().isEmpty(); }
     /** The home screen is there: what was counted since the last time goes out, once a day. */
     public static void send() {
         String day = Long.toString(System.currentTimeMillis() / 86400000);
