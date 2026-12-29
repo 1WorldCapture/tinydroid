@@ -34,6 +34,15 @@ The same steps work on Linux on ARM64. There is no package for it yet.
 
 Google has `aapt2` and `zipalign`, which build our own apps, only for x86-64. The system can run them with qemu if the C library that belongs to them is there: `qemu-user-static`, and `libc6`, `libstdc++6`, `libgcc-s1` and `zlib1g` for the architecture `amd64`. The job `linux` in `.github/workflows/test.yml` shows how to install them on Ubuntu. Google's `adb` is for x86-64, too: take that of the system, with `ADB=/usr/bin/adb` for the tests.
 
+## On macOS
+
+On computers with Apple silicon, Rust and the command line tools of Xcode are enough for the program itself. The steps above that make `image/` and our apps are for Linux: do them there, or in a container, and take the folder `image` along. Then
+
+    cargo build --release -p tinydroid
+    ./target/release/tinydroid --serve 8080 --net --sys image
+
+What is different there, and why, is in [architecture.md](architecture.md#macos). `cargo test -p tinydroid-core -p tinydroid` works, and so do `tests/suite.sh` and most of the other scripts if GNU's `realpath`, `stat`, `sed` and `cp` come first in the path.
+
 ## After a change
 
 | What you changed | What to build |

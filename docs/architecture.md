@@ -27,7 +27,7 @@ This document explains the ideas and says in which files they are. [Building](bu
 | `java/tinydroid/` | system services: `Boot` start, `Pm` packages, `Atm` activities, `Am` processes, `Wm` windows, `Media`, `Installer`, `Settings` and others |
 | `apps/home/` | home screen, file manager, settings page |
 | `lang/` | what Tinydroid says, in other languages than English |
-| `host/src/` | the program for Linux (`unix/`) and Windows (`win/`); `main.rs` has the options and the script commands |
+| `host/src/` | the program for Linux (`unix/`), macOS (`mac/`, and what it shares with Linux in `unix/`) and Windows (`win/`); `main.rs` has the options and the script commands |
 | `web/` | the browser version |
 | `tests/`, `tools/` | tests, and what builds the system image and the packages |
 
@@ -412,3 +412,15 @@ The log explains slow frames without any tools, also in released versions, and o
 - Memory: what it consists of, what is packed, and how many pages a second had to be opened again (`made_of` in `core/src/machine.rs`).
 
 [Testing](testing.md) describes the tools for looking closer.
+
+## macOS
+
+The program for computers with Apple silicon has the same core and both translators. These things are different (`host/src/mac/`):
+
+- **Pages.** Apps count on 4 KiB, and macOS has 16. `mem.rs` does the memory calls of an app: a page of the system that holds pages of several mappings is memory of its own with copies of what belongs there, and allows whatever one of them allows. So an app that writes to memory it has made read-only may get away with it. A library whose parts lie in its file in steps of 4 KiB takes more memory than on Linux, because parts of it are copied.
+- **Code.** Memory that is written is never executable at the same address: the same pages lie at two places (`code.rs`). Code in files is only executed if it is signed, so translated Java code that was kept (`dj/kept.rs`) is copied into memory, and counts as ours.
+- **Memory is not packed**, because `cold.rs` works with pages of 4 KiB. macOS compresses what nobody uses by itself, in its own time.
+- **The lowest 4 GB of addresses belong to nobody.** Programs that are linked for a fixed address there, such as some that Go makes, do not start.
+- **The claim of the device** is a lock on `/dev/null` (`one.rs`), because there is no `/dev/full`.
+- **Files.** The usual file system of macOS takes `a` and `A` for the same name. An app that has both in one folder finds one of them.
+- There is no OpenGL ES, so ours draws everything, and nobody tells the browser of the computer about addresses that belong to an app.
