@@ -184,8 +184,18 @@ screen_.addEventListener('wheel', e => {   // a wheel is a finger that drags; th
 const key = (c, m) => { send({ t: 'key', a: 0, code: c, meta: m }); send({ t: 'key', a: 1, code: c, meta: m }); };
 for (const b of document.querySelectorAll('[data-k]')) b.onclick = () => key(+b.dataset.k);
 const K = { Backspace: 67, Enter: 66, Tab: 61, Escape: 4, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Delete: 112, Home: 122, End: 123, PageUp: 92, PageDown: 93 };
+// without a text to write, letters are the keys of a keyboard: down and up, as games want them
+const G = { Space: 62, ShiftLeft: 59, ShiftRight: 60, ControlLeft: 113, ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22, Enter: 66 };
+const code = e => /^Key[A-Z]$/.test(e.code) ? e.code.charCodeAt(3) - 65 + 29 : /^Digit\d$/.test(e.code) ? +e.code[5] + 7 : G[e.code];
+const held = new Set();
+screen_.addEventListener('keyup', e => { const k = code(e); if (held.delete(k)) { e.preventDefault(); send({ t: 'key', a: 1, code: k, meta: e.shiftKey ? 1 : 0 }); } });
+// when somebody else gets the keys, nobody says any more that one comes up
+screen_.addEventListener('blur', () => { for (const k of held) send({ t: 'key', a: 1, code: k, meta: 0 }); held.clear(); });
 const onkey = e => {
-  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+  if (e.key === 'F9' && e.ctrlKey && e.shiftKey) { e.preventDefault(); key(139, 0x3001); return; }
+  if (e.metaKey || e.altKey || e.isComposing || e.ctrlKey && e.code !== 'ControlLeft') return;
+  const g = code(e);
+  if (!typing && g && e.target !== $('type')) { e.preventDefault(); held.add(g); send({ t: 'key', a: 0, code: g, meta: e.shiftKey ? 1 : 0 }); return; }
   if (K[e.key]) { if (e.target === $('type') && (e.key === 'Backspace' || e.key === 'Enter') && e.keyCode === 229) return; e.preventDefault(); key(K[e.key], e.shiftKey ? 1 : 0); if (e.target === $('type')) $('type').value = last = ''; }
   else if (e.key.length === 1 && e.target !== $('type')) { e.preventDefault(); send({ t: 'text', s: e.key }); }
 };
