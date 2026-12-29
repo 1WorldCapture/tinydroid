@@ -320,10 +320,10 @@ public abstract class Wm extends IWindowManager.Stub {
         Tip f = w.tip(meta);
         if (action == 0) {
             if (f != null) w.tips.remove(f);
-            Win t = w.hit((int) x, (int) y);
+            Win t = w.tips.size() == TIPS ? null : w.hit((int) x, (int) y);
             if (meta == 0) w.touch = t;
             if (android.os.SystemProperties.getBoolean("debug.touch", false)) for (Win i : w.sorted()) Log.i("tinydroid", (i == t ? "touch -> " : "         ") + i.a.getTitle() + " " + i.frame + " type " + i.a.type + " flags " + Integer.toHexString(i.a.flags) + (i.shown() ? "" : " hidden"));
-            if (t == null || w.tips.size() == TIPS) return;
+            if (t == null) return;
             f = new Tip();
             f.who = meta; f.w = t; f.down = time;
             // the first one of a window begins something new there, and the first number that is free is its own
