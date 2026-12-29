@@ -53,6 +53,22 @@ class Answers {
         }
     }
 
+    /** Its job waits longer than somebody stays here. */
+    public static class Waits extends Activity {
+        @Override protected void onCreate(Bundle b) {
+            super.onCreate(b);
+            android.app.job.JobScheduler j = getSystemService(android.app.job.JobScheduler.class);
+            boolean there = j.getPendingJob(31) != null;
+            PersistableBundle e = new PersistableBundle(); e.putLong("at", System.currentTimeMillis());
+            if (!there) j.schedule(new android.app.job.JobInfo.Builder(31, new ComponentName(this, Later.class)).setMinimumLatency(8000).setExtras(e).build());
+            Log.i("Waits", "waits: " + (there ? "still" : "new"));
+        }
+    }
+    public static class Later extends android.app.job.JobService {
+        @Override public boolean onStartJob(android.app.job.JobParameters p) { Log.i("Waits", "waits: begins after " + (System.currentTimeMillis() - p.getExtras().getLong("at"))); return false; }
+        @Override public boolean onStopJob(android.app.job.JobParameters p) { return false; }
+    }
+
     static <T extends View> T find(View v, Class<T> c) { if (c.isInstance(v)) return c.cast(v); if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) { T x = find(((ViewGroup) v).getChildAt(i), c); if (x != null) return x; } return null; }
     /** Waits for a picture that has these colours in this line, at these places */
     static void colours(ImageReader r, int y, int[] at, int... want) throws Exception {

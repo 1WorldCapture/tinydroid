@@ -26,6 +26,8 @@
         <provider android:name=".Answers$Hints" android:authorities="id.tinydroid.suite.hints" android:exported="false" />
         <activity android:name=".Answers$Stays" />
         <activity android:name=".Answers$Forgets" android:exported="true" />
+        <activity android:name=".Answers$Waits" android:exported="true" />
+        <service android:name=".Answers$Later" android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name=".Letters$Moved" android:exported="true"><intent-filter><action android:name="android.intent.action.LOCALE_CHANGED" /><action android:name="android.intent.action.TIMEZONE_CHANGED" /></intent-filter></receiver>
         <service android:name=".Sistem$Depan" android:foregroundServiceType="mediaPlayback|dataSync" />
         <service android:name=".Sistem$Kerja" android:permission="android.permission.BIND_JOB_SERVICE" />
