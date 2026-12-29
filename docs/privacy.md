@@ -37,8 +37,8 @@ And one event `crash` for each different crash, at most 20. It has the same `ver
 |---|---|---|
 | `app` | `org.example.reader` | the package name of the app that crashed, or `tinydroid` if it was the home screen or no app was open |
 | `app_version` | `2.4.1` | the version of that app |
-| `kind` | `java.lang.IllegalStateException` | the kind of error: a Java exception, a signal such as `SIGSEGV`, `exit` with a code if the app closed itself, `panic` for an error in Tinydroid's own code, `stuck` if the app no longer responded |
-| `at` | `org.example.reader.Page.open:120` | up to three places in the code of the app or of Tinydroid |
+| `kind` | `java.lang.IllegalStateException` | the kind of error: a Java exception, a signal such as `SIGSEGV`, `exit` with the code that the app or Tinydroid ended with, `panic` for an error in Tinydroid's own code, `stuck` if the app no longer responded, `unknown` if Tinydroid cannot tell |
+| `at` | `org.example.reader.Page.open:120` | up to three places in the code of the app, of Android or of Tinydroid; empty if they are not known |
 | `times` | `2` | how many times this happened |
 
 A crash report does not carry the random ID. It has a number of its own, and of the time only the day.

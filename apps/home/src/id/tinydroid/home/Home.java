@@ -106,6 +106,9 @@ public class Home extends Activity {
         notice = new AlertDialog.Builder(this).setTitle(tr("Tinydroid sends statistics"))
             .setMessage(tr("Once a day Tinydroid reports how well it ran, which apps crashed, and what kind of computer it runs on. This helps us fix problems.")).setView(more(this, 24))
             .setPositiveButton(android.R.string.ok, null).setOnDismissListener(d -> Stats.on(true)).show();
+        // Enter is for the button, although the link stands before it
+        Button ok = notice.getButton(AlertDialog.BUTTON_POSITIVE);
+        ok.setFocusedByDefault(true); ok.requestFocus();
     };
     /** The page about that, for the browser of this computer. Whoever opens it has not answered the notice, which is still there when they come back. `side`: how far from the edges it stands */
     static TextView more(Activity a, int side) {

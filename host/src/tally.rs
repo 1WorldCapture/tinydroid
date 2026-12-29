@@ -54,7 +54,8 @@ fn note(kind: &str, at: &str) {
     let Some((app, of)) = lock(&WHO).clone() else { return };
     let (app, of) = if app.is_empty() { ("tinydroid", VERSION) } else { (&app[..], &of[..]) };
     let what = [(VERSION, 40), (app, 100), (of, 40), (kind, 120), (at, 400)].map(|(s, n)| clean(s, n)).join("\t");
-    put(&mut lock(&FELL), Crash { day: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_secs() / 86400), times: 1, what, card: card() });
+    let c = Crash { day: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_secs() / 86400), times: 1, what, card: card() };
+    put(&mut lock(&FELL), c);
 }
 
 // ---- Windows: a process that breaks leaves its last word to the one that comes after it (window::rise, window::next) ----
@@ -121,8 +122,9 @@ fn write(pictures: u64, ns: u64) {
     let set = disk::text(format!("{d}/data/system/prefs")).unwrap_or_default();
     if !set.lines().any(|l| l.starts_with("stats=") && l != "stats=0") { return; }
     let f = format!("{d}/data/system/tally");
-    // 0.11.4 has promised numbers without names: whoever has agreed to that has nothing else in this file until the new notice was closed
-    let more = set.lines().any(|l| l == TOLD).then(|| (computer(), std::mem::take(&mut *lock(&FELL))));
+    // 0.11.4 has promised numbers without names: whoever has agreed to that has nothing else in this file until the new notice was closed, and what crashed before that stays without a name
+    let fell = std::mem::take(&mut *lock(&FELL));
+    let more = set.lines().any(|l| l == TOLD).then(|| (computer(), fell));
     let _ = std::fs::write(&f, add(&disk::text(&f).unwrap_or_default(), [os::most(), pictures, ns, CRASHES.swap(0, Relaxed) as u64], more));
 }
 /// The file as it was, and what this process adds to it. The first line has the numbers, the second one the computer, and then there is one for each crash.

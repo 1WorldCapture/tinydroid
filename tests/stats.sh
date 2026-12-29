@@ -117,6 +117,8 @@ home "$SEEN; tap $LINK; wait 2000; views"; ok "the link opens the page about it,
 ok "that is no answer: the notice is still there, and nothing was written down or sent" "told && ! grep -q ^stats $P && [ $(got) = 0 ] && [ \"\$(cat $TALLY)\" = '9000 0 0 0' ]"; rm -f $TALLY
 home "$SEEN; key 4; wait 300"; ok "whoever has closed it was told" "grep -qxE 'stats=[0-9a-f-]{36}' $P && grep -qx stats-told=2 $P"
 : > $P; home "$SEEN; tap $OK; wait 300"; ok "OK closes it, too" "grep -qxE 'stats=[0-9a-f-]{36}' $P && grep -qx stats-told=2 $P && [ $(got) = 0 ]"
+# (the first one says that there are keys)
+: > $P; home "$SEEN; key 66; key 66; wait 300"; ok "and so does Enter, which is not for the link" "grep -qx stats-told=2 $P && ! grep -q 'Other(.url' $T/log"
 # ---- and who was asked by 0.11.4, which has promised numbers without names ----
 wait $A; mv $T/crash.apk $T/draft.apk $T/d/data/app/ || cat $T/crash.log $T/draft.log
 echo stats=0 > $P; rm -f $TALLY; crash crash java; home "wait 2000; views"; ok "whoever has said no then is not told and not counted" "! told && [ \"\$(grep ^stats $P)\" = stats=0 ] && [ ! -e $TALLY ] && [ $(got) = 0 ]"
@@ -124,7 +126,7 @@ ID=5f0c1a52-7d1e-4c22-8333-444455556666; echo stats=$ID > $P; crash crash java; 
 home "$SEEN; wait 2000; views; tap $OK; wait 300"; ok "but is told now, and until then nothing is sent" "told && [ $(got) = 0 ]"; ok "and keeps the number" "grep -qx stats=$ID $P && grep -qx stats-told=2 $P"
 # ---- what is written down about a crash ----
 for i in java java trace panic itself 0 1 2; do crash crash $i; done; ok "no app sees the file" "[ -s $TALLY ] && grep -q 'Layar: sees false' $T/log"
-cp $TALLY $T/before; crash crash java --no-stats; ok "with --no-stats nothing is counted" "cmp $TALLY $T/before"
+cp $TALLY $T/before; crash crash java --no-stats; crash crash java --no-telemetry; ok "with --no-stats and --no-telemetry nothing is counted" "cmp $TALLY $T/before"
 crash draft java; ok "an app under development is counted, and nothing more" "[ \"\$(tail -n +3 $TALLY)\" = \"\$(tail -n +3 $T/before)\" ] && [ \$(head -1 $TALLY | cut -d' ' -f4) = 10 ]"
 # (a command without what belongs to it: a mistake of ours, and it ends the program)
 (home until) 2> /dev/null; ok "neither a message nor a name that is nobody's business is in the file" "[ \$(wc -l < $TALLY) = 10 ] && ! grep -qiE 'secret|draft' $TALLY"
