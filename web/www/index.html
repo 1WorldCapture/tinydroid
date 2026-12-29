@@ -178,8 +178,9 @@ screen_.onpointercancel = e => { if (down) { down = false; send({ t: 'touch', a:
 screen_.oncontextmenu = e => { e.preventDefault(); key(4); };
 screen_.addEventListener('wheel', e => {   // a wheel is a finger that drags; the device makes it smooth
   e.preventDefault();
-  const far = d => -Math.max(-120, Math.min(120, d)) * 1.4;
-  send({ t: 'wheel', ...pos(e), dx: far(e.deltaX), dy: far(e.deltaY), notch: +(Math.abs(e.deltaY) + Math.abs(e.deltaX) >= 50) });
+  // Chrome counts a wheel in pixels, Firefox in lines: one notch is 100 there and 3 here, so lines and pages are made pixels first
+  const k = [1, 33, 400][e.deltaMode] || 1, far = d => -Math.max(-120, Math.min(120, d * k)) * 1.4;
+  send({ t: 'wheel', ...pos(e), dx: far(e.deltaX), dy: far(e.deltaY), notch: +((Math.abs(e.deltaY) + Math.abs(e.deltaX)) * k >= 50) });
 }, { passive: false });
 const key = (c, m) => { send({ t: 'key', a: 0, code: c, meta: m }); send({ t: 'key', a: 1, code: c, meta: m }); };
 for (const b of document.querySelectorAll('[data-k]')) b.onclick = () => key(+b.dataset.k);
