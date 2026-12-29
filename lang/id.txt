@@ -1042,6 +1042,9 @@ Pemeriksaan ini butuh dua aplikasi uji kecil. Ambil {0} dari halaman tempat kamu
 Tinydroid can't start.
 Tinydroid tidak bisa mulai.
 
+There is no file {0}.
+Tidak ada file {0}.
+
 The folder "image" is missing. It belongs next to {0}.
 Folder "image" tidak ada di samping {0}.
 
