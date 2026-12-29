@@ -84,6 +84,43 @@ int Java_id_tinydroid_suite_Surfaces_nativeImage(void **env, void *cls, void *ha
     return 0;
 }
 
+/** Textures made of one image of EGL have the same pixels, also in contexts that have nothing else in common. There is a context; 0, or the line that is wrong. */
+int Java_id_tinydroid_suite_Surfaces_images(void **env, void *cls) {
+    void *e = dlopen("libEGL.so", 2), *g = dlopen("libGLESv2.so", 2); const u32 red = 0xff0000ff, green = 0xff00ff00, blue = 0xffff0000; const u32 reds[] = { red, red, red, red }, blues[] = { blue, blue, blue, blue };
+    F(void *, e, eglGetProcAddress, const char *); F(void *, e, eglGetCurrentDisplay); F(void *, e, eglGetCurrentContext); F(void *, e, eglGetCurrentSurface, int); F(u32, e, eglMakeCurrent, void *, void *, void *, void *); F(void *, e, eglCreateContext, void *, void *, void *, const int *); F(u32, e, eglDestroyContext, void *, void *); F(int, e, eglGetError);
+    F(void, g, glGenTextures, int, u32 *); F(void, g, glDeleteTextures, int, const u32 *); F(void, g, glBindTexture, u32, u32); F(void, g, glTexParameteri, u32, u32, int); F(void, g, glTexImage2D, u32, int, int, int, int, int, u32, u32, const void *); F(void, g, glTexSubImage2D, u32, int, int, int, int, int, u32, u32, const void *);
+    F(void, g, glGenFramebuffers, int, u32 *); F(void, g, glBindFramebuffer, u32, u32); F(void, g, glFramebufferTexture2D, u32, u32, u32, u32, int); F(void, g, glReadPixels, int, int, int, int, u32, u32, void *); F(void, g, glClearColor, float, float, float, float); F(void, g, glClear, u32); F(void, g, glFlush); F(u32, g, glGetError);
+    F(u32, g, glCreateShader, u32); F(void, g, glShaderSource, u32, int, const char **, const int *); F(void, g, glCompileShader, u32); F(u32, g, glCreateProgram); F(void, g, glAttachShader, u32, u32); F(void, g, glLinkProgram, u32); F(void, g, glUseProgram, u32); F(int, g, glGetAttribLocation, u32, const char *); F(void, g, glVertexAttribPointer, u32, int, u32, int, int, const void *); F(void, g, glEnableVertexAttribArray, u32); F(void, g, glDrawArrays, u32, int, int); F(void, g, glViewport, int, int, int, int);
+    void *(*make)(void *, void *, u32, void *, const int *) = eglGetProcAddress("eglCreateImageKHR"); void (*target)(u32, void *) = eglGetProcAddress("glEGLImageTargetTexture2DOES"); int (*gone)(void *, void *) = eglGetProcAddress("eglDestroyImageKHR"); OK(make && target && gone);
+    static const int want[] = { 0x3098, 2, 0x3038 }; static const float all[] = { -1, -1, 1, -1, -1, 1, 1, 1 };
+    void *d = eglGetCurrentDisplay(), *s = eglGetCurrentSurface(0x3059), *one = eglGetCurrentContext(), *two = eglCreateContext(d, 0, 0, want); OK(d && s && one && two);
+    u32 a[2] = { 0 }, b[2] = { 0 }, fa = 0, fb = 0, c = 0;
+#define IN(x) OK(eglMakeCurrent(d, s, s, x))
+#define PIXEL (glReadPixels(1, 1, 1, 1, 0x1908, 0x1401, &c), c)
+#define SEE(t) (glFramebufferTexture2D(0x8d40, 0x8ce0, 0x0de1, t, 0), PIXEL)
+#define FILL(t, r, g, b) (glFramebufferTexture2D(0x8d40, 0x8ce0, 0x0de1, t, 0), glClearColor(r, g, b, 1), glClear(0x4000))
+    // what was drawn into it just before belongs to the image, too
+    glGenTextures(2, a); glBindTexture(0x0de1, a[0]); glTexImage2D(0x0de1, 0, 0x1908, 2, 2, 0, 0x1908, 0x1401, blues); glGenFramebuffers(1, &fa); glBindFramebuffer(0x8d40, fa); FILL(a[0], 0, 1, 0);
+    void *i = make(d, one, 0x30b1, (void *)(u64)a[0], 0); OK(i); OK(!make(d, one, 0x30b1, (void *)12345, 0) && eglGetError() == 0x300c); OK(!make(d, (void *)0x77770, 0x30b1, (void *)(u64)a[0], 0) && eglGetError() == 0x3006); glFlush();
+    // the other context has the same number for a texture of its own
+    IN(two); glGenTextures(2, b); glBindTexture(0x0de1, b[0]); glTexImage2D(0x0de1, 0, 0x1908, 2, 2, 0, 0x1908, 0x1401, blues); glGenFramebuffers(1, &fb); glBindFramebuffer(0x8d40, fb);
+    glBindTexture(0x0de1, b[1]); target(0x0de1, i); glTexParameteri(0x0de1, 0x2801, 0x2600); OK(glGetError() == 0); OK(SEE(b[1]) == green); OK(SEE(b[0]) == blue); glFlush();
+    // what one draws now the other one sees, and a shader as well
+    IN(one); FILL(a[0], 1, 0, 0); glFlush(); IN(two); OK(SEE(b[1]) == red); OK(SEE(b[0]) == blue);
+    const char *v = "attribute vec2 a; void main() { gl_Position = vec4(a, 0., 1.); }", *f = "precision mediump float; uniform sampler2D s; void main() { gl_FragColor = texture2D(s, vec2(.5)); }";
+    u32 p = glCreateProgram(), h = glCreateShader(0x8b31), k = glCreateShader(0x8b30); glShaderSource(h, 1, &v, 0); glShaderSource(k, 1, &f, 0); glCompileShader(h); glCompileShader(k); glAttachShader(p, h); glAttachShader(p, k); glLinkProgram(p); glUseProgram(p); int at = glGetAttribLocation(p, "a"); OK(at >= 0); glVertexAttribPointer(at, 2, 0x1406, 0, 0, all); glEnableVertexAttribArray(at);
+    glBindFramebuffer(0x8d40, 0); glViewport(0, 0, 8, 8); glDrawArrays(5, 0, 4); OK(PIXEL == red);
+    IN(one); FILL(a[0], 0, 0, 1); glFlush(); IN(two); glBindTexture(0x0de1, b[1]); glDrawArrays(5, 0, 4); OK(PIXEL == blue);
+    // and the other way round, also for a part of it
+    glBindFramebuffer(0x8d40, fb); FILL(b[1], 0, 1, 0); glFlush(); IN(one); OK(SEE(a[0]) == green); glBindTexture(0x0de1, a[0]); glTexSubImage2D(0x0de1, 0, 1, 1, 1, 1, 0x1908, 0x1401, blues); glFlush(); IN(two); OK(SEE(b[1]) == blue);
+    // two of them in the same context: what is drawn into one comes before what is written into the other one afterwards
+    { u32 t; glGenTextures(1, &t); glBindTexture(0x0de1, t); target(0x0de1, i); FILL(b[1], 0, 1, 0); glTexSubImage2D(0x0de1, 0, 0, 0, 2, 2, 0x1908, 0x1401, reds); OK(PIXEL == red); OK(SEE(t) == red); glTexSubImage2D(0x0de1, 0, 0, 0, 2, 2, 0x1908, 0x1401, blues); OK(SEE(b[1]) == blue); glDeleteTextures(1, &t); glBindTexture(0x0de1, b[1]); glFlush(); }
+    // a texture with a new picture goes its own way; the image stays what it was, without the texture that it was made of as well
+    IN(one); glTexImage2D(0x0de1, 0, 0x1908, 2, 2, 0, 0x1908, 0x1401, reds); OK(SEE(a[0]) == red); FILL(a[0], 0, 1, 0); glFlush(); IN(two); OK(SEE(b[1]) == blue);
+    IN(one); glDeleteTextures(1, a); glBindTexture(0x0de1, a[1]); target(0x0de1, i); OK(gone(d, i)); OK(SEE(a[1]) == blue); IN(two); FILL(b[1], 1, 0, 0); OK(glGetError() == 0); glFlush(); IN(one); OK(SEE(a[1]) == red);
+    glBindFramebuffer(0x8d40, 0); OK(eglDestroyContext(d, two)); OK(glGetError() == 0); return 0;
+}
+
 /** A decoder of an app's own: `n` pictures of w x h into a window, each brighter by 20 than the one before, in the format YV12, NV21 or P010; U is 90, V is 200, and the first line darker. 0, or the line that is wrong. */
 int Java_id_tinydroid_suite_Surfaces_video(void **env, void *cls, void *surface, int w, int h, int n, int format) {
     void *a = dlopen("libandroid.so", 2), *l = dlopen("libnativewindow.so", 2);

@@ -17,6 +17,7 @@ import static id.tinydroid.suite.Suite.eq;
 final class Surfaces {
     static native int box(Bitmap b);
     static native int kinds();
+    static native int images();
     static native int points(android.graphics.Path p);
     static native int letters(boolean asian);
     static native int nativeImage(HardwareBuffer h, SharedMemory m, byte[] png, Object[] back);
@@ -84,6 +85,7 @@ final class Surfaces {
             SharedMemory m = SharedMemory.create("pal", 5000); ByteBuffer b = m.mapReadWrite(); b.put(new byte[] { 1, 2, 3 }); Bitmap z = Bitmap.createBitmap(3, 2, Bitmap.Config.ARGB_8888); z.setPixels(new int[] { RED, GREEN, BLUE, 0x80ffffff, 0x80ffffff, 0x80ffffff }, 0, 3, 0, 0, 3, 2); Object[] back = new HardwareBuffer[1];
             Gl.open(2); eq(nativeImage(h, m, Bitmaps.pack(z, Bitmap.CompressFormat.PNG, 100), back), 0); Gl.close(); eq(b.get(4999), (byte) 42); eq(rgba(i.getPlanes()[0], 1, 0), GREEN); HardwareBuffer o = (HardwareBuffer) back[0]; eq(o.getWidth() + "x" + o.getHeight(), "16x8"); eq(Bitmap.wrapHardwareBuffer(o, null).copy(Bitmap.Config.ARGB_8888, false).getPixel(3, 4), 0xff308000); r.close();
         });
+        if (Surfaces.class.getClassLoader().getResource("lib/arm64-v8a/libsurfaces.so") != null) s.test("textures that share an image", () -> { System.loadLibrary("surfaces"); Gl.open(2); eq(images(), 0); Gl.close(); });
         if (Surfaces.class.getClassLoader().getResource("lib/arm64-v8a/libsurfaces.so") != null) s.test("a path that native code walks along", () -> {
             System.loadLibrary("surfaces"); android.graphics.Path p = new android.graphics.Path(); p.lineTo(9, 9); eq(points(p) != 0, true); p.rewind(); p.moveTo(1, 2); p.lineTo(3, 4); p.quadTo(5, 6, 7, 8); p.cubicTo(9, 10, 11, 12, 13, 14); p.close(); eq(points(p), 0);
         });
