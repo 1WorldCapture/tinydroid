@@ -77,7 +77,7 @@ public class Home extends Activity {
         reload();
     }
 
-    @Override protected void onResume() { super.onResume(); h.post(tick); h.post(meter); h.postDelayed(stats, Stats.ask() ? 200 : 1500); }
+    @Override protected void onResume() { super.onResume(); h.post(tick); h.post(meter); h.postDelayed(stats, Stats.untold() ? 200 : 1500); }
     @Override protected void onPause() { super.onPause(); h.removeCallbacks(tick); h.removeCallbacks(meter); h.removeCallbacks(stats); }
     @Override public void onBackPressed() { }
 
@@ -97,14 +97,14 @@ public class Home extends Activity {
         h.postDelayed(this, 2000);
     } };
 
-    private AlertDialog question;
-    /** Asks once whether statistics may be sent, and sends them if somebody has agreed. Whoever closes the question has said no. It comes early, before a finger is on its way to an app. */
+    private AlertDialog notice;
+    /** Says once that statistics are sent, what is in them, and how to turn them off. Nothing goes out before somebody has closed it. It comes early, before a finger is on its way to an app. */
     final Runnable stats = () -> {
-        if (!Stats.ask()) { Stats.send(); return; }
-        if (question != null && question.isShowing()) return;
-        question = new AlertDialog.Builder(this).setTitle(tr("Help improve Tinydroid?"))
-            .setMessage(tr("Tinydroid can send a few numbers once a day: a random ID, its version, Windows or Linux, the most RAM it used, frames per second and the number of crashes. It never sends the names of your apps, your accounts or your files. You can change this in Settings."))
-            .setPositiveButton(tr("Send"), (d, i) -> Stats.on(true)).setNegativeButton(tr("Don't send"), (d, i) -> Stats.on(false)).setOnCancelListener(d -> Stats.on(false)).show();
+        if (!Stats.untold()) { Stats.send(); return; }
+        if (notice != null && notice.isShowing()) return;
+        notice = new AlertDialog.Builder(this).setTitle(tr("Tinydroid sends statistics"))
+            .setMessage(tr("Once a day Tinydroid sends a few numbers: a random ID, its version, Windows or Linux, the most RAM it used, frames per second and the number of crashes. It never sends the names of your apps, your accounts or your files. You can turn this off in Settings, or start Tinydroid with --no-stats."))
+            .setPositiveButton(android.R.string.ok, null).setOnDismissListener(d -> Stats.on(true)).show();
     };
 
     /** Show what is known, then look into new files one at a time. */
