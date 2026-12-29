@@ -64,4 +64,43 @@ page "tap $C; views"; ok "a map is switched off" "grep -qx off $K && grep -q '\"
 page "tap $C; tap $P; wait 300; views"; ok "and on" "! grep -qx off $K && grep -q '\"Copy to another app\" size' $T/log"
 page "tap $P; wait 300; tap $(spot Edit); until KeyEditor 20000; wait 300"
 ok "from there the app opens, with the layer above it" "grep -q 'Drawn(\"KeyEditor' $T/log"
+
+# ---- the page of --serve: something that speaks as it does. What a page has said of a key counts until it is gone, and a new one hears whether somebody writes text ----
+for i in $(seq 29 38); do echo "tap $i 0.$((i - 19)) 0.5"; done > $K; Q=$(python3 -c 'import socket; print(socket.create_server(("127.0.0.1", 0)).getsockname()[1])')
+$B --sys $I --data $T/d --log 4 --locale en-US --no-adb --serve $Q --open '/data/app/suite.apk intent:#Intent;component=id.tinydroid.suite/.Touches;end' > $T/log 2>&1 & M=$!
+timeout 100 python3 -B - $Q $T/log > $T/page 2>&1 <<'END'
+import socket, sys, time; sys.path.insert(0, 'tests'); from adb import Page
+port, log = int(sys.argv[1]), sys.argv[2]
+def page():
+    for _ in range(100):
+        try: return Page(port)
+        except OSError: time.sleep(.1)
+def came(s, n=1, t=5):
+    while t > 0:
+        if open(log, errors='replace').read().count(f'touches: {s}.') >= n: return True
+        time.sleep(.1); t -= .1
+    return False
+# whether somebody writes, as the page hears it next
+def typing(p):
+    try:
+        while True:
+            k, n = p.get(2); b = p.get(n if n < 126 else int.from_bytes(p.get(2 if n == 126 else 8), 'big'))
+            if k & 15 == 1 and b.startswith(b'typing'): return b.decode()
+    except socket.timeout: return 'nothing'
+    except (EOFError, OSError): return typing(page())
+def key(p, a, *l): [p.say(f'k {a} {k} 0') for k in l]
+def finger(p, x, y): [p.say(f't {a} {x} {y}') for a in (0, 1)]
+p = page()
+for _ in range(100):
+    key(p, 0, 62); key(p, 1, 62)
+    if came('key 62 up', t=.2): break
+def says(n, v): print(f'{n}: {v}', flush=True)
+key(p, 0, 29); came('down 0: 0@72,640'); q = page(); says('another tab', came('up 0: 0@72,640'))
+key(q, 0, 29); says('pressed again', came('down 0: 0@72,640', 2)); q.s.close(); says('closed', came('up 0: 0@72,640', 2))
+p = page(); says('a new page', typing(p))
+finger(p, 360, 1230); says('a field', typing(p)); p = page(); says('and a new page', typing(p))
+key(p, 0, 3); key(p, 1, 3); says('another app', typing(p))
+END
+kill $M; wait $M 2> /dev/null
+ok "a page that is gone holds no key, and a new one knows whether somebody writes" "[ \"\$(sed 's/.*: //' $T/page | paste -sd'|')\" = 'True|True|True|typing 0|typing 1|typing 1|typing 0' ]" $T/page
 rm -rf $T; echo "$N ok, $F failed"; [ $F = 0 ]
