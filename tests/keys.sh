@@ -46,6 +46,8 @@ M=$(paste -sd'|' $K); run "$E; tap $A; board 0 36; board 1 36; $Z; board 0 36; b
 ok "Ctrl and Shift close the layer and are not chosen by that" "has '$M' && [ \"\$(came)\" = 'key 36 down|key 36 up' ]"
 cp $K $T/map; run "$E; board 0 59; board 1 59; tap 100 400; $Z"
 ok "but alone they are keys like others" "has '$M|tap 59 0.1389 0.3125'"; mv $T/map $K
+run "$E; key 61; key 61; wait 300; say closes; $E"
+ok "a field for text that gets the focus below the layer takes no key away from it" "[ \"\$(grep -oE 'typing [01]|== closes' $T/log | paste -sd' ')\" = '== closes typing 1' ]"
 run "$E; board 0 35; board 1 35; tap 100 400; wait 200; views; board 0 4; board 1 4; $E"
 ok "a key that is used already is asked about, and Esc leaves it as it is" "grep -q 'G is used already. Replace it?' $T/log && grep -q '^tap 35 0.5000 0.7031$' $K"
 R=$(spot Replace); run "$E; board 0 35; board 1 35; tap 100 400; wait 200; tap $R; $E"
