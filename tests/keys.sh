@@ -54,7 +54,8 @@ R=$(spot Replace); run "$E; board 0 35; board 1 35; tap 100 400; wait 200; tap $
 ok "and replaced" "grep -q '^tap 35 0.1389 0.3125$' $K && [ \$(grep -c ' 35 ' $K) = 1 ]"
 run "$E; tap 100 400; wait 200; views; tap $R; $E"
 ok "a circle that is clicked can be deleted" "grep -q 'Delete G?' $T/log && ! grep -q ' 35 ' $K && [ \$(wc -l < $K) = 3 ]"
-# the page in the settings: it shows the app, its map is switched off and on again there, and from there the app opens with the layer above it.
+# the page in the settings: it shows the app, its map is switched off and on again there, and from there the app opens with the layer above it. It counts what counts:
+printf 'tap 40 0.5 NaN\ntap 41 1.5 0.5\nkey 42 1000\ntap 3 0.5 0.5\nswipe 4 0 0 1 1\n' >> $K
 # (its line is the ninth that can be chosen in the settings)
 page() { $B --sys $I --data $T/d --log 4 --locale en-US --open '/system/app/home.apk intent:#Intent;component=id.tinydroid.home/.Settings;end' --script "until Settings 20000; wait 300; $(printf 'key %d; ' 20 20 20 20 20 20 20 20 20 66) wait 700; $1" > $T/log 2>&1; }
 page views; C=$(grep -a 'W views: .*CheckBox' $T/log | tail -1 | sed -E 's/.* ([0-9]+),([0-9]+) ([0-9]+)x([0-9]+) .*/\1 \2 \3 \4/' | { read x y w h && echo "$((x + w / 2)) $((y + h / 2))"; }); P=$(spot "6 keys")
