@@ -110,7 +110,7 @@ A development build takes a script, and shows no window then:
 | `tap X Y`, `swipe X Y X2 Y2 MS`, `text WORDS`, `key 4` | a finger and a keyboard; the numbers of keys are those of `KeyEvent`: 4 is Back, 3 is Home |
 | `board 0 51`, `board 1 51` | a key goes down, or comes up, as at the window: it does what somebody has chosen for it in this app |
 | `app org.example.app` | open another app that is installed |
-| `shot FILE.png` | a picture of the screen |
+| `shot FILE.png` | a picture of the screen; a window that forbids pictures is black in it, and a line says so |
 | `views` | the tree of views |
 | `mem` | what is in memory, by kind |
 | `threads` | where every thread stands |

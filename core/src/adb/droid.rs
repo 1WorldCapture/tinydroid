@@ -202,7 +202,11 @@ pub async fn run(sh: &mut Sh, a: &[String], name: &str, fd: &Fds) -> Option<i32>
 async fn screen(cx: &Cx) -> Vec<u32> {
     let end = cx.vm().host.now() + 3_000_000_000;
     loop {
-        if let Some(p) = crate::fw::view::grab(cx.vm()) { return p; }
+        if let Some(p) = crate::fw::view::grab(cx.vm()) {
+            // (not on the error output: with exec-out that would get into the picture)
+            if let Some(s) = crate::fw::view::veiled(cx.vm()) { cx.vm().log(5, "screencap", &s); }
+            return p;
+        }
         if cx.vm().host.now() > end { let s = &cx.vm().ext.fw.screen; return vec![0xff00_0000; (s.w * s.h) as usize]; }
         cx.sleep(4_000_000).await;
     }
