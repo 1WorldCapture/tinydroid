@@ -75,10 +75,18 @@ jobs:
       - run: bash tools/dev/java.sh
       - run: cargo build --profile quick -p tinydroid
       - if: startsWith(matrix.groups, 'lang')
-        run: cargo test --profile quick -p tinydroid-core -p tinydroid
+        # (once in a long while these fall, and nobody knows why: docs/roadmap.md. What was in memory then says where)
+        run: |
+          sudo sysctl -w kernel.core_pattern=/tmp/core.%p; ulimit -c unlimited
+          cargo test --profile quick -p tinydroid-core -p tinydroid
       - run: bash tests/all.sh ${{ matrix.groups }}
       - if: failure()
         run: grep -a FAILED target/tests/*.log; tail -n 40 target/tests/*.log
+      - if: failure() && startsWith(matrix.groups, 'lang')
+        run: |
+          ls /tmp/core.* 2> /dev/null || exit 0
+          sudo apt-get install -yq gdb > /dev/null
+          for c in /tmp/core.*; do X=$(sudo gdb -q -batch -ex 'info auxv' -c $c 2> /dev/null | sed -n 's/.*AT_EXECFN.*"\(.*\)"$/\1/p'); sudo gdb -q -batch -ex 'p $_siginfo._sifields._sigfault.si_addr' -ex 'x/14i $pc-28' -ex 'info registers' -ex 'thread apply all bt 16' $X $c 2>&1 | cut -c1-230 | head -300; done
       - if: github.event_name == 'push' && !cancelled()
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:

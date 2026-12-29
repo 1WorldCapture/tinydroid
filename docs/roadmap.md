@@ -40,7 +40,7 @@ Nothing here has a date.
 ## Wrong, and not understood yet
 
 - With Mesa's OpenGL on Direct3D 12, which Microsoft offers for computers without a driver of their own, an app in game mode ended with E_INVALIDARG as soon as it drew.
-- The tests of the ARM64 translator crashed once with SIGSEGV after a few seconds, on a busy computer. More than a hundred attempts did not bring it back.
+- The tests of the ARM64 translator crashed once with SIGSEGV after a few seconds, on a busy computer. More than a hundred attempts did not bring it back. On ARM64 the same happened once on GitHub, in one of the last tests with random programs, while those of `gfx` and `gl` ran beside it; 646 more runs were good, 274 of them with the very same program. If it happens there again, the log of the job shows where every thread was.
 - Once the installed apps in a data folder were gone: their folders in `/data/app` could not be read as packages. If that happens to you, the log has the contents of `/data/app`. Please send it.
 
 ## Faster and smaller
