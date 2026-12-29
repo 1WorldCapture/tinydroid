@@ -194,7 +194,7 @@ const HELP: &str = "  --serve PORT     show the screen at http://localhost:PORT
                    An archive (.xapk .apks .apkm .zip) is installed for good, a folder with base.apk and its parts is used where it is
   --net            let apps use the network of this computer
   --proxy URL      reach it through an HTTP proxy
-  --no-stats       send no statistics in this run, and do not ask about them (docs/privacy.md)
+  --no-stats       send no statistics in this run (docs/privacy.md); --no-telemetry is the same
   --share DIR      a folder of this computer that apps see as /sdcard/Computer
   --sim CC         a SIM card from this country, e.g. id or my, to try apps with (default: no card)
   --adb [PORT]     let adb of this computer connect to port 5555 or another one; --no-adb: do not
@@ -259,7 +259,7 @@ fn main() {
             "--probe" => probe = Some(v),
             #[cfg(windows)]
             "--offline" => { off = true; i -= 1; }
-            "--no-stats" => { tally::off(); i -= 1; }
+            "--no-stats" | "--no-telemetry" => { tally::off(); i -= 1; }
             "--dpi" => o.cfg.dpi = v.parse().unwrap(),
             "--fps" => o.cfg.props.push(("tinydroid.fps".into(), v.parse::<u32>().unwrap_or(0).to_string())),
             "--console" => { o.console = true; i -= 1; }
