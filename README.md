@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-2747FF" alt="License: Apache 2.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-free%20for%20personal%20use-2747FF" alt="License: free for personal use"></a>
   <img src="https://img.shields.io/badge/runs%20on-Windows%20%C2%B7%20Linux%20%C2%B7%20browser-2747FF" alt="Runs on Windows, Linux and in the browser">
   <img src="https://img.shields.io/badge/Android-11%20(API%2030)-2747FF" alt="Android 11, API 30">
 </p>
@@ -27,6 +27,8 @@ It is experimental. Most of the open-source apps we tried work, some do not: see
 **Tinydroid must not be used for botting, mass account creation, cheating or any other kind of abuse.** That is why it runs [one device per computer](#one-device-per-computer), and no setting changes that.
 
 ## Get it
+
+Tinydroid is free for personal use. Business use needs a [paid license](#license).
 
 **Windows** (64-bit, Windows 10 1803 or newer): download the ZIP from [Releases](https://github.com/zhinea/tinydroid/releases), unpack it, run `tinydroid-v<version>.exe` and drag an APK into the window. The program is not signed, so Windows may warn that the publisher is unknown, and Windows Defender may flag the download. [Why, and how to check](docs/usage.md#a-virus-warning).
 
@@ -77,12 +79,16 @@ An app that does not work is the most useful report there is: its name, where to
 
 ## Support
 
-Tinydroid is free. If you want to support its development, you can do that through [GitHub Sponsors](https://github.com/sponsors/zhinea).
+If you want to support the development of Tinydroid, you can do that through [GitHub Sponsors](https://github.com/sponsors/zhinea).
 
 A report about an app that fails, or a repair, helps just as much.
 
 ## License
 
-[Apache License 2.0](LICENSE). Android's system files and some libraries belong to others and have their own licenses, listed in [NOTICE](NOTICE).
+Tinydroid is free for personal and other noncommercial use, under the [PolyForm Noncommercial License 1.0.0](LICENSE).
+
+**Business use needs a paid license.** Write to [fadla@biome.id](mailto:fadla@biome.id).
+
+Versions up to 0.11.1 came out under the Apache License 2.0 and stay under it. Android's system files and some libraries belong to others and have their own licenses, listed in [NOTICE](NOTICE).
 
 Android is a trademark of Google LLC. Tinydroid is an independent project and has no connection with Google.
