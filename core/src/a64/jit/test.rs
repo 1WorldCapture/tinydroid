@@ -2,8 +2,11 @@
 //! everything has to be the same afterwards. TRIALS and SEED from outside make it longer or other.
 use super::*;
 use std::sync::{Mutex, MutexGuard};
-#[cfg(unix)]
+#[cfg(all(unix, not(target_vendor = "apple")))]
 #[path = "../../../../host/src/unix/code.rs"]
+mod code;
+#[cfg(target_vendor = "apple")]
+#[path = "../../../../host/src/mac/code.rs"]
 mod code;
 #[cfg(windows)]
 #[path = "../../../../host/src/win/code.rs"]
@@ -337,7 +340,9 @@ fn edge() -> u64 {
     #[cfg(windows)]
     extern "system" { fn VirtualAlloc(a: usize, n: usize, t: u32, p: u32) -> usize; }
     #[cfg(unix)]
-    return unsafe { let p = mmap(0, 8192, 3, 0x22, -1, 0); mprotect(p + 4096, 4096, 0); p as u64 + 4096 };
+    const PAGE: usize = if cfg!(target_vendor = "apple") { 16384 } else { 4096 };
+    #[cfg(unix)]
+    return unsafe { let p = mmap(0, PAGE * 2, 3, if cfg!(target_vendor = "apple") { 0x1002 } else { 0x22 }, -1, 0); mprotect(p + PAGE, PAGE, 0); (p + PAGE) as u64 };
     #[cfg(windows)]
     return unsafe { let p = VirtualAlloc(0, 65536, 0x2000, 4); VirtualAlloc(p, 4096, 0x1000, 4); p as u64 + 4096 };
 }

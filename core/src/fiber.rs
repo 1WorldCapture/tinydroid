@@ -17,6 +17,9 @@ mod way {
         "push rbp", "push rbx", "push r12", "push r13", "push r14", "push r15", "sub rsp, 8", "stmxcsr [rsp]", "fnstcw [rsp + 4]",
         "mov [rdi], rsp", "mov rsp, rsi",
         "ldmxcsr [rsp]", "fldcw [rsp + 4]", "add rsp, 8", "pop r15", "pop r14", "pop r13", "pop r12", "pop rbx", "pop rbp", "ret");
+    // (macOS begins the names of functions with a line)
+    #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
+    std::arch::global_asm!(".globl _tinydroid_swap", ".set _tinydroid_swap, tinydroid_swap");
     #[cfg(target_arch = "aarch64")]
     std::arch::global_asm!(
         ".globl tinydroid_swap", ".p2align 2", "tinydroid_swap:", "sub sp, sp, #176",
@@ -33,6 +36,8 @@ mod way {
         fn mprotect(at: *mut c_void, n: usize, prot: i32) -> i32;
     }
     pub struct Stack { at: *mut c_void, own: usize, back: usize }
+    /// Nobody may write below the end of it: a page, and those of macOS are bigger
+    const GUARD: usize = if cfg!(target_vendor = "apple") { 16384 } else { 4096 };
     impl Stack {
         /// Something runs on it as soon as `enter` is called.
         pub fn new() -> Option<Box<Stack>> {
@@ -40,7 +45,7 @@ mod way {
             let flags = 2 | if cfg!(target_os = "linux") { 0x20 | 0x4000 } else { 0x1000 };
             let at = unsafe { mmap(std::ptr::null_mut(), ROOM, 3, flags, -1, 0) };
             if at as isize == -1 { return None; }
-            unsafe { mprotect(at, 4096, 0); }
+            unsafe { mprotect(at, GUARD, 0); }
             let mut s = Box::new(Stack { at, own: 0, back: 0 });
             unsafe {
                 // as `tinydroid_swap` leaves one: control words, six registers, where to go on, and nobody above (a function begins eight bytes off a multiple of 16)
