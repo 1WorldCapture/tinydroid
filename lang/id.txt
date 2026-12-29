@@ -1120,8 +1120,8 @@ Tekan tombol, atau klik lingkaran untuk menghapusnya.
 Stick
 Stik
 
-{0}: click the center of the stick, or drag from there to its edge. For other keys, press up, left, down and right.
-{0}: klik tengah stik, atau seret dari sana ke tepinya. Untuk tombol lain, tekan atas, kiri, bawah, lalu kanan.
+{0}: click the center of the stick, or drag from there to its edge. For other keys, press the ones for up, left, down and right.
+{0}: klik tengah stik, atau seret dari sana ke tepinya. Untuk tombol lain, tekan tombol untuk atas, kiri, bawah, lalu kanan.
 
 Another key
 Tombol lain

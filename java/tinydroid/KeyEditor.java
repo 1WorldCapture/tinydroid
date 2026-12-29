@@ -133,7 +133,7 @@ final class KeyEditor {
         four = arrows ? new int[] { KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT } : new int[] { KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_D };
         turn = 0; step = STICK; sticks();
     }
-    private void sticks() { say(tr("{0}: click the center of the stick, or drag from there to its edge. For other keys, press up, left, down and right.", new Keymap.Entry("stick", four).name())); }
+    private void sticks() { say(tr("{0}: click the center of the stick, or drag from there to its edge. For other keys, press the ones for up, left, down and right.", new Keymap.Entry("stick", four).name())); }
     /** What a click or a drag says: a place, a swipe or a stick */
     private Keymap.Entry made() {
         float w = board.getWidth(), h = board.getHeight(), far = (float) Math.hypot(x - x0, y - y0);
