@@ -10,6 +10,7 @@
 //! interpreted as before.
 pub mod gen;
 pub mod info;
+pub mod plan;
 pub mod vec;
 pub mod x86;
 #[cfg(test)]
