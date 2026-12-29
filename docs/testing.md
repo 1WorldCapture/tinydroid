@@ -140,7 +140,7 @@ A mistake that was repaired gets a test that fails without the repair.
 
 This is the suite with the Windows program under Wine. It takes ten times as long as on Linux. "where text may be cut" fails there, because Wine has no emoji font. `TINYDROID_STRICT=1` makes files behave as they do beside a virus scanner: busy at first, and not to be deleted while they are mapped.
 
-On a real Windows, `Periksa.cmd` in the package tries all parts in two minutes, and `TINYDROID_PERIKSA=putar` only the part with a game that turns the screen. Wine is no replacement for that. Browsers, for example, do not run there; `tests/chrome-win` and `tests/webview2` are stand-ins that show whether we ask them for the right things.
+On a real Windows, `Periksa.cmd` in the package tries all parts in two minutes, with the test apps of `tinydroid-v<version>-check.zip` unpacked beside it, and `TINYDROID_PERIKSA=putar` only the part with a game that turns the screen. Wine is no replacement for that. Browsers, for example, do not run there; `tests/chrome-win` and `tests/webview2` are stand-ins that show whether we ask them for the right things.
 
 The browser version has to compile after every change in `core/`:
 

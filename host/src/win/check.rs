@@ -3,6 +3,7 @@
 //! runtime, and changes from one app to another in the real window. All of it uses a storage folder of its own beside
 //! the real one, which is deleted at the end. What comes out is a text that says nothing about whom the computer
 //! belongs to, so that it can be sent to whoever looks for a mistake.
+use tinydroid_core::tr;
 use super::api::*;
 use super::{fs, mem, page, sock, window};
 use tinydroid_core::vfs::{Fs, O_CREAT, O_EXCL};
@@ -52,6 +53,9 @@ fn written(dir: &str) -> Option<u64> {
 }
 fn text(b: &[u16]) -> String { String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(b.len())]) }
 fn me() -> std::path::PathBuf { std::env::current_exe().unwrap_or_default() }
+/// The test apps are a download of their own, which is unpacked into the folder of the program (tools/dist-win.sh): they ask for nearly every permission, so some antivirus programs take
+/// them for malware. Those of another version would look for what this one does not have, hence the folder with the version.
+fn kit(file: &str) -> String { me().with_file_name("check").join(concat!("v", env!("CARGO_PKG_VERSION"))).join(file).to_string_lossy().into_owned() }
 
 // ---- what comes out ----
 struct Report { l: Vec<String>, good: u32, bad: u32, hide: Vec<String> }
@@ -264,9 +268,9 @@ fn talk(mut s: TcpStream) -> std::io::Result<()> {
 // ---- the runtime ----
 /// Run the test app without a window. What failed comes back.
 fn suite(r: &mut Report, a: &All, port: u16, name: &str, more: &[&str]) -> Option<Vec<String>> {
-    let (apk, log, data) = (format!("{}\\system\\etc\\check\\suite.apk", a.sys), format!("{}\\uji.txt", a.dir), format!("{}\\uji", a.dir));
+    let (apk, log, data) = (kit("suite.apk"), format!("{}\\uji.txt", a.dir), format!("{}\\uji", a.dir));
     let _ = std::fs::remove_dir_all(&data);
-    let sig = read(&format!("{}\\system\\etc\\check\\suite.sig", a.sys));
+    let sig = read(&kit("suite.sig"));
     let (p, s) = (format!("debug.port={port}"), format!("debug.sig={}", sig.trim()));
     let t = Instant::now();
     let mut args = vec!["--sys", &a.sys, "--data", &data, "--net", "--locale", "en-US", "--sim", "id", "--log", "4", "--prop", &p, "--prop", &s, "--prop", "debug.fonts=windows"];
@@ -407,7 +411,7 @@ fn turns(r: &mut Report, a: &All) {
     let (data, out) = (format!("{}\\putar", a.dir), format!("{}\\putar.txt", a.dir));
     let log = format!("{data}\\tinydroid.log");
     let _ = std::fs::create_dir_all(format!("{data}\\data\\app"));
-    let _ = std::fs::copy(format!("{}\\system\\etc\\check\\suite.apk", a.sys), format!("{data}\\data\\app\\suite.apk"));
+    let _ = std::fs::copy(kit("suite.apk"), format!("{data}\\data\\app\\suite.apk"));
     let port = TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_or(5586, |a| a.port());
     let what = "a game that turns the screen";
     // whatever draws OpenGL here, even if it is no card
@@ -473,7 +477,7 @@ fn tour(r: &mut Report, a: &All) {
     let (data, out) = (format!("{}\\jendela", a.dir), format!("{}\\jendela.txt", a.dir));
     let log = format!("{data}\\tinydroid.log");
     let _ = std::fs::create_dir_all(format!("{data}\\data\\app"));
-    for n in ["suite", "hello"] { let _ = std::fs::copy(format!("{}\\system\\etc\\check\\{n}.apk", a.sys), format!("{data}\\data\\app\\{n}.apk")); }
+    for n in ["suite", "hello"] { let _ = std::fs::copy(kit(&format!("{n}.apk")), format!("{data}\\data\\app\\{n}.apk")); }
     let at = TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_or(5585, |a| a.port());
     let port = at.to_string();
     let t = Instant::now();
@@ -571,7 +575,7 @@ fn falls(r: &mut Report, a: &All) {
         let (data, out) = (format!("{}\\jatuh-{kind}", a.dir), format!("{}\\jatuh-{kind}.txt", a.dir));
         let log = format!("{data}\\tinydroid.log");
         let _ = std::fs::create_dir_all(format!("{data}\\data\\app"));
-        let _ = std::fs::copy(format!("{}\\system\\etc\\check\\hello.apk", a.sys), format!("{data}\\data\\app\\hello.apk"));
+        let _ = std::fs::copy(kit("hello.apk"), format!("{data}\\data\\app\\hello.apk"));
         let mut c = match a.start(&["--sys", &a.sys, "--data", &data, "--no-adb", "--open", "/data/app/hello.apk", "--prop", &format!("debug.jatuh={kind},2")], &out) { Ok(c) => c, Err(e) => { r.is(false, &format!("{what}: {e}")); return; } };
         let Some((pid, w)) = arrival(&log, 0, 60) else { r.is(false, &format!("{what}: its window did not appear")); let _ = c.kill(); continue; };
         let mut at = Rect::default();
@@ -605,6 +609,10 @@ fn falls(r: &mut Report, a: &All) {
 }
 
 pub fn run(sys: &str, data: &str, file: &str) -> i32 {
+    if !std::path::Path::new(&kit("suite.apk")).exists() {
+        super::window::say(&[&tr!("The self-check needs two small test apps. Get {0} from the page where you got Tinydroid, unpack it into the folder of the program and try again.", concat!("tinydroid-v", env!("CARGO_PKG_VERSION"), "-check.zip"))]);
+        return 2;
+    }
     super::console();
     // the devices that it starts have the claim, one after the other; it only sees to it that nobody else gets it in between
     super::one::let_go();

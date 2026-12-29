@@ -155,6 +155,8 @@ pub fn outside(data: &str, share: &str, guest: &str) -> Option<String> {
     if !r.is_empty() && !r.starts_with('/') { return None; }
     Some(match r.strip_prefix("/Computer") { Some(k) if !share.is_empty() && (k.is_empty() || k.starts_with('/')) => format!("{share}{k}"), _ => format!("{data}/storage/emulated/0{r}") })
 }
+/// The APK of what is opened: "<apk>", or "<apk> intent:..." with what for. Its name may have spaces.
+fn apk(open: &str) -> &str { open.split(" intent:").next().unwrap_or("") }
 /// The browser has started this process with an address. False: another one has it now, or nobody waits for it.
 fn linked(o: &mut Opt) -> bool {
     let Some(u) = &o.link else { return true };
