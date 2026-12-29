@@ -34,7 +34,7 @@ Nothing here has a date.
 | "Always" in the question which app opens something | `java/tinydroid/Atm.java` |
 | `window.opener` in a WebView, and input inside frames from other sites | `java/tinydroid/WebPage.java`, `host/src/web.rs` |
 | A window on Linux, instead of a page in the browser | `host/src/unix/` |
-| Computers with an ARM64 processor. The program has not been tried there, and it would interpret everything, although the code of apps could run as it is | `core/src/a64/` |
+| Translators for computers with an ARM64 processor. On Linux the program runs there, but it interprets everything | `core/src/a64/jit/`, `core/src/dj/` |
 | A system image that is built from the sources of AOSP ([why](building.md#licences)) | `tools/mkimage.py` |
 
 ## Wrong, and not understood yet
