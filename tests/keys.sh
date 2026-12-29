@@ -104,4 +104,70 @@ key(p, 0, 3); key(p, 1, 3); says('another app', typing(p))
 END
 kill $M; wait $M 2> /dev/null
 ok "a page that is gone holds no key, and a new one knows whether somebody writes" "[ \"\$(sed 's/.*: //' $T/page | paste -sd'|')\" = 'True|True|True|typing 0|True|typing 1|typing 1|typing 0' ]" $T/page
+
+# ---- what the pages say of keys, that of --serve and that of the version for browsers, with the browser that is on this computer and nothing behind them ----
+C=${TINYDROID_BROWSER:-$(command -v google-chrome-stable google-chrome chromium chromium-browser microsoft-edge brave-browser | head -1)}
+[ -n "$C" ] || echo "no browser here: the pages are not tried"
+[ -z "$C" ] || ok "a key of a page is down once and for as long as somebody holds it" "timeout 60 python3 - '$C' $T > $T/pages 2>&1" $T/pages <<'END'
+import http.server, subprocess, sys, threading
+c, t = sys.argv[1:]; got, end = {}, threading.Event()
+# in the place of the device: it keeps what it is told
+DEV = """<script>
+window.all = [];
+window.WebSocket = class { readyState = 1; constructor() { window.dev = this; } addEventListener() { } send(m) { all.push(m); } };
+window.Worker = class { constructor() { window.dev = this; } postMessage(m) { all.push(m.t === 'key' ? `k ${m.a} ${m.code} ${m.meta || 0}` : m.t === 'text' ? 'x ' + m.s : m.t); } };
+</script>"""
+# and somebody at the keyboard
+HAND = """<script>onload = async () => {
+  const at = i => document.getElementById(i), web = !!at('type'), c = at(web ? 'screen' : 'c'), f = at(web ? 'type' : 't'), r = [];
+  const hears = s => dev.onmessage({ data: web ? { event: s } : s });
+  const press = (to, code, key, o) => to.dispatchEvent(new KeyboardEvent('keydown', { code, key, bubbles: true, cancelable: true, ...o }));
+  const lift = (to, code, key, o) => to.dispatchEvent(new KeyboardEvent('keyup', { code, key, bubbles: true, cancelable: true, ...o }));
+  // it repeats while it is held
+  const hold = (to, code, key, o) => { for (const repeat of [false, true, true]) press(to, code, key, { ...o, repeat }); };
+  const part = (n, g) => { all.length = 0; g(); r.push(n + ': ' + all.join(', ')); };
+  c.focus();
+  part('a letter', () => { hold(c, 'KeyW', 'w'); lift(c, 'KeyW', 'w'); });
+  part('a key without one', () => { hold(c, 'Tab', 'Tab'); lift(c, 'Tab', 'Tab'); });
+  part('other keyboards', () => { for (const [code, key] of [['KeyY', 'z'], ['KeyW', '\u0446'], ['KeyM', ',']]) { press(c, code, key); lift(c, code, key); } });
+  part('the number pad', () => { hold(c, 'Numpad4', 'ArrowLeft'); lift(c, 'Numpad4', '4'); });
+  part('the layer', () => { hold(c, 'F9', 'F9', { ctrlKey: true, shiftKey: true }); lift(c, 'F9', 'F9'); });
+  part('Ctrl, and what the browser does with it', () => { press(c, 'ControlLeft', 'Control', { ctrlKey: true }); press(c, 'KeyS', 's', { ctrlKey: true }); lift(c, 'KeyS', 's', { ctrlKey: true }); lift(c, 'ControlLeft', 'Control'); });
+  part('somebody clicks elsewhere', () => { press(c, 'Space', ' '); c.blur(); lift(c, 'Space', ' '); c.focus(); });
+  part('a key of a Mac', () => { press(c, 'KeyD', 'd'); press(c, 'MetaLeft', 'Meta', { metaKey: true }); lift(c, 'MetaLeft', 'Meta'); });
+  part('the keyboard is asked for', () => { at('kb').click(); hold(f, 'Enter', 'Enter'); lift(f, 'Enter', 'Enter'); c.focus(); });
+  part('somebody writes', () => { press(c, 'KeyW', 'w'); hears('typing 1'); hold(f, 'KeyW', 'w'); lift(f, 'KeyW', 'w'); hold(f, 'Enter', 'Enter'); lift(f, 'Enter', 'Enter'); });
+  // (that of --serve is told, and the other one knows that by itself)
+  part('another app', () => { web ? dev.onmessage({ data: { starting: '' } }) : hears('typing 0'); press(c, 'KeyW', 'w'); lift(c, 'KeyW', 'w'); });
+  await fetch(web ? 'web' : 'serve', { method: 'POST', body: r.join('\\n') }); if (!web) location.href = 'web.html';
+};</script>"""
+WANT = """a letter: k 0 51 0, k 0 51 0, k 0 51 0, k 1 51 0
+a key without one: k 0 61 0, k 0 61 0, k 0 61 0, k 1 61 0
+other keyboards: k 0 54 0, k 1 54 0, k 0 51 0, k 1 51 0, x ,
+the number pad: k 0 21 0, k 0 21 0, k 0 21 0, k 1 21 0
+the layer: k 0 139 12289, k 1 139 12289
+Ctrl, and what the browser does with it: k 0 113 0, k 1 113 0
+somebody clicks elsewhere: k 0 62 0, k 1 62 0
+a key of a Mac: k 0 32 0, k 1 32 0
+the keyboard is asked for: k 0 66 0, k 0 66 0, k 0 66 0, k 1 66 0
+somebody writes: k 0 51 0, k 1 51 0, k 0 66 0, k 0 66 0, k 0 66 0, k 1 66 0
+another app: k 0 51 0, k 1 51 0"""
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(s):
+        f = {'/': 'host/src/serve.html', '/web.html': 'web/www/index.html'}.get(s.path)
+        if not f: return s.send_error(404)
+        b = (open(f, encoding='utf-8').read().replace('<script>', DEV + '<script>', 1) + HAND).encode()
+        s.send_response(200); s.send_header('Content-Type', 'text/html; charset=utf-8'); s.send_header('Content-Length', str(len(b))); s.end_headers(); s.wfile.write(b)
+    def do_POST(s):
+        got[s.path[1:]] = s.rfile.read(int(s.headers['Content-Length'])).decode(); s.send_response(200); s.send_header('Content-Length', '0'); s.end_headers()
+        if s.path == '/web': end.set()
+    def log_message(s, *a): pass
+w = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H); threading.Thread(target=w.serve_forever, daemon=True).start()
+p = subprocess.Popen([c, '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', f'--user-data-dir={t}/chrome', f'http://127.0.0.1:{w.server_port}/'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+end.wait(40); p.kill(); p.wait()
+for n in ('serve', 'web'):
+    for a, b in zip(WANT.split('\n'), got.get(n, '').split('\n') + [''] * 20):
+        if a != b: print(f'{n}: "{b}" instead of "{a}"')
+sys.exit(any(got.get(n) != WANT for n in ('serve', 'web')))
+END
 rm -rf $T; echo "$N ok, $F failed"; [ $F = 0 ]
