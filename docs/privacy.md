@@ -15,7 +15,7 @@ The packages from [Releases](https://github.com/zhinea/tinydroid/releases) repor
 
 ### What is sent
 
-After you have used an app, one event `day`. It has the random ID, which is made when you close the notice.
+After you have used an app, one event `day`. It has the random ID. That is made when you close the notice, or was made when you agreed in 0.11.4, and it stays the same until you turn statistics off.
 
 | Field | Example | What it is |
 |---|---|---|

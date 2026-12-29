@@ -153,7 +153,7 @@ mod tests {
         for (s, n, r) in [
             ("com.example.Foo$bar$1.<init>:12 lib-a_b.so+0x5c8", 100, "com.example.Foo$bar$1.<init>:12 lib-a_b.so+0x5c8"),
             ("https://example.org/?q=a&token=b\t\n\0c", 100, "https: example.org q a token b c"),
-            ("C:\\Users\\Anna\\\u{1f600} \u{e4}\u{202e}", 100, "C: Users Anna"),
+            ("C:\\Users\\somebody\\\u{1f600} \u{e4}\u{202e}", 100, "C: Users somebody"),
             ("Intel(R) Core(TM) i7-10700 CPU @ 2.90GHz", 64, "Intel R Core TM i7-10700 CPU 2.90GHz"),
             ("      Intel(R)   Xeon(R)  \0\0\0garbage", 64, "Intel R Xeon R garbage"),
             ("QEMU Virtual CPU \"version\" 2.5+", 64, "QEMU Virtual CPU version 2.5+"),
