@@ -17,7 +17,7 @@ It does not contain the names of apps, accounts or files, or anything that you t
     {"created_at": "2026-12-29T07:00:00.123Z", "batch": [{
       "event": "day", "uuid": "(number of this message)", "distinct_id": "(the random ID)", "timestamp": "2026-12-29T07:00:00.123Z",
       "options": {"process_person_profile": false},
-      "properties": {"version": "0.11.4", "system": "windows", "ram_mb": 61, "fps": 58, "crashes": 0, "$ip": "0.0.0.0", "$geoip_disable": true}}]}
+      "properties": {"version": "0.11.5", "system": "windows", "ram_mb": 61, "fps": 58, "crashes": 0, "$ip": "0.0.0.0", "$geoip_disable": true}}]}
 
 The messages go to [PostHog](https://posthog.com), a service for statistics, on servers in the USA. Like every server that you connect to, theirs sees the IP address of your computer. PostHog stores the address that a message names, and ours names 0.0.0.0. It also asks PostHog not to look up a place for it.
 
