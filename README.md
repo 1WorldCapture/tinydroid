@@ -96,6 +96,6 @@ Tinydroid is free for personal and other noncommercial use, under the [PolyForm 
 
 **Business use needs a paid license.** Write to [fadla@biome.id](mailto:fadla@biome.id).
 
-Versions up to 0.11.1 came out under the Apache License 2.0 and stay under it. Android's system files and some libraries belong to others and have their own licenses, listed in [NOTICE](NOTICE).
+Android's system files and some libraries belong to others and have their own licenses, listed in [NOTICE](NOTICE).
 
 Android is a trademark of Google LLC. Tinydroid is an independent project and has no connection with Google.
