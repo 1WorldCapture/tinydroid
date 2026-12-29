@@ -144,9 +144,9 @@ final class KeyEditor {
     private void clicked() {
         if (step == PLACE || step == STICK) { add(made()); return; }
         if (step != KEY) return;
-        // what is small may lie within a big one
+        // what is small may lie within a big one, and of two at the same place one sees the last
         Keymap.Entry hit = null;
-        for (Keymap.Entry e : map.all) if (box(e).contains(x0, y0) && (hit == null || box(e).width() < box(hit).width())) hit = e;
+        for (Keymap.Entry e : map.all) if (box(e).contains(x0, y0) && (hit == null || box(e).width() <= box(hit).width())) hit = e;
         if (hit == null) return;
         Keymap.Entry e = hit;
         ask(tr("Delete {0}?", e.name()), tr("Delete"), () -> { map.all.remove(e); save(); });
