@@ -369,7 +369,7 @@ On Windows `TINYDROID_BROWSER=edge` takes WebView2 instead (`host/src/win/web.rs
 
 ## adb, the shell and the console
 
-The protocol of adb, the shell and its hundred or so commands are in `core/src/adb/`, as futures that go on after every slice of the device, without processes and threads. The console (`--console`) is the same shell without the protocol. When the app changes, the next process inherits the socket, so `adb` stays connected.
+The protocol of adb, the shell and its hundred or so commands are in `core/src/adb/`, as futures that go on after every slice of the device, without processes and threads. The console (`--console`) is the same shell without the protocol. When the app changes, the next process inherits the socket, so `adb` stays connected. Its streams end with the old process, but for those that name a command which the next one goes on with (`Cx::follow`): `logcat`, if it is the last command and nothing in the device filters it, `am instrument -w`, `am start -W` and `monkey`. The log itself begins anew with each process.
 
 It is the shell of a phone that somebody has bought: no root, and `run-as` only for debuggable apps.
 
