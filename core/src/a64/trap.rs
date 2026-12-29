@@ -33,7 +33,7 @@ macro_rules! plain { ($($f:tt)*) => { extern "sysv64" $($f)* } }
 #[cfg(target_arch = "aarch64")]
 macro_rules! plain { ($($f:tt)*) => { extern "C" $($f)* } }
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-pub(super) use plain;
+pub(crate) use plain;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use super::jit::{me, HANDS};
 #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]

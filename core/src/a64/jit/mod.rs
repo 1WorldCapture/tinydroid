@@ -19,7 +19,7 @@ pub mod info;
 pub mod plan;
 #[cfg(target_arch = "x86_64")]
 pub mod vec;
-#[cfg(target_arch = "x86_64")]
+// (on ARM64 only its names are of use: dj/arm.rs)
 pub mod x86;
 #[cfg(test)]
 pub(crate) mod test;
@@ -332,6 +332,20 @@ impl Look for Seen<'_> {
     fn word(&mut self, pc: u64) -> Option<u32> { if pc >> 12 == self.page && pc & 3 == 0 { return Some(unsafe { *(pc as usize as *const u32) }); } let w = trap::word(pc)?; self.page = pc >> 12; Some(w) }
 }
 
+/// Code was written at `rw`, and is going to run at `rx`.
+#[cfg(target_arch = "aarch64")]
+pub fn written(rw: usize, rx: usize, n: usize) {
+    // the shortest line that there may be
+    const LINE: usize = 16;
+    let from = rw & (LINE - 1);
+    unsafe {
+        for p in (0..from + n).step_by(LINE) { std::arch::asm!("dc cvau, {}", in(reg) rw - from + p); }
+        std::arch::asm!("dsb ish");
+        for p in (0..from + n).step_by(LINE) { std::arch::asm!("ic ivau, {}", in(reg) rx - from + p); }
+        std::arch::asm!("dsb ish", "isb");
+    }
+}
+
 impl Jit {
     fn room(&mut self, game: bool) {
         if self.all_of <= USUAL { return; }
@@ -508,16 +522,7 @@ impl Jit {
     fn word(&self, at: usize, w: u32) { unsafe { &*((self.s.rw + at) as *const AtomicU32) }.store(w, Release); self.sync(at, 4); }
     /// What was written at `at` is what gets executed: this processor does not see to that by itself.
     #[cfg(target_arch = "aarch64")]
-    fn sync(&self, at: usize, n: usize) {
-        // the shortest line that there may be
-        const LINE: usize = 16;
-        unsafe {
-            for p in (at & !(LINE - 1)..at + n).step_by(LINE) { std::arch::asm!("dc cvau, {}", in(reg) self.s.rw + p); }
-            std::arch::asm!("dsb ish");
-            for p in (at & !(LINE - 1)..at + n).step_by(LINE) { std::arch::asm!("ic ivau, {}", in(reg) self.s.rx + p); }
-            std::arch::asm!("dsb ish", "isb");
-        }
-    }
+    fn sync(&self, at: usize, n: usize) { written(self.s.rw + at, self.s.rx + at, n); }
     #[cfg(target_arch = "x86_64")]
     #[inline(always)]
     fn sync(&self, _: usize, _: usize) {}

@@ -104,9 +104,7 @@ pub fn provide(len: usize, less: bool, near: usize) -> Result<(), &'static str> 
 }
 }
 // ---- the same for code made from Java (dj in the core), in a place of its own ----
-#[cfg(target_arch = "x86_64")]
 pub use java::*;
-#[cfg(target_arch = "x86_64")]
 mod java {
 use std::ffi::{c_char, c_int, c_void};
 extern "C" {

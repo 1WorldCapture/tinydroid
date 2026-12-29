@@ -42,15 +42,13 @@ pub fn forget(d: &[u8]) { if !fs::is_file(d) { return; } let a = (d.as_ptr() as 
 /// Memory for translated code, for the whole program: 8 MiB are enough for everything that apps run often, only games get all of it.
 pub fn translate() -> Result<(), &'static str> { page::catch(); code::provide(64 << 20, std::env::var("TINYDROID_JIT").map_or(false, |v| v == "less"), page::guest().0) }
 /// The same for code made from Java. Address space: how much of it may be used is up to the core.
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 pub fn java_code() -> Result<tinydroid_core::dj::Space, &'static str> { page::catch(); code::java(64 << 20, 16 << 20) }
 /// What the system says about the memory, for the log: nothing that is not known here
 pub fn parts() -> String { String::new() }
 /// Bytes of translated code
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 fn made() -> usize { tinydroid_core::a64::jit::held() + tinydroid_core::dj::held() }
-#[cfg(not(target_arch = "x86_64"))]
-fn made() -> usize { tinydroid_core::a64::jit::held() }
 /// KiB in memory, and what of it is pages of files
 pub fn resident() -> (u64, u64) { let s = std::fs::read_to_string("/proc/self/statm").unwrap_or_default(); let mut w = s.split(' ').skip(1).map(|v| v.parse::<u64>().unwrap_or(0) * 4); let (r, f) = (w.next().unwrap_or(0), w.next().unwrap_or(0)); (r, f.saturating_sub(made() as u64 >> 10)) }
 /// What the process has for itself, and pages of files; in KiB

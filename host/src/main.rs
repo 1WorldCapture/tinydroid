@@ -120,7 +120,7 @@ impl Host for H {
     fn net_count(&mut self) -> [u64; 4] { self.net.count }
     fn vault(&mut self, name: &str, put: Option<&[u8]>) -> Option<Vec<u8>> { vault::keep(&self.data, name, put) }
     fn build(&self) -> Option<u64> { vault::program() }
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     fn shelf(&mut self, name: &str, what: tinydroid_core::dj::kept::Shelf) -> Option<usize> { vault::shelf(&self.data, &mut self.shelf, name, what) }
     fn web(&mut self, cmd: &str) -> bool { web::tell(cmd) }
     fn web_said(&mut self) -> Option<(u32, String)> { web::said() }
@@ -319,7 +319,7 @@ fn main() {
     }
     if noadb { o.adb = None; }
     if jit { tinydroid_core::a64::jit::offer(os::translate); }
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     if jit { tinydroid_core::dj::offer(os::java_code); }
     #[cfg(windows)]
     if o.window && o.sys.is_empty() && !home.join("image/system").exists() { let me = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or("tinydroid.exe".into()); os::window::say(&[&tr!("The folder \"image\" is missing. It belongs next to {0}.", me), &tr!("Extract the whole ZIP file to a folder first, then start {0} from there.", me)]); std::process::exit(1); }
@@ -463,9 +463,9 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
         m.vm.trace = o.trace;
         stress(&mut m, &o.data);
         println!("runtime up in {:?}, {} insns, {} classes, heap {} KiB", t0.elapsed(), m.vm.insns, m.vm.nloaded, m.vm.heap.used_bytes() >> 10);
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         let kept = std::env::var_os("TINYDROID_KEPT").is_some();
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if kept { let _ = std::fs::create_dir_all(format!("{}/data/system", o.data)); tinydroid_core::dj::kept::alone(&mut m.vm); }
         let c = m.vm.boot(Box::leak(raw[0].clone().into_boxed_str()));
         let k = m.vm.method(c, "main", "()I");
@@ -473,9 +473,9 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
         let r = m.vm.run_method(k, &[]);
         println!("result {:?} in {:?}, {} insns, {} classes, heap {} KiB", r.map(|v| v as i32), t.elapsed(), m.vm.insns, m.vm.nloaded, m.vm.heap.used_bytes() >> 10);
         if std::env::var_os("TINYDROID_GC_COUNT").is_some() { print!("{}", m.vm.gc_report()); #[cfg(unix)] println!("gc memory: {} KiB at most", os::most()); }
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if kept { tinydroid_core::dj::kept::whole(&mut m.vm); }
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if kept || std::env::var_os("TINYDROID_DEX_COUNT").is_some() { println!("{}", tinydroid_core::dj::report(&m.vm)); }
         return Ok(());
     }
@@ -806,7 +806,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
                     let _ = std::fs::write(&s.file, h);
                 }
             }
-            "jit" => println!("{:7.3} {}{}\n{}", t0.elapsed().as_secs_f64(), tinydroid_core::a64::jit::report(), tinydroid_core::hands::report(&m.vm).map_or(String::new(), |s| format!("\n  {s}")), { #[cfg(target_arch = "x86_64")] println!("{}", tinydroid_core::dj::report(&m.vm)); tinydroid_core::a64::proc::tally(&mut m.vm) }),
+            "jit" => println!("{:7.3} {}{}\n{}", t0.elapsed().as_secs_f64(), tinydroid_core::a64::jit::report(), tinydroid_core::hands::report(&m.vm).map_or(String::new(), |s| format!("\n  {s}")), { #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))] println!("{}", tinydroid_core::dj::report(&m.vm)); tinydroid_core::a64::proc::tally(&mut m.vm) }),
             #[cfg(unix)]
             "maps" => os::maps(),
             #[cfg(windows)]
@@ -825,7 +825,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             #[cfg(all(unix, feature = "trace", target_arch = "x86_64"))]
             "who" => { let on = w.get(1) == Some(&"on"); let l = if on { vec![] } else { let mut l: Vec<(String, usize, usize)> = m.vm.places().into_iter().map(|(n, a, b)| (n.into(), a, b)).collect(); l.extend(tinydroid_core::a64::hle::holders::places(&mut m.vm)); l }; prof::who(on, &std::env::var("TINYDROID_WHO").unwrap_or("/tmp/who.txt".into()), &|ip| tinydroid_core::dj::place(&m.vm, ip), &|| l.clone()) }
             #[cfg(all(feature = "trace", unix))]
-            "cpu" => { prof::VM.store(&mut *m.vm, std::sync::atomic::Ordering::Relaxed); prof::cpu(w.get(1) == Some(&"on"), &std::env::var("TINYDROID_CPU").unwrap_or("/tmp/cpu.txt".into()), &|ip| { #[cfg(target_arch = "x86_64")] { tinydroid_core::dj::place(&m.vm, ip) } #[cfg(not(target_arch = "x86_64"))] { let _ = ip; None } }); if w.get(1) != Some(&"on") { prof::java(&|k| m.vm.mpretty(k), f(2).max(40.) as usize); } }
+            "cpu" => { prof::VM.store(&mut *m.vm, std::sync::atomic::Ordering::Relaxed); prof::cpu(w.get(1) == Some(&"on"), &std::env::var("TINYDROID_CPU").unwrap_or("/tmp/cpu.txt".into()), &|ip| { #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))] { tinydroid_core::dj::place(&m.vm, ip) } #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))] { let _ = ip; None } }); if w.get(1) != Some(&"on") { prof::java(&|k| m.vm.mpretty(k), f(2).max(40.) as usize); } }
             #[cfg(unix)]
             "malloc" => {
                 let show = |w: &str| { let i = unsafe { libc::mallinfo2() }; let st = std::fs::read_to_string("/proc/self/smaps").unwrap_or_default(); let mut on = false; let mut r = 0u64; for l in st.lines() { if l.contains('-') && l.contains(" rw") { on = l.ends_with("[heap]"); } if on && l.starts_with("Rss:") { r += l.split_whitespace().nth(1).unwrap().parse::<u64>().unwrap(); } } println!("{:7.3} malloc {w}: heap rss {} KiB; brk {} KiB, used {} KiB, free {} KiB; mapped {} KiB in {}", t0.elapsed().as_secs_f64(), r, i.arena >> 10, i.uordblks >> 10, i.fordblks >> 10, i.hblkhd >> 10, i.hblks); };
