@@ -1036,6 +1036,9 @@ Tinydroid versi lain masih terbuka.
 Close it and open Tinydroid {0}?
 Tutup yang itu dan buka Tinydroid {0}?
 
+The self-check needs two small test apps. Get {0} from the page where you got Tinydroid, unpack it into the folder of the program and try again.
+Pemeriksaan ini butuh dua aplikasi uji kecil. Ambil {0} dari halaman tempat kamu mengunduh Tinydroid, ekstrak ke folder programnya, lalu coba lagi.
+
 Tinydroid can't start.
 Tinydroid tidak bisa mulai.
 

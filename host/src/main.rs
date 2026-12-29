@@ -155,6 +155,8 @@ pub fn outside(data: &str, share: &str, guest: &str) -> Option<String> {
     if !r.is_empty() && !r.starts_with('/') { return None; }
     Some(match r.strip_prefix("/Computer") { Some(k) if !share.is_empty() && (k.is_empty() || k.starts_with('/')) => format!("{share}{k}"), _ => format!("{data}/storage/emulated/0{r}") })
 }
+/// The APK of what is opened: "<apk>", or "<apk> intent:..." with what for. Its name may have spaces.
+fn apk(open: &str) -> &str { open.split(" intent:").next().unwrap_or("") }
 /// The browser has started this process with an address. False: another one has it now, or nobody waits for it.
 fn linked(o: &mut Opt) -> bool {
     let Some(u) = &o.link else { return true };
@@ -429,7 +431,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     if let Some(g) = &o.open { guest = g.clone(); }
     // (only the home screen gets to know the key)
     if let (Some(s), true) = (tally::begin(&o.data), guest.is_empty()) { o.cfg.props.push(("tinydroid.stats".into(), s)); }
-    card::of(&o.data, guest.split(' ').next().unwrap_or(""));
+    card::of(&o.data, apk(&guest));
     if !raw.is_empty() {
         // plain runtime: --raw LMain; file.dex
         let mut b = boot(&o.sys, &o.dex)?;
@@ -832,7 +834,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
 #[cfg(windows)]
 fn sharp(o: &Opt, data: &str) -> Option<(i32, i32, i32)> {
     if std::env::args().any(|a| a == "--size") { return None; }
-    let app = o.open.as_deref()?.split(' ').next()?;
+    let app = apk(o.open.as_deref()?);
     let what = disk::text(format!("{data}/data/system/apps/{}.txt", app.get(1..)?.replace('/', "-"))).ok()?;
     let set = disk::text(format!("{data}/data/system/prefs")).ok()?;
     let (pkg, has) = (what.lines().nth(1)?, |k: &str| set.lines().any(|l| l == k));
@@ -880,7 +882,7 @@ fn fell(m: &mut Machine, what: Option<(&str, &str)>) {
     const SAY: &str = "TINYDROID_SAY";
     if let Some((app, why)) = what {
         tally::crashed();
-        let at = app.split(' ').next().unwrap_or("");
+        let at = apk(app);
         // what it is called on the home screen, if that has ever looked into it
         let known = at.get(1..).and_then(|k| m.vm.ext.files.slurp(&format!("/data/system/apps/{}.txt", k.replace('/', "-")))).and_then(|t| String::from_utf8_lossy(&t).lines().nth(2).map(String::from)).filter(|n| !n.is_empty());
         let n = known.as_deref().unwrap_or_else(|| at.rsplit('/').next().unwrap_or("").trim_end_matches(".apk"));

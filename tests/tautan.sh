@@ -3,14 +3,15 @@
 # after somebody has left it, and when no Tinydroid runs any more. What the system was told for that is gone afterwards. And first, where a page of the Play Store leads.
 B=$(realpath "$1"); I=$(realpath "$2"); cd "$(dirname "$0")/.."; T=$(mktemp -d); N=0; F=0
 export XDG_DATA_HOME=$T/share; S=$XDG_DATA_HOME/applications/tinydroid-links.desktop; U='id.tinydroid.suite:/kembali?code=a%20b&state=1#x'
-mkdir -p $T/d/data/app; cp target/suite.apk $T/d/data/app/
+# (the file has a name as downloads have them)
+A='/data/app/suite (1).apk'; mkdir -p $T/d/data/app; cp target/suite.apk "$T/d$A"
 ok() { if eval "$2"; then N=$((N + 1)); else F=$((F + 1)); echo "FAILED: $1"; tail -${L:-4} $T/log | cut -c1-200; fi; }
 run() { : > $T/log; $B --sys $I --data $T/d --log 4 "$@" >> $T/log 2>&1 & M=$!; }
 heard() { for i in $(seq 100); do grep -qF -- "$1" $T/log && return 0; sleep 0.1; done; return 1; }
-page() { run --open '/data/app/suite.apk intent:#Intent;component=id.tinydroid.suite/.Ulang%24Jawab;end' --script "$1"; heard "the browser may answer to id.tinydroid.suite"; }
+page() { run --open "$A intent:#Intent;component=id.tinydroid.suite/.Ulang%24Jawab;end" --script "$1"; heard "the browser may answer to id.tinydroid.suite"; }
 back() { $B --sys $I --data $T/d --log 4 --script "wait 6000" --link "$1" >> $T/log 2>&1; }
 # ---- a page of the Play Store: there is none here, so what is offered instead has to lead somewhere ----
-shop() { run --open '/data/app/suite.apk intent://details?id=org.contoh#Intent;scheme=market;action=android.intent.action.VIEW;end' --script "until tinydroid.Install 20000; wait 300; tap 360 $1; wait 1000; $2"; wait $M; }
+shop() { run --open "$A intent://details?id=org.contoh#Intent;scheme=market;action=android.intent.action.VIEW;end" --script "until tinydroid.Install 20000; wait 300; tap 360 $1; wait 1000; $2"; wait $M; }
 shop 1000; ok "the site of F-Droid" "grep -qF 'url https://search.f-droid.org/?q=org.contoh' $T/log"
 shop 1096; ok "the page itself in the browser" "grep -qF 'url https://play.google.com/store/apps/details?id=org.contoh' $T/log"
 # something in the place of F-Droid, which the home screen has seen
@@ -42,7 +43,7 @@ wait
 page "wait 500"; wait $M; cp $S $T/before; run --script "wait 500"; wait $M
 ok "the next start clears up" "[ -s $T/before -a ! -e $S -a ! -e $T/d/data/system/schemes ]"
 # another app comes: the name stays until its time is over
-page "wait 1000; key 3; wait 7000"; echo "$(($(date +%s) + 4)) id.tinydroid.suite /data/app/suite.apk" > $T/d/data/system/schemes
+page "wait 1000; key 3; wait 7000"; echo "$(($(date +%s) + 4)) id.tinydroid.suite $A" > $T/d/data/system/schemes
 ok "another app comes, the name stays" "heard 'Drawn(\"id.tinydroid.home' && [ -e $S -a -e $T/d/data/system/schemes ]"
 wait $M
 ok "nobody has answered in time" "[ ! -e $S -a ! -e $T/d/data/system/schemes ]"

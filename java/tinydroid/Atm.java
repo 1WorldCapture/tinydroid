@@ -462,7 +462,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     }
     /** From the browser of the computer: "<apk> <address>", an answer for that app, wherever it is now. The host has looked at the address. */
     static void back(String s) {
-        int k = s.indexOf(' ');
+        int k = s.lastIndexOf(' ');
         String f = s.substring(0, k);
         Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(s.substring(k + 1))).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (f.equals(Boot.file)) get().start(i.setPackage(Pm.get().app.packageName), null, null, -1); else get().leave("open " + f + " " + i.toUri(Intent.URI_INTENT_SCHEME));
@@ -470,7 +470,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     /** Things a phone always has an app for. */
     private boolean system(Intent i) {
         String a = String.valueOf(i.getAction()), s = String.valueOf(i.getScheme());
-        if (Intent.ACTION_VIEW.equals(a) && (s.equals("http") || s.equals("https"))) { String b = Pm.get().names(); if (!b.isEmpty()) Sys.host("kembali " + Boot.file + b); Sys.host("url " + i.getDataString()); return true; }
+        if (Intent.ACTION_VIEW.equals(a) && (s.equals("http") || s.equals("https"))) { String b = Pm.get().names(); if (!b.isEmpty()) Sys.host("kembali" + b + " " + Boot.file); Sys.host("url " + i.getDataString()); return true; }
         String t = null;
         if (a.startsWith("android.settings.") || Pm.settings(a) || a.equals("android.app.role.action.REQUEST_ROLE") || a.startsWith("android.app.action.")) t = tr("Tinydroid has no settings page for this");
         else if (Intent.ACTION_CHOOSER.equals(a)) { t = tr("No apps can perform this action."); }

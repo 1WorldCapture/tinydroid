@@ -44,7 +44,7 @@ assert path == '/i/v1/analytics/events' and h['authorization'] == 'Bearer phc_te
 assert set(h) <= {'authorization', 'content-type', 'user-agent', 'posthog-sdk-info', 'posthog-request-id', 'posthog-attempt', 'posthog-request-timestamp', 'host', 'connection', 'accept-encoding', 'content-length'}, h
 assert set(m) == {'created_at', 'batch'} and set(e) == {'event', 'uuid', 'distinct_id', 'timestamp', 'options', 'properties'} and e['options'] == {'process_person_profile': False}, m
 assert e['event'] == 'day' and e['distinct_id'] == sys.argv[2] and re.fullmatch('[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}', e['uuid']), e
-assert set(p) - {'fps'} == {'version', 'system', 'ram_mb', 'crashes', '\$geoip_disable'} and p['version'] == sys.argv[3] and p['system'] == 'linux' and p['crashes'] == 1 and 5 < p['ram_mb'] < 500 and p['\$geoip_disable'] is True, p
+assert set(p) - {'fps'} == {'version', 'system', 'ram_mb', 'crashes', '\$ip', '\$geoip_disable'} and p['version'] == sys.argv[3] and p['system'] == 'linux' and p['crashes'] == 1 and 5 < p['ram_mb'] < 500 and p['\$geoip_disable'] is True and p['\$ip'] == '0.0.0.0', p
 E"
 sed -i s/^stats-sent=.*/stats-sent=1/ $P; home "wait 1500" --no-stats; ok "--no-stats sends nothing" "[ $(got) = 2 ]"
 home "wait 1500"; ok "the next day has a message, too" "[ $(got) = 3 ]"
