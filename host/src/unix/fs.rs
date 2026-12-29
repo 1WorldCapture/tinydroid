@@ -43,7 +43,7 @@ static TOP: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new
 /// Its address, and how many of its pages have been used
 pub fn arena() -> (usize, usize) {
     use std::sync::atomic::Ordering::Relaxed;
-    if LO.load(Relaxed) == 0 { let p = unsafe { libc::mmap(std::ptr::null_mut(), ARENA, 0, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) }; if p != libc::MAP_FAILED { LO.store(p as usize, Relaxed); TOP.store(p as usize, Relaxed); let mut t = PLACE.lock().unwrap(); t.lo = p as usize; t.top = t.lo; } }
+    if LO.load(Relaxed) == 0 { let p = super::page::low(ARENA); if p != 0 { LO.store(p, Relaxed); TOP.store(p, Relaxed); let mut t = PLACE.lock().unwrap(); t.lo = p; t.top = t.lo; } }
     (LO.load(Relaxed), (TOP.load(Relaxed) - LO.load(Relaxed)) / 4096)
 }
 fn inside(a: usize) -> bool { let l = LO.load(std::sync::atomic::Ordering::Relaxed); l != 0 && a >= l && a - l < ARENA }
@@ -539,9 +539,11 @@ impl Fs for HostFs {
         let flags = flags & !0x10_0000 | if flags & 0x10 != 0 && !ours(a as usize, a as usize + up(n)) { 0x10_0000 } else { 0 };
         let place = if fixed || n == 0 { None } else { find(up(n)) };
         if fixed { if prot != 0 && h.is_none() { enter(a as usize, a as usize + up(n)); } if kept(a as usize) { crate::cold::gone(a as usize, up(n)); } }
-        let (a, flags) = match place { Some(p) => (p as u64, flags | 0x10), None => (a, flags) };
+        // what has no room there comes to lie low as well, where the system would not do that by itself
+        let far = if cfg!(target_arch = "aarch64") && !fixed && place.is_none() && a == 0 && n != 0 { super::page::low(up(n)) } else { 0 };
+        let (a, flags) = match place { Some(p) => (p as u64, flags | 0x10), None if far != 0 => (far as u64, flags | 0x10), None => (a, flags) };
         let p = unsafe { libc::mmap(a as *mut _, n, prot, flags & 0x10_007f | if h.is_none() { libc::MAP_ANONYMOUS } else { 0 } | libc::MAP_NORESERVE, fd, off as i64) };
-        if p == libc::MAP_FAILED { let e = last(); if let Some(p) = place { leave(p, up(n)); } return Err(e); }
+        if p == libc::MAP_FAILED { let e = last(); if let Some(p) = place { leave(p, up(n)); } else if far != 0 { unsafe { libc::munmap(far as *mut _, up(n)); } } return Err(e); }
         // private pages that somebody writes to, now or later (see mprotect)
         if kept(p as usize) { crate::cold::guest(p as usize, up(n), prot, h.is_some(), flags & 1 == 0 && (h.is_none() || prot & 2 != 0)); }
         put(p as usize, n, Some(M { end: 0, anon: h.is_none() && flags & 2 != 0, clean: h.is_some() && prot & 2 == 0, prot, private: flags & 1 == 0 }));
