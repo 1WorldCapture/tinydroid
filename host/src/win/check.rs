@@ -235,7 +235,7 @@ fn computer(r: &mut Report, data: &str) {
     r.is(std::fs::write(&w, "x").is_ok() && std::fs::remove_file(&w).is_ok(), "the storage folder can be written to");
 }
 
-// ---- what somebody has to answer on the network of the test app ----
+// ---- what somebody has to answer on the network of the test app, as tests/server.py does ----
 const CA: &str = include_str!("../../win/check-ca.pem");
 fn serve() -> std::io::Result<u16> {
     let l = TcpListener::bind("127.0.0.1:0")?;
@@ -258,8 +258,8 @@ fn talk(mut s: TcpStream) -> std::io::Result<()> {
         let path = h.split(' ').nth(1).unwrap_or("");
         // as when somebody pulls the plug: nothing is waited for (SO_LINGER, on, 0 seconds)
         if path == "/cut" { let now = 1i32; unsafe { setsockopt(s.as_raw_socket() as usize, 0xffff, 0x80, &now, 4); } return Ok(()); }
-        let a: Vec<u8> = if h.starts_with("POST") { body } else { match path { "/hello" => b"hello from server".to_vec(), "/ca.pem" => CA.into(), "/missing" | "/end" => vec![], _ => vec![0; 2 << 20] } };
-        s.write_all(format!("HTTP/1.1 {}\r\nContent-Length: {}\r\n\r\n", if path == "/missing" { "404 Not Found" } else { "200 OK" }, a.len()).as_bytes())?;
+        let a: Vec<u8> = if h.starts_with("POST") { body } else { match path { "/hello" => b"hail from server".to_vec(), "/ca.pem" => CA.into(), "/not-there" | "/end" => vec![], _ => vec![0; 2 << 20] } };
+        s.write_all(format!("HTTP/1.1 {}\r\nContent-Length: {}\r\n\r\n", if path == "/not-there" { "404 Not Found" } else { "200 OK" }, a.len()).as_bytes())?;
         s.write_all(&a)?;
         if h.contains(" HTTP/1.0") { return Ok(()); }
     }
@@ -928,13 +928,15 @@ fn faults(dir: &str) {
 }
 /// LMDB, and ObjectBox with it, maps more than its file has, and looks there for what it has written since with ordinary calls.
 fn grows(dir: &str) {
-    let mut f = fs::HostFs::new(dir, &format!("{dir}\\berkas"));
+    // there a mapping ends with the file, and whoever looks behind that falls
+    if super::wine() { return info("a file that grows while it is mapped: Wine cannot do that".into()); }
+    let mut f = fs::HostFs::new(dir, &format!("{dir}\\files"));
     // a cache has its own way to write, see keep.rs
-    for (name, what) in [("/data/tumbuh.mdb", "a file"), ("/data/data/id.coba/cache/tumbuh.mdb", "a file of a cache")] {
+    for (name, what) in [("/data/grows.mdb", "a file"), ("/data/data/id.test/cache/grows.mdb", "a file of a cache")] {
         const ROOM: usize = 64 << 20;
         let at = |p: u64, i: usize| unsafe { ((p as usize + i) as *const u8).read_volatile() };
         let mut go = || -> Result<bool, i32> {
-            let _ = f.mkdir("/data/data/id.coba"); let _ = f.mkdir("/data/data/id.coba/cache");
+            let _ = f.mkdir("/data/data/id.test"); let _ = f.mkdir("/data/data/id.test/cache");
             let h = f.open(name, 2 | O_CREAT | 0o1000, 0o600)?;
             f.write(h, 0, &[1; 8192])?;
             let r = f.mmap(0, ROOM, 1, 1, Some(h), 0)?;
@@ -961,8 +963,7 @@ fn grows(dir: &str) {
             Ok(ok)
         };
         let r = go();
-        // (Wine cannot do it)
-        if super::wine() { info(format!("{what} that grows while it is mapped: {r:?}")); } else { yes(r == Ok(true), format!("{what} grows, and who has mapped it sees that{}", match r { Err(e) => format!(" (error {e})"), _ => String::new() })); }
+        yes(r == Ok(true), format!("{what} grows, and who has mapped it sees that{}", match r { Err(e) => format!(" (error {e})"), _ => String::new() }));
     }
 }
 fn packing(dir: &str) {
