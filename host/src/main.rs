@@ -786,6 +786,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
                 let d = tinydroid_core::gfx::image::encode_png(sw, sh, false, &|x, y| px[y * sw + x]);
                 std::fs::write(w[1], d).map_err(|e| e.to_string())?;
                 println!("{:7.3} saved {}", t0.elapsed().as_secs_f64(), w[1]);
+                if let Some(s) = m.veiled() { println!("{:7.3} {s}", t0.elapsed().as_secs_f64()); }
             }
             "mem" => { mem(&mut m, c[3..].trim()); if std::env::var_os("TINYDROID_GC_COUNT").is_some() { print!("{}", m.vm.gc_report()); } }
             "io" => println!("{:7.3} {}{}", t0.elapsed().as_secs_f64(), wrote(), disk::report(f(1).max(12.) as usize)),

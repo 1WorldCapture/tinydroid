@@ -157,6 +157,25 @@ class Page:
             if k & 15 == 2: seen = b[:2] != b'\0\0'
             if k & 15 != 1 and k & 128 and seen: self.say('ok'); return time.time() - a
         return t
+    def shows(self, x, y, want, t=8):
+        """Does somebody at the page see this colour there within so many seconds?"""
+        end, m = time.time() + t, b''
+        while (left := end - time.time()) > 0 and select.select([self.s], [], [], left)[0]:
+            k, n = self.get(2); b = self.get(n if n < 126 else int.from_bytes(self.get(2 if n == 126 else 8), 'big'))
+            if k & 15 not in (0, 2): continue
+            m += b
+            if not k & 128: continue
+            b, m = m, b''
+            if b[:2] == b'\0\0': continue
+            # where the piece lies, then its rows as runs: a number and one colour, or with the highest bit a number and that many colours
+            self.say('ok'); _, _, l, u, w, h = struct.unpack('<6H', b[:12]); d = memoryview(b[12:]).cast('I'); i = 0
+            for r in range(u, u + h):
+                q = l
+                while q < l + w:
+                    n = d[i] & 0xffff if d[i] >> 31 else d[i]
+                    if r == y and q <= x < q + n and d[i + 1 + (x - q if d[i] >> 31 else 0)].to_bytes(4, 'little')[:3] == bytes(want): return True
+                    i += 1 + (n if d[i] >> 31 else 1); q += n
+        return False
 def quiet(d):
     """A device at rest sleeps, and nobody has to wait until something else would have moved: not whoever sends a command, after which nothing more comes, and no finger on the page"""
     with d.away():
@@ -310,14 +329,18 @@ def pictures(d):
     """Windows that nobody may take a picture of are black, and what lies above them is not"""
     M, G, B = (255, 0, 255), (0, 255, 0), (0, 0, 0)
     d.open(DEV, cls='id.tinydroid.dev.Main\\$Secret'); time.sleep(.5); w, h, at = d.picture(); d.eq('screencap: a secret window', [at(x, y) for x, y in ((360, 640), (100, 1200), (700, 400))], [B] * 3)
+    why = lambda: d.out('logcat -d -v raw -s screencap'); d.like('logcat says why it is black', r'Main\$Secret.* forbids pictures', why())
     d.sh('screencap -p /sdcard/s.png; screencap /sdcard/s.raw'); b = d.raw('exec-out', 'cat /sdcard/s.raw').stdout; d.ok('screencap to a file, too', len(b) == 16 + w * h * 4 and bytes(M) not in b[16 + w * 4 * 400:][:w * 4 * 200], len(b))
     d.sh('input keyevent BACK'); d.ok('it is not secret any more', d.until(lambda: d.picture()[2](360, 640) == M, 5), d.picture()[2](360, 640))
+    d.out('logcat -c'); d.picture(); d.eq('and nothing is said about it', why(), '')
     d.open(DEV, '--ez dialog true', cls='id.tinydroid.dev.Main\\$Secret'); d.ok('a dialog above it', d.until(lambda: (lambda at: at(360, 640) == G and at(100, 1200) == B)(d.picture()[2]), 5), [d.picture()[2](*p) for p in ((360, 640), (100, 1200))])
     f = f'{d.dir}/s.png'
     with d.away(): r = subprocess.run([*d.args[:3], '--data', d.dir + '/script', '--no-adb', APK['dev'], '--app', APK['rel'], '--open', '/data/app/base.apk intent:#Intent;component=id.tinydroid.dev/.Main%24Secret;end', '--script', f'wait 1500; shot {f}'], capture_output=True, text=True, timeout=60)
     import zlib; b = open(f, 'rb').read() if os.path.exists(f) else b''; i, z = 8, b''
     while i < len(b): n = int.from_bytes(b[i:i + 4], 'big'); z += b[i + 8:i + 8 + n] if b[i + 4:i + 8] == b'IDAT' else b''; i += 12 + n
-    z = zlib.decompress(z) if z else b''; n = len(z) // h if z else 0; d.ok('the script command shot, too', z and z[n * 600 + 1:n * 601] == b'\0\0\0\xff' * w, (r.returncode, r.stdout[-400:], r.stderr[-400:]))
+    z = zlib.decompress(z) if z else b''; n = len(z) // h if z else 0; d.ok('the script command shot, too', z and z[n * 600 + 1:n * 601] == b'\0\0\0\xff' * w, (r.returncode, r.stdout[-400:], r.stderr[-400:])); d.like('it says why, too', r'Main\$Secret.* forbids pictures', r.stdout)
+    with d.away():
+        d.go('--serve', str(d.port + 1)); d.open(DEV, cls='id.tinydroid.dev.Main\\$Secret'); p = Page(d.port + 1); d.ok('whoever sits at the page sees the secret window', p.shows(360, 640, M)); d.eq('while it is black for screencap', d.picture()[2](360, 640), B); p.s.close(); d.p.terminate(); d.p.wait()
 
 def network(d):
     """Where the computer is for an app, `adb reverse` and `adb forward`"""
