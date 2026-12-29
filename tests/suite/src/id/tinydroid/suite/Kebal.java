@@ -195,9 +195,10 @@ final class Kebal {
         s.test("absurd sizes in native code", () -> eq(besar(), 0));
         s.test("descriptors used wrongly", () -> eq(pipa(), 0));
         s.test("a descriptor outlives its owner for a while", () -> {
-            File f = new File(s.getFilesDir(), "sisa"); Suite.write(f, "sisa"); byte[] b = new byte[4]; FileDescriptor d = pinjam(f), e = pinjam(f);
+            File f = new File(s.getFilesDir(), "sisa"); Suite.write(f, "sisa"); byte[] b = new byte[4]; long t = android.os.SystemClock.elapsedRealtime(); FileDescriptor d = pinjam(f), e = pinjam(f);
             for (int k = 0; k < 4; k++) { Runtime.getRuntime().gc(); Thread.sleep(30); }
-            for (FileDescriptor x : new FileDescriptor[] { d, e }) { eq(android.system.Os.pread(x, b, 0, 4, 0), 4); eq(new String(b), "sisa"); }
+            // (the while is 300 ms at least. For a computer that needed longer to come here it may be over)
+            try { for (FileDescriptor x : new FileDescriptor[] { d, e }) { eq(android.system.Os.pread(x, b, 0, 4, 0), 4); eq(new String(b), "sisa"); } } catch (android.system.ErrnoException x) { if (android.os.SystemClock.elapsedRealtime() - t < 300) throw x; }
             // it is closed all the same some time later, or at once for somebody who asks for that
             for (int k = 0; (d.valid() || e.valid()) && k < 400; k++) Thread.sleep(40);
             eq(d.valid() || e.valid(), false); d = pinjam(f); Runtime.getRuntime().gc(); System.runFinalization(); eq(d.valid(), false); f.delete();
