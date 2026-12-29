@@ -52,7 +52,7 @@ class Sistem {
             java.util.List<android.content.pm.ResolveInfo> l = s.getPackageManager().queryIntentActivities(web, android.content.pm.PackageManager.GET_RESOLVED_FILTER | android.content.pm.PackageManager.MATCH_ALL); eq(l.size(), 1);
             eq(l.get(0).filter.hasAction("android.intent.action.VIEW") && l.get(0).filter.hasCategory("android.intent.category.BROWSABLE") && l.get(0).filter.hasDataScheme("https") && l.get(0).filter.hasDataScheme("http") && l.get(0).filter.countDataAuthorities() == 0, true);
             eq(s.getPackageManager().getPackageInfo(l.get(0).activityInfo.packageName, android.content.pm.PackageManager.GET_SIGNATURES).signatures.length, 1);
-            eq(p.activities[0].name, Suite.class.getName()); eq(p.activities.length, 28); eq(Arrays.asList(p.requestedPermissions).contains("android.permission.INTERNET"), true);
+            eq(p.activities[0].name, Suite.class.getName()); eq(p.activities.length, 29); eq(Arrays.asList(p.requestedPermissions).contains("android.permission.INTERNET"), true);
         });
         s.test("names of resources, and the number of the device", () -> {
             android.content.res.Resources r = s.getResources(); String p = s.getPackageName(); int k = R.drawable.tanda;
@@ -150,7 +150,7 @@ class Sistem {
             eq(Giat.said.poll(300, java.util.concurrent.TimeUnit.MILLISECONDS), null); s.getContentResolver().notifyChange(android.net.Uri.withAppendedPath(u, "7"), null);
             eq(Giat.said.poll(5, java.util.concurrent.TimeUnit.SECONDS), "start 23 null " + u + "/7");
             // and one that has a moment to wait does not wait for others
-            long t = android.os.SystemClock.elapsedRealtime(); j.schedule(new JobInfo.Builder(24, new ComponentName(s, Giat.class)).setMinimumLatency(200).build()); eq(Giat.said.poll(5, java.util.concurrent.TimeUnit.SECONDS), "start 24 null"); t = android.os.SystemClock.elapsedRealtime() - t; eq(t >= 200 && t < 4000, true);
+            long t = android.os.SystemClock.elapsedRealtime(); j.schedule(new JobInfo.Builder(24, new ComponentName(s, Giat.class)).setMinimumLatency(200).build()); eq(Giat.said.poll(5, java.util.concurrent.TimeUnit.SECONDS), "start 24 null"); t = android.os.SystemClock.elapsedRealtime() - t; if (t < 200 || t >= 4000) throw new AssertionError(t + " ms");
         });
         s.test("a service in the foreground", () -> {
             android.app.NotificationManager n = s.getSystemService(android.app.NotificationManager.class); n.createNotificationChannel(new android.app.NotificationChannel("depan", "Depan", 2)); n.cancelAll();
