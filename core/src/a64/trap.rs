@@ -13,7 +13,8 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 pub struct Regs { pub gp: [u64; 16], pub ip: u64, pub flags: u64, pub xmm: *const [u64; 2] }
 #[cfg(target_arch = "x86_64")]
 impl Regs {
-    fn sp(&self) -> u64 { self.gp[4] }
+    pub(super) fn sp(&self) -> u64 { self.gp[4] }
+    pub(super) fn vector(&self, k: usize) -> *const [u64; 2] { self.xmm.wrapping_add(k) }
     /// Go on in `tinydroid_land` with this stack
     fn land(&mut self, sp: u64) { self.gp[4] = sp; self.gp[0] = FELL; self.ip = tinydroid_land as usize as u64; self.flags &= !0x400; }
 }
@@ -21,7 +22,8 @@ impl Regs {
 pub struct Regs { pub gp: [u64; 31], pub sp: u64, pub ip: u64, pub flags: u64, pub v: *mut [u64; 2] }
 #[cfg(target_arch = "aarch64")]
 impl Regs {
-    fn sp(&self) -> u64 { self.sp }
+    pub(super) fn sp(&self) -> u64 { self.sp }
+    pub(super) fn vector(&self, k: usize) -> *const [u64; 2] { self.v.wrapping_add(k) }
     /// (the two bits say that a jump has just been made, which only certain instructions may follow)
     fn land(&mut self, sp: u64) { self.sp = sp; self.gp[0] = FELL; self.ip = tinydroid_land as usize as u64; self.flags &= !0xc00; }
 }
@@ -32,11 +34,11 @@ macro_rules! plain { ($($f:tt)*) => { extern "sysv64" $($f)* } }
 macro_rules! plain { ($($f:tt)*) => { extern "C" $($f)* } }
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 pub(super) use plain;
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use super::jit::{me, HANDS};
-#[cfg(not(target_arch = "x86_64"))]
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
 const HANDS: usize = 1;
-#[cfg(not(target_arch = "x86_64"))]
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn me() -> usize { 0 }
 /// A place of its own for each thread that runs native code: its number as a hand. Tests run side by side, each one with a first hand of its own.
 #[cfg(not(test))]
@@ -210,7 +212,6 @@ pub fn catch<T>(f: impl FnOnce() -> T) -> Option<T> { Some(f()) }
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 pub fn fault(r: &mut Regs, a: u64) -> bool {
     let me = mine();
-    #[cfg(target_arch = "x86_64")]
     if super::jit::fault(r) { AT[me].store(a, Relaxed); return true; }
     let l = LAND[me].load(Relaxed);
     // another thread has another stack

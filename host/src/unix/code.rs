@@ -1,6 +1,5 @@
 //! Memory for translated code on Linux (jit in the core), and what faults have to do with it.
 //! It needs nothing but the C library, so that tests and examples of the core can use this file, too.
-#[cfg(target_arch = "x86_64")]
 pub use made::*;
 use tinydroid_core::a64::trap;
 use std::ffi::{c_int, c_void};
@@ -48,12 +47,15 @@ pub unsafe fn resume(ctx: *mut c_void, a: usize) -> bool {
     true
 }
 
-/// Where translated code lies, for the processors that there is a translator for
-#[cfg(target_arch = "x86_64")]
+/// Where translated code lies
 mod made {
 use super::catch;
 use tinydroid_core::a64::jit;
+#[cfg(target_arch = "x86_64")]
 use tinydroid_core::gl::jit::{provide as shaders, ROOM};
+// (shaders are not translated on ARM64)
+#[cfg(not(target_arch = "x86_64"))]
+const ROOM: usize = 0;
 use std::ffi::{c_char, c_int, c_void};
 extern "C" {
     fn mmap(a: *mut c_void, n: usize, p: c_int, f: c_int, fd: c_int, o: i64) -> *mut c_void;
@@ -91,12 +93,30 @@ pub fn provide(len: usize, less: bool, near: usize) -> Result<(), &'static str> 
         RW = rw as usize;
         catch(8);
         catch(7);
+        // an instruction that this processor does not have
+        #[cfg(target_arch = "aarch64")]
+        catch(4);
         jit::provide(jit::Space { rw: rw as usize, rx: rx as usize, len, drop: drop_, traps: true }, less);
+        #[cfg(target_arch = "x86_64")]
         shaders(rw as usize + len, rx as usize + len, ROOM);
     }
     Ok(())
 }
+}
 // ---- the same for code made from Java (dj in the core), in a place of its own ----
+#[cfg(target_arch = "x86_64")]
+pub use java::*;
+#[cfg(target_arch = "x86_64")]
+mod java {
+use std::ffi::{c_char, c_int, c_void};
+extern "C" {
+    fn mmap(a: *mut c_void, n: usize, p: c_int, f: c_int, fd: c_int, o: i64) -> *mut c_void;
+    fn madvise(a: *mut c_void, n: usize, k: c_int) -> c_int;
+    fn ftruncate(fd: c_int, n: i64) -> c_int;
+    fn fallocate(fd: c_int, mode: c_int, o: i64, n: i64) -> c_int;
+    fn memfd_create(name: *const c_char, flags: u32) -> c_int;
+    fn close(fd: c_int) -> c_int;
+}
 static mut DFD: c_int = -1;
 static mut DRW: usize = 0;
 fn ddrop(a: usize, n: usize, all: bool) {

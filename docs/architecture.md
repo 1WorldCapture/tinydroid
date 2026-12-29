@@ -102,7 +102,7 @@ To find mistakes, a development build knows these variables:
 
 ### Interpreter and translator
 
-All code starts in the interpreter (`cpu.rs`, `simd.rs`, `fast.rs`). In a browser and on processors other than x86-64 it stays there. On x86-64, what runs often is translated (`core/src/a64/jit/`):
+All code starts in the interpreter (`cpu.rs`, `simd.rs`, `fast.rs`). In a browser it stays there. What runs often is translated (`core/src/a64/jit/`), into code for x86-64 or, much simpler, for ARM64 itself: there an instruction stays as it is but for the numbers of its registers (`gen_arm.rs`), and most of what follows is about x86-64:
 
 - A unit is a group of blocks that have been passed through before, at most 384 instructions, so that a loop does not leave the processor registers. Condition flags are computed only if somebody reads them. Targets that are known only at run time are looked up in a table without leaving translated code. An instruction that has no translation calls its function in the interpreter.
 - "Often" begins at 60 times and doubles with every 256 KB of code, up to 480. The space is a ring of 3 MB (64 MB for games); when it is full, the oldest 384 KB go, and what is still in use soon comes back.

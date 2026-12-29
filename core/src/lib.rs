@@ -21,9 +21,9 @@ pub mod dj;
 pub mod fw;
 pub mod gfx;
 pub mod ghost;
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 pub mod hands;
-#[cfg(not(target_arch = "x86_64"))]
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[path = "onehand.rs"]
 pub mod hands;
 pub mod facts;

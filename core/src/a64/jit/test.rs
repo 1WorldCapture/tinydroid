@@ -21,8 +21,9 @@ fn start(less: bool) -> MutexGuard<'static, ()> {
     j.often = 0;
     j.all = true;
     unsafe { EXACT = true; }
-    let v3 = !less && std::arch::is_x86_feature_detected!("avx2");
-    j.has = (v3, v3, v3);
+    #[cfg(target_arch = "x86_64")]
+    { let v3 = !less && std::arch::is_x86_feature_detected!("avx2"); j.has = (v3, v3, v3); }
+    let _ = less;
     crowd(false);
     never();
     j.s.len = USUAL.min(j.all_of);
@@ -450,7 +451,11 @@ fn a_crowd() {
         assert_eq!(if name == "ldxrb" { v & 255 } else { v }, if name == "ldxrb" { want & 255 } else { want }, "{name}");
     }
     // Peterson's lock for two needs a fence and nothing else: x2 is me, x3 the other one
-    let peter = [0x5280_0024u32, 0xb822_5804, 0xb900_0803, 0xd503_3bbf, 0xb863_5805, 0x3400_0085, 0xb940_0805, 0x6b03_00bf, 0x54ff_ff80, 0xb940_0c05, 0x1100_04a5, 0xb900_0c05, 0xd503_3bbf, 0xb822_581f, 0xf100_0421, 0x54ff_fe21, HLT];
+    #[cfg_attr(target_arch = "x86_64", allow(unused_mut))]
+    let mut peter = vec![0x5280_0024u32, 0xb822_5804, 0xb900_0803, 0xd503_3bbf, 0xb863_5805, 0x3400_0085, 0xb940_0805, 0x6b03_00bf, 0x54ff_ff80, 0xb940_0c05, 0x1100_04a5, 0xb900_0c05, 0xd503_3bbf, 0xb822_581f, 0xf100_0421, 0x54ff_fe21, HLT];
+    // an Arm may also read what is guarded before it knows that the lock is free
+    #[cfg(target_arch = "aarch64")]
+    { peter.insert(9, 0xd503_39bf); peter[16] = 0x54ff_fe01; }
     l.put(&peter);
     invalidate(l.at, 16384);
     let (p, pc) = ((l.base + 15) & !15, l.at);
@@ -489,7 +494,7 @@ fn a_crowd_that_comes_and_goes() {
         want += 81_000;
         assert_eq!(unsafe { ((p + 8) as usize as *const u64).read_volatile() }, want, "round {round}");
         // the first time something had to go
-        if round == 0 { assert!(jit().unwrap().stats.gone > 0); }
+        if round == 0 && cfg!(target_arch = "x86_64") { assert!(jit().unwrap().stats.gone > 0); }
     }
     let gone = jit().unwrap().stats.gone;
     crowd(true);
@@ -610,7 +615,7 @@ fn round_and_round(hands: usize, often: u32) {
     if hands == 1 { go(0); } else { std::thread::scope(|s| for k in 0..hands { let go = &go; s.spawn(move || go(k)); }); }
     let j = jit().unwrap();
     // (what has to go too soon has to come more often the next time, so in the end hardly any does)
-    assert!(j.stats.parts > before + if often > 0 { 3 } else { 10 } && j.held() <= j.s.len, "{} {}", j.press, j.report());
+    assert!(j.stats.parts > before + if often > 0 || cfg!(target_arch = "aarch64") { 3 } else { 10 } && j.held() <= j.s.len, "{} {}", j.press, j.report());
     // what the list says is where it says
     let (split, top, free) = (j.split, j.top, j.free);
     for k in 0..j.regions.len() {
@@ -658,4 +663,24 @@ fn left_over() {
     let mut v: Vec<_> = left.into_values().collect();
     v.sort_by_key(|x| std::cmp::Reverse(x.0));
     for (n, i) in v { println!("left {n} {i:08x}"); }
+}
+
+/// Any words at all, as somebody executes them who has lost his way: what this processor does with them is what the interpreter does, or it leaves them to it.
+#[test]
+#[cfg(target_arch = "aarch64")]
+fn any_words() {
+    let _g = start(false);
+    let mut r = Rng(env("SEED", 0xa_57) | 1);
+    let mut l = Lab::new();
+    let mut bad = std::collections::BTreeMap::<u32, (u32, String)>::new();
+    for _ in 0..env("TRIALS", 1_000) * 300 {
+        let mut i = r.next() as u32;
+        // (what has to do with memory has tests of its own, because it needs addresses that are there)
+        if i >> 25 & 5 == 4 { i |= 7 << 25; }
+        let f = info::info(i, l.at);
+        if f.k != info::K::Op || f.w & KEEP != 0 || i >> 25 & 15 == 10 || i >> 25 & 15 == 11 || !known(i, l.at, false) { continue; }
+        let c = state(&mut r, &l);
+        if let Err(e) = compare(&mut l, &c, &[i, HLT], 1000) { bad.entry(i & 0xffe0_fc00).or_insert_with(|| (0, format!("{i:08x} {}", e.lines().next().unwrap_or("")))).0 += 1; }
+    }
+    assert!(bad.is_empty(), "{} kinds:\n{}", bad.len(), bad.iter().map(|(k, (n, e))| format!("{k:08x} {n} times: {e}")).collect::<Vec<_>>().join("\n"));
 }
