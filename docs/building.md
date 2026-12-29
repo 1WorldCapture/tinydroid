@@ -83,7 +83,7 @@ Behind the address of the page, `?level=2` puts every message into its log, and 
 
 Both need `tools/dev/java.sh` before. They build the program without the test switches, start a development build once to make the index of all classes, and pack the program with the image, `LICENSE` and `NOTICE`. Beside the package they put `openjdk-classes-src.tar.gz`, the source code of the classes in the image that come from OpenJDK (`tools/licences.sh`). The GPL wants it offered at the same place, so it has to go wherever the package goes. A program from these scripts also has the Java part in it, so that it can repair the `image/` of another version when somebody updates by copying only the program (`host/src/own.rs`).
 
-Before you give a package to others, read the next section and [NOTICE](../NOTICE).
+Before you give a package to others, read the next section, [NOTICE](../NOTICE) and the [license](../LICENSE), which does not allow business use.
 
 ## The system image
 
