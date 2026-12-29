@@ -148,7 +148,7 @@ public class Home extends Activity {
         asked = Apps.tongues();
         new Thread(() -> { for (String f : l) Apps.add(f); h.post(this::reload); }, "names").start();
     }
-    void open(Apps.App a) { startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(a.pkg, a.main)); }
+    void open(Apps.App a) { startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(a.pkg, a.main).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)); }
     static boolean own(Apps.App a) { return a.file.equals("/files") || a.file.equals("/settings"); }
     void menu(Apps.App a) {
         if (own(a)) { open(a); return; }
