@@ -213,6 +213,11 @@ class Platform {
             BufferedReader q = new BufferedReader(new InputStreamReader(new ByteArrayInputStream(odd), "UTF-8")); eq(q.readLine(), "a\ufffdb\ufffdc\ufffd\ufffdd\ufffd"); eq(new String(odd, "UTF-8"), "a\ufffdb\ufffdc\ufffd\ufffdd\ufffd");
             try { java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(odd)); eq("no error", ""); } catch (java.nio.charset.MalformedInputException e) { eq(e.getInputLength(), 1); } eq(java.nio.charset.Charset.availableCharsets().containsKey("windows-1251"), true);
         });
+        // a phone asks ICU, to which capitals, "-" and "_" are all the same in such a name
+        s.test("encodings whose names are written in another way", () -> {
+            for (String[] x : new String[][] { { "EUC_JP", "EUC-JP" }, { "SHIFT-JIS", "Shift_JIS" }, { "windows1251", "windows-1251" }, { "koi8_r", "KOI8-R" }, { "iso8859-15", "ISO-8859-15" }, { "UTF_8", "UTF-8" } }) eq(java.nio.charset.Charset.forName(x[0]).name(), x[1]);
+            eq(new String(new byte[] { (byte) 0xa4, (byte) 0xa2 }, "EUC_JP"), "\u3042"); eq(java.nio.charset.Charset.isSupported("EUC_JPN"), false);
+        });
         s.test("an open file by its number", () -> {
             File f = new File(s.getCacheDir(), "number.txt"); Files.write(f.toPath(), "notes".getBytes());
             try (android.os.ParcelFileDescriptor d = android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY)) {
