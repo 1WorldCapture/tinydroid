@@ -40,13 +40,15 @@ If something goes wrong
 - The log is storage\tinydroid.log. It can contain names of apps and addresses
   of web pages.
 - Periksa.cmd tries all parts on this computer in about two minutes and writes
-  storage\check.txt. That file contains no personal data.
+  storage\check.txt. That file contains no personal data. It needs the file
+  tinydroid-v...-check.zip from the download page, unpacked into this folder.
 - If a game has a wrong picture, let the processor draw OpenGL (in Settings).
 - If an app stops by itself, try "tinydroid.exe --no-jit" or
   "tinydroid.exe --no-pack".
 
 All options: tinydroid.exe --help
 More: https://github.com/zhinea/tinydroid
+Free for personal use. Business use needs a paid license: fadla@biome.id
 Licences: LICENSE.txt, NOTICE.txt and image\NOTICE.txt
 
 Android is a trademark of Google LLC. Tinydroid is an independent project and
@@ -97,7 +99,8 @@ Kalau ada masalah
 - Catatannya ada di storage\tinydroid.log. Isinya bisa memuat nama aplikasi dan
   alamat halaman web.
 - Periksa.cmd mencoba semua bagian di komputer ini dalam kira-kira dua menit
-  dan menulis storage\check.txt. Tidak ada data pribadi di dalamnya.
+  dan menulis storage\check.txt. Tidak ada data pribadi di dalamnya. Untuk itu
+  perlu tinydroid-v...-check.zip dari halaman unduhan, diekstrak ke folder ini.
 - Kalau gambar game salah, biarkan prosesor yang menggambar OpenGL (di
   Setelan).
 - Kalau aplikasi berhenti sendiri, coba "tinydroid.exe --no-jit" atau
@@ -105,6 +108,8 @@ Kalau ada masalah
 
 Semua opsi: tinydroid.exe --help
 Selengkapnya: https://github.com/zhinea/tinydroid
+Gratis untuk pemakaian pribadi. Pemakaian bisnis perlu lisensi berbayar:
+fadla@biome.id
 Lisensi: LICENSE.txt, NOTICE.txt, dan image\NOTICE.txt
 
 Android adalah merek dagang Google LLC. Tinydroid adalah proyek independen dan
