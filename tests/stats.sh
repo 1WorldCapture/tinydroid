@@ -151,7 +151,7 @@ home "wait 2500"; ok "the next day has a message, too, and names the graphics ca
 crash crash gl --gl gpu; G=$(sed -n 's/.*the graphics card draws: \(.*\) ([^()]*), .*/\1/p' $T/log | head -1 | tr -c 'A-Za-z0-9._$:<>+\n-' ' ' | xargs)
 if [ -n "$G" ]; then ok "the card has the name that its driver gives it" "[ \"\$(sed -n 2p $TALLY | cut -f6), \$(tail -1 $TALLY | cut -f8)\" = \"$G, $G\" ]"; else echo "no driver for a graphics card here: its name was not tried"; fi
 # ---- the settings, on a screen that shows all of them at once (they are the second one on the home screen) ----
-rows() { home "wait 300; tap 276 693; wait 700; $1" --size 720x4600; }
+rows() { home "wait 300; tap 276 693; wait 700; $1" --size 720x8000; }
 rows views; ROW=$(at '(Send statistics)') LINK=$(at 'What is sent, and how'); rows "tap $LINK; tap $ROW; wait 300"; ok "the settings have the link" "url"
 ok "off there, and what waits is gone" "[ \"\$(grep ^stats $P)\" = stats=0 ] && [ ! -e $TALLY ]"
 rows "tap $ROW; wait 300"; ok "on again there, with another number" "grep -qxE 'stats=[0-9a-f-]{36}' $P && ! grep -q $ID $P && grep -qx stats-told=2 $P"

@@ -52,6 +52,7 @@ public class Settings extends Activity {
         t = text(tr("In game mode RAM has no limit, and there are 60 frames per second unless something else is chosen above. All of this ends when the game is closed."), 13, 0xff5b6b8a, "sans-serif");
         t.setPadding(dp(20), 0, dp(20), dp(8));
         l.addView(t);
+        row(l, tr("Keys for games"), tr("What the keys of the keyboard touch in a game, for each app."), false, null, () -> startActivity(new android.content.Intent().setClassName("android", "tinydroid.KeyPage")));
         section(l, tr("Processor"));
         row(l, tr("Several cores at once"), tr("Apps that have a lot to compute use up to four cores and are done sooner. Turn this off if an app has problems with it. Applies from the next app you open."), false, Prefs::many, () -> Prefs.many(!Prefs.many()));
         section(l, tr("Game graphics (OpenGL)"));
@@ -74,7 +75,7 @@ public class Settings extends Activity {
         if (Stats.can()) {
             section(l, tr("Statistics"));
             row(l, tr("Send statistics"), tr("Once a day: how well Tinydroid ran, which apps crashed, and what kind of computer it runs on."), false, Stats::on, () -> Stats.on(!Stats.on()));
-            l.addView(Home.more(this, 20));
+            cur.addView(Home.more(this, 20));
         }
         // a device in a browser has no disk
         long[] w = Prefs.written();
@@ -88,7 +89,15 @@ public class Settings extends Activity {
         setContentView(root);
     }
     private static String size(long n) { return String.format(Locale.getDefault(), n < 10 << 20 ? "%.1f MB" : "%.0f MB", n / 1048576f); }
-    private void section(LinearLayout l, String s) { TextView t = text(s, 14, Browse.BLUE, "sans-serif-medium"); t.setPadding(dp(20), dp(16), dp(20), dp(4)); l.addView(t); }
+    /** Material 3 style: a label, then one rounded card holding the rows below it. */
+    private LinearLayout cur;
+    private void section(LinearLayout l, String s) {
+        TextView t = text(s, 14, Browse.BLUE, "sans-serif-medium"); t.setPadding(dp(28), dp(20), dp(28), dp(8)); l.addView(t);
+        GradientDrawable g = new GradientDrawable(); g.setColor(Browse.LIGHT); g.setCornerRadius(dp(24));
+        cur = new LinearLayout(this); cur.setOrientation(LinearLayout.VERTICAL); cur.setBackground(g); cur.setPadding(0, dp(6), 0, dp(6));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2); p.setMargins(dp(12), 0, dp(12), 0);
+        l.addView(cur, p);
+    }
     private interface Is { boolean on(); }
     /** A line to tap: a circle for one of several, a square for on and off. */
     private void row(LinearLayout l, String name, String about, boolean one, Is is, Runnable set) {
@@ -117,7 +126,7 @@ public class Settings extends Activity {
         if (is != null) { marks.add(m::invalidate); r.addView(m, new LinearLayout.LayoutParams(dp(40), dp(40))); }
         r.setContentDescription(name);
         r.setOnClickListener(v -> { set.run(); for (Runnable q : marks) q.run(); });
-        l.addView(r);
+        (cur != null ? cur : l).addView(r);
     }
 
     /** Something that moves all the time at the same speed: whoever looks at it sees the difference. */

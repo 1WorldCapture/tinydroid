@@ -25,7 +25,9 @@ pub struct Robot<'a>(&'a mut Machine);
 impl Machine { pub fn robot(&mut self) -> Result<Robot<'_>, String> { match refused(&self.vm) { None => Ok(Robot(self)), Some(e) => Err(e) } } }
 impl Robot<'_> {
     pub fn touch(&mut self, action: i32, x: f32, y: f32) { self.0.touch(action, x, y) }
-    pub fn key(&mut self, action: i32, code: i32) { self.0.key(action, code, 0) }
+    pub fn key(&mut self, action: i32, code: i32) { self.0.stroke(action, code, 0) }
+    /// As if somebody at the window had pressed it, with what this key does in the app: for the tests of that
+    pub fn board(&mut self, action: i32, code: i32, meta: i32) { self.0.key(action, code, meta) }
     pub fn text(&mut self, s: &str) { self.0.text(s) }
     pub fn compose(&mut self, s: &str) { self.0.compose(s) }
     /// Ask the Java side for something about the views of the app
