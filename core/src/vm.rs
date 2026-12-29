@@ -179,6 +179,9 @@ pub struct Thread {
     pub wake_at: u64,
     pub wseq: u64,
     pub signaled: bool,
+    /// Parked for a lock of java.util.concurrent: once that is given back it goes next (`handed`). And what it was parked at the last time, only to compare: it may be gone
+    pub queued: bool,
+    pub parked: Ref,
     pub nstate: u32,
     pub saved: u32,
     pub interrupted: bool,
@@ -942,7 +945,7 @@ impl Vm {
             if t.wait == Wait::Monitor(r) { t.wait = Wait::None; if best == 0 || strict && t.vrt < least { (best, least) = (t.id, t.vrt); } if t.id == self.main_tid { main = true; } }
             if t.wait == Wait::Cond(r) { waiters = true; }
         }
-        if self.next == 0 { self.next = best; }
+        if best != 0 { self.handed(best); }
         if main { self.woke(self.main_tid); }
         if !waiters {
             self.monitors.remove(&r);
@@ -998,7 +1001,7 @@ impl Vm {
         let t = self.room.pop().unwrap();
         unsafe { t.write(Thread {
             dying: false, id, peer: 0, stack: alloc_words(STACK0), cap: STACK0, fp: 0, sp: HDR, ret: 0, ret_ref: false, exc: 0,
-            held: false, wait: Wait::None, wake_at: u64::MAX, wseq: 0, signaled: false, nstate: 0, saved: 0, interrupted: false, permit: false,
+            held: false, wait: Wait::None, wake_at: u64::MAX, wseq: 0, signaled: false, queued: false, parked: 0, nstate: 0, saved: 0, interrupted: false, permit: false,
             dead: false, nice: 0, vrt: 0, far: 0, slept: true, name: name.to_string(), insns: 0, ns: 0, result: None, host: false, fresh: true, out: false, on: 0, realm: 0,
         }) }
         let t = Slot(t);
@@ -1080,7 +1083,7 @@ impl Vm {
             // (whoever was to have the next turn has it after that)
             if strict && front == 0 && self.tidy(now) { self.gc(false); if self.next == 0 { self.next = hint; } now = self.host.now(); continue; }
             let (mut loud, mut noisy, mut soon) = (0, u64::MAX, u64::MAX);
-            let (lead, ahead, rest) = self.lead(front);
+            let (lead, ahead, rest) = if std::mem::take(&mut self.fr.give) { (0, false, 0) } else { self.lead(front) };
             // a few in a row at most: two threads that keep waking each other are not alone
             if hint != 0 && lead == 0 && front == 0 && self.hints < 6 && self.threads.get(hint as usize).map_or(false, |t| t.as_ref().map_or(false, |t| !t.dead && !t.held && !t.out && t.on == 0 && t.wait == Wait::None)) { pick = hint; self.hints += 1; } else {
                 if lead == 0 { self.hints = 0; }

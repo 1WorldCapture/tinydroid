@@ -82,8 +82,8 @@ static int split(char *me, char **e) {
         // (the second time this side keeps what the other one reads. That one sees the end all the same)
         close(p[0]); if (!i) close(far); close(q[1]); close(shut); OK(write(p[1], "wxyz", 4) == 4); close(p[1]); all = 0; while ((n = read(q[0], b + all, 100)) > 0) all += n; close(q[0]); OK(all == 4 && b[0] == ('w' ^ 1) && b[3] == ('z' ^ 1)); OK(waitpid(-1, &st, 0) == pid && st == 6 << 8); if (i) close(far);
     }
-    // and one that writes hears that nobody reads any more, though this side could write there as well
-    OK(pipe(p) == 0); char *y[] = { me, "ribut", 0 }; pid = fork(); if (pid == 0) { dup2(p[1], 1); dup2(p[1], 2); close(p[0]); execve(y[0], y, e); _exit(1); } OK(read(p[0], b, 300) == 300); close(p[0]); OK(waitpid(pid, &st, 0) == pid && st == 13);
+    // and one that writes on and on hears that nobody reads any more, though this side could write there as well
+    OK(pipe(p) == 0); char *y[] = { me, "ribut", "on", 0 }; pid = fork(); if (pid == 0) { dup2(p[1], 1); dup2(p[1], 2); close(p[0]); execve(y[0], y, e); _exit(1); } OK(read(p[0], b, 300) == 300); close(p[0]); OK(waitpid(pid, &st, 0) == pid && st == 13); y[2] = 0;
     // unless it does not want to hear that, which it has from whoever has started it
     signal(13, (void (*)(int))1); OK(pipe(q) == 0); pid = fork(); if (pid == 0) { dup2(q[1], 1); dup2(q[1], 2); close(q[0]); execve(y[0], y, e); _exit(1); } OK(read(q[0], b, 300) == 300); close(q[0]); OK(waitpid(pid, &st, 0) == pid && st == 7 << 8); signal(13, (void (*)(int))0); close(q[1]); close(p[1]);
     // one that falls
@@ -185,7 +185,8 @@ static int run(int n, char **a, char **e) {
         char s[300]; snprintf(s, 300, "%s x", a[0]); void *p = popen(s, "r"); if (!p || !fgets(s, 300, p) || s[0] != '2' || s[2] != 'x') return 3; return pclose(p) == 42 << 8 ? 5 : 4;
     }
     // much on the error output, whoever reads that
-    if (n > 1 && !strcmp(a[1], "ribut")) { char b[1000]; for (int i = 0; i < 1000; i++) b[i] = 'e'; for (int i = 0; i < 400; i++) write(2, b, 1000); write(1, "sudah", 5); return 7; }
+    // (what it has written may be on its way for a while: 400 KB have room there. With one more word it writes far more)
+    if (n > 1 && !strcmp(a[1], "ribut")) { char b[1000]; for (int i = 0; i < 1000; i++) b[i] = 'e'; for (int i = 0; i < (n > 2 ? 100000 : 400); i++) write(2, b, 1000); write(1, "sudah", 5); return 7; }
     long t[2]; void *r[2]; for (long i = 0; i < 2; i++) pthread_create(t + i, 0, half, (void *)i); for (int i = 0; i < 2; i++) pthread_join(t[i], r + i);
     char d[200]; printf("%d", n); for (int i = 1; i < n; i++) printf("[%s]", a[i]); printf(" %s %s %ld\n", getcwd(d, 200), getenv("NAMA"), (long)r[0] - (long)r[1]);
     return 42;

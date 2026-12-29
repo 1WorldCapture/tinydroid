@@ -202,6 +202,25 @@ public class Uji extends Activity {
             for (int k = 0; k < 60 && Color.blue(p) < 185; k++) { Thread.sleep(50); get(() -> { w.draw(new android.graphics.Canvas(b)); return 0; }); p = b.getPixel(300, 700); }
             is(Color.blue(p) > 185 && Color.red(p) < 40, "color " + Integer.toHexString(p));
         });
+        test("pictures of two pages", () -> {
+            // one never rests, the other one is painted anew only when it gets smaller: that picture waits for its bitmap here while more of the first one arrive
+            js("(()=>{let n=0;const f=()=>{document.body.style.background='rgb('+(n++%200)+',0,0)';if(!globalThis.enough)requestAnimationFrame(f)};f()})()");
+            WebView[] x = new WebView[1];
+            for (int i = 0; i < 5; i++) {
+                int size = 600 - 60 * i;
+                ui(() -> { if (x[0] == null) { x[0] = new WebView(this); x[0].loadData("<body style='background:rgb(0,0,200)'>", "text/html", null); root.addView(x[0], new FrameLayout.LayoutParams(size, size)); } else x[0].setLayoutParams(new FrameLayout.LayoutParams(size, size)); });
+                Thread.sleep(i == 0 ? 1000 : 40);
+                ui(() -> SystemClock.sleep(400));
+                // (as long as there is nothing of this size it shows what it had before)
+                int p = 0; long until = 0;
+                for (int k = 0; k < 200 && (until == 0 || System.nanoTime() < until); k++) {
+                    Thread.sleep(50); p = get(() -> { Bitmap b = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888); android.graphics.Canvas g = new android.graphics.Canvas(b); g.translate(-100, -100); x[0].draw(g); return b.getPixel(4, 4); });
+                    if (until == 0 && Color.blue(p) > 150) until = System.nanoTime() + 300_000_000L;
+                }
+                is(Color.blue(p) > 150 && Color.red(p) < 50, "color " + Integer.toHexString(p) + " at " + size);
+            }
+            ui(() -> { root.removeView(x[0]); x[0].destroy(); }); js("enough=true");
+        });
         test("cookies", () -> { CookieManager m = CookieManager.getInstance(); m.setCookie(base, "dari=app; path=/"); js("1"); eq(js("document.cookie.includes('dari=app')"), "true"); m.removeAllCookies(r -> say("removed " + r)); eq(m.getCookie(base), null); eq(until("removed"), "removed true"); for (int i = 0; i < 40 && !js("document.cookie").equals("\"\""); i++) Thread.sleep(50); eq(js("document.cookie"), "\"\""); m.setCookie(base, "tetap=1; path=/; max-age=999"); m.flush(); });
         test("as high as its page", () -> {
             // in something that scrolls it is measured without a limit, whatever its layout says

@@ -74,6 +74,10 @@ pub fn register(n: &mut Nats) {
                 t.wake_at = now.saturating_add(ns);
             }
             t.nstate = 1;
+            // a semaphore does not say who has it, but whoever comes again for the same one was too late for it
+            let (at, (who, lock)) = (vm.heap.r32(t.peer, vm.k.th_block), vm.parked_at(t.peer));
+            t.queued = lock && (who != 0 || at == t.parked);
+            t.parked = at;
             return Err(Trap::Block(Wait::Park));
         }
         t.wake_at = u64::MAX;

@@ -37,8 +37,10 @@ pub struct Front {
     since: u64,
     /// Who was parked and has the next turn after that. 0: nobody
     pub then: u32,
-    /// Classes of what threads park at, and where in them it says who has it (0: nowhere)
-    owners: [(ClassId, u32); 8],
+    /// The next turn is that of somebody who has waited for a lock (`handed`).
+    pub give: bool,
+    /// Classes of what threads park at, where in them it says who has it (0: nowhere), and whether that is a lock
+    owners: [(ClassId, u32, bool); 8],
     /// ticks of the processor in 1024 ns, and a moment on both clocks (0: not known yet)
     pace: u64, ticks: u64, at: u64,
     /// so many times `late` need not look at the clock, how many that were in a row, and when it did the last time
@@ -92,7 +94,7 @@ impl Vm {
         match wait {
             Wait::Monitor(r) => self.owner(r),
             Wait::Init(c) => self.initing.iter().find(|x| x.0 == c).map_or(0, |x| x.1),
-            Wait::Park => self.parked_at(peer),
+            Wait::Park => self.parked_at(peer).0,
             _ => 0,
         }
     }
@@ -108,26 +110,26 @@ impl Vm {
         }
         (v, false)
     }
-    /// Which thread has what this one (an object) is parked at: a lock of java.util.concurrent, or a task whose result it wants. 0: nobody knows
-    fn parked_at(&mut self, peer: Ref) -> u32 {
-        if peer == 0 { return 0; }
+    /// Which thread has what this one (an object) is parked at: a lock of java.util.concurrent (true), or a task whose result it wants. 0: nobody knows
+    pub fn parked_at(&mut self, peer: Ref) -> (u32, bool) {
+        if peer == 0 { return (0, false); }
         let b = self.heap.r32(peer, self.k.th_block);
-        if b == 0 { return 0; }
+        if b == 0 { return (0, false); }
         let c = self.heap.class_of(b);
         let at = (c & 7) as usize;
         if self.fr.owners[at].0 != c || c == 0 {
-            let (mut s, mut off) = (c, 0);
+            let (mut s, mut off, mut lock) = (c, 0, false);
             while s != NONE {
                 let f = match self.cls(s).desc() { b"Ljava/util/concurrent/locks/AbstractOwnableSynchronizer;" => "exclusiveOwnerThread", b"Ljava/util/concurrent/FutureTask;" => "runner", _ => "" };
-                if !f.is_empty() { off = self.field_off(s, f); break; }
+                if !f.is_empty() { (off, lock) = (self.field_off(s, f), f != "runner"); break; }
                 s = self.cls(s).sup;
             }
-            self.fr.owners[at] = (c, off);
+            self.fr.owners[at] = (c, off, lock);
         }
-        let off = self.fr.owners[at].1;
-        if off == 0 { return 0; }
+        let (_, off, lock) = self.fr.owners[at];
+        if off == 0 { return (0, lock); }
         let o = self.heap.r32(b, off);
-        if o == 0 { 0 } else { self.heap.r64(o, self.k.th_peer) as u32 }
+        (if o == 0 { 0 } else { self.heap.r64(o, self.k.th_peer) as u32 }, lock)
     }
     /// This thread can go on. If it is the main thread, whoever runs now ends his turn.
     #[inline]
@@ -146,12 +148,20 @@ impl Vm {
         if self.ext.fw.held.ready == 0 { self.ext.fw.held.ready = now; }
         self.over(now, GRACE);
     }
-    /// The same for whoever was parked: he has the next turn, and it comes soon.
+    /// The same for whoever was parked for something else than a lock: the next turn is its own, and that comes soon.
     pub fn unparked(&mut self, id: u32) {
+        if self.thread(id).queued { self.handed(id); return; }
         if self.slice != 0 || self.steady { if self.next == 0 { self.next = id; } return; }
         if self.fr.then == 0 { self.fr.then = id; }
         self.called(id);
         if self.strict() { let now = self.host.now(); self.over(now, HEAD); }
+    }
+    /// This one has waited for a lock that nobody has any more. The next turn is its own, whoever may go on because of `called`: a thread that gives a lock back only to take
+    /// it again would keep it for ever, because the other one never comes at a moment when it is free.
+    pub fn handed(&mut self, id: u32) {
+        if self.next == 0 { self.next = id; }
+        self.fr.give = true;
+        self.woke(id);
     }
     /// This turn is over in `ns` at the latest.
     fn over(&mut self, now: u64, ns: u64) { self.due = self.due.min(if ticks() == 0 { now + ns } else { ticks() + (ns * self.fr.pace >> 10) }); }

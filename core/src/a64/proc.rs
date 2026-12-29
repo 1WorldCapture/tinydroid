@@ -859,7 +859,7 @@ pub fn wake_futex(vm: &mut Vm, addr: u64, n: u32) -> u64 {
     let (mut out, mut in_) = (0, 0);
     for t in vm.threads.iter_mut().flatten() { if k < n && t.wait == Wait::Futex(addr) { t.wait = Wait::None; t.wake_at = u64::MAX; t.signaled = true; k += 1; ids.push(t.id); if t.out { out += 1; } else if in_ == 0 { in_ = t.id; } } }
     // who is woken goes next, on the hand it belongs to
-    if in_ != 0 { if vm.next == 0 { vm.next = in_; } if ids.contains(&vm.main_tid) { vm.woke(vm.main_tid); } }
+    if in_ != 0 { vm.handed(in_); if ids.contains(&vm.main_tid) { vm.woke(vm.main_tid); } }
     crate::hands::woken(vm, out, in_ != 0);
     let p = vm.proc();
     for i in ids { if let Some(c) = p.ctx.get_mut(&i) { if c.pend != Pend::None { c.pend = Pend::Futex(true); } } }

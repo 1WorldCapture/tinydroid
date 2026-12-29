@@ -351,12 +351,25 @@ public class Suite extends Activity {
             int s = 0; for (Future<Integer> f : l) s += f.get(); eq(s, 19900); eq(n.get(), 200); eq(plain[0], 200); x.shutdown(); eq(x.awaitTermination(1, TimeUnit.SECONDS), true);
         });
         test("fair locks", () -> {
-            // whoever gives a lock back only to take it again at once must let others in
-            Object o = new Object(); ReentrantLock l = new ReentrantLock(); AtomicBoolean end = new AtomicBoolean(); int[] n = new int[2];
-            Thread a = new Thread(() -> { while (!end.get()) synchronized (o) { for (int i = 0; i < 20000; i++) n[0] += i; } }), b = new Thread(() -> { while (!end.get()) { l.lock(); try { for (int i = 0; i < 20000; i++) n[1] += i; } finally { l.unlock(); } } });
-            a.start(); b.start(); Thread.sleep(20);
-            long t = System.nanoTime(); for (int i = 0; i < 20; i++) { synchronized (o) { n[0]++; } l.lock(); n[1]++; l.unlock(); }
-            t = (System.nanoTime() - t) / 1000000; end.set(true); a.join(); b.join(); if (t > 1500) throw new AssertionError("waited " + t + " ms");
+            // whoever gives a lock back only to take it again at once must let others in, also if somebody else was woken a moment ago. How long that takes is up to the computer:
+            // what counts is how often the lock goes round past somebody who waits for it (some twenty times are the quarter of a millisecond that whoever wakes a thread goes on for)
+            for (boolean posts : new boolean[] { false, true }) {
+                Object o = new Object(); ReentrantLock l = new ReentrantLock(); Semaphore m = new Semaphore(1); AtomicBoolean end = new AtomicBoolean(); int[] n = new int[3], past = new int[3]; AtomicIntegerArray had = new AtomicIntegerArray(3);
+                android.os.HandlerThread q = new android.os.HandlerThread("posts"); q.start(); android.os.Handler h = new android.os.Handler(q.getLooper());
+                java.util.function.IntConsumer work = k -> { had.incrementAndGet(k); for (int i = 0; i < 20000; i++) n[k] += i; if (posts && !h.hasMessages(1)) h.sendEmptyMessage(1); };
+                // (they give up in the end, or this would never be over where nobody else gets in)
+                java.util.function.IntPredicate go = k -> !end.get() && had.get(k) < 200_000;
+                Thread[] t = { new Thread(() -> { while (go.test(0)) synchronized (o) { work.accept(0); } }), new Thread(() -> { while (go.test(1)) { l.lock(); try { work.accept(1); } finally { l.unlock(); } } }),
+                    new Thread(() -> { while (go.test(2)) { m.acquireUninterruptibly(); work.accept(2); m.release(); } }) };
+                for (Thread x : t) x.start();
+                Thread.sleep(20);
+                for (int i = 0; i < 60; i++) {
+                    int k = i % 3, was = had.get(k);
+                    if (k == 0) synchronized (o) { past[k] += had.get(k) - was; } else if (k == 1) { l.lock(); past[k] += had.get(k) - was; l.unlock(); } else { m.acquireUninterruptibly(); past[k] += had.get(k) - was; m.release(); }
+                }
+                end.set(true); for (Thread x : t) x.join(); q.quit();
+                for (int k = 0; k < 3; k++) if (past[k] > 2000) throw new AssertionError(new String[] { "a monitor", "a lock", "a semaphore" }[k] + (posts ? " of those who post" : "") + " went " + past[k] + " times past who waited for it");
+            }
         });
         test("video", () -> {
             // ten pictures of 64 x 48 to buffers; the sum is that of ffmpeg's pictures

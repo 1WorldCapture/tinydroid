@@ -25,8 +25,8 @@ ok "an app that falls when it is brought back opens anew" "[ \$(grep -c 'falls: 
 $B --sys $I --data $T/h --log 4 --open '/data/app/suite.apk intent:#Intent;component=id.tinydroid.suite/.Ulang%24Gagal;end' --app target/suite.apk --script "wait 1500" > $T/log2 2>&1
 ok "and can ask why it ended" "grep -q 'falls: new ends$' $T/log && grep -q 'falls: again ends 13$' $T/log && grep -q 'falls: new ends 4 13$' $T/log2"
 # an app that has all forgotten that it has stored ends with that, and begins the next time as if it had never been there
-for i in 1 2; do $B --sys $I --data $T/j --log 4 --open '/data/app/suite.apk intent:#Intent;component=id.tinydroid.suite/.Answers%24Forgets;end' --app target/suite.apk --script "wait 2500; say at home" >> $T/log3 2>&1; done
-ok "an app that forgets itself" "[ \$(grep -c 'forgets: new true false$' $T/log3) = 2 ] && [ \$(grep -c 'at home' $T/log3) = 2 ] && ! grep -q 'forgets: old' $T/log3 && [ ! -e $T/j/data/user/0/id.tinydroid.suite/files/note ]"
+: > $T/log; for i in 1 2; do $B --sys $I --data $T/j --log 4 --open '/data/app/suite.apk intent:#Intent;component=id.tinydroid.suite/.Answers%24Forgets;end' --app target/suite.apk --script "until tinydroid.home 20000; until tinydroid.home 20000; say at home" >> $T/log 2>&1; done
+ok "an app that forgets itself" "[ \$(grep -c 'forgets: new$' $T/log) = 2 ] && [ \$(grep -c 'forgets: ' $T/log) = 2 ] && [ \$(grep -c 'at home' $T/log) = 2 ] && [ ! -e $T/j/data/user/0/id.tinydroid.suite/files/note ]"
 # what an app says before it closes can be read on the next screen, for as long as it wanted: there is something dark, and then no more
 dot() { python3 -I -c 'import struct, sys, zlib; d = open(sys.argv[1], "rb").read(); w, n = struct.unpack(">I", d[16:20])[0], struct.unpack(">I", d[33:37])[0]; print(sum(zlib.decompress(d[41:41 + n])[1070 * (w * 4 + 1) + 1 + 360 * 4:][:3]) // 256)' $1; }
 $B --sys $I --data $T/k --log 4 --open '/data/app/suite.apk intent:#Intent;component=id.tinydroid.suite/.Ulang%24Pamit;end' --app target/suite.apk --script "until tinydroid.home 9000; until tinydroid.home 9000; wait 300; shot $T/a.png; wait 4000; shot $T/b.png" > $T/log 2>&1

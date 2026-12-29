@@ -162,8 +162,6 @@ fn linked(o: &mut Opt) -> bool {
     let Some(u) = &o.link else { return true };
     match link::hand(&o.data, u) { Ok(None) => false, Ok(a) => { o.open = a; true } Err(()) => { eprintln!("nobody waits for this address"); false } }
 }
-/// The APK of what is opened: "<apk>", or "<apk> intent:..." with what for. Its name may have spaces.
-fn apk(open: &str) -> &str { open.split(" intent:").next().unwrap_or("") }
 /// Start over in the same process with another app. Nothing of the old one stays in memory.
 fn become_(open: &str, script: &str, age: f64, keep: Option<String>, m: &mut Machine, adb: &mut Option<adb::Adb>, talk: &mut Option<console::Talk>) -> ! {
     tinydroid_core::hands::halt();
