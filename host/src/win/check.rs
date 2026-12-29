@@ -3,6 +3,7 @@
 //! runtime, and changes from one app to another in the real window. All of it uses a storage folder of its own beside
 //! the real one, which is deleted at the end. What comes out is a text that says nothing about whom the computer
 //! belongs to, so that it can be sent to whoever looks for a mistake.
+use tinydroid_core::tr;
 use super::api::*;
 use super::{fs, mem, page, sock, window};
 use tinydroid_core::vfs::{Fs, O_CREAT, O_EXCL};

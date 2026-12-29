@@ -46,7 +46,8 @@ public final class Boot {
                 Sys.host("crash " + c + (c.getStackTrace().length > 0 ? " at " + c.getStackTrace()[0] : ""));
             } catch (Throwable x) { Sys.host("crash " + e.getClass().getName()); } finally { Runtime.getRuntime().halt(10); }
         });
-        int sp = arg.indexOf(' ');
+        // (the name of a file may have spaces)
+        int sp = arg.indexOf(" intent:");
         if (sp > 0) { intent = arg.substring(sp + 1); arg = arg.substring(0, sp); }
         file = arg.isEmpty() ? "/system/app/home.apk" : arg;
         // an archive is unpacked while the home screen is there, then the app opens
