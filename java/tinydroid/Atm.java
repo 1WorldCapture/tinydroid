@@ -426,9 +426,12 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     }
     private synchronized int push(Intent i, ActivityInfo info, IBinder to, int req, String who, Bundle options) {
         away = false;
-        Act t = top();
+        Act t = top(), from = of(to);
         int f = i.getFlags();
-        i = new Intent(i);
+        // What no activity starts begins a task, and so does an activity of which there is only one. Its intent says so on a phone, whether it was asked for or not:
+        // some look there, and if it is missing they start themselves once more and end
+        if (from == null || from.info.launchMode == ActivityInfo.LAUNCH_SINGLE_INSTANCE || info.launchMode >= ActivityInfo.LAUNCH_SINGLE_TASK) f |= Intent.FLAG_ACTIVITY_NEW_TASK;
+        i = new Intent(i).setFlags(f);
         i.setComponent(new ComponentName(info.packageName, info.name));
         // everything goes, and it begins anew: also one of which there is only one, and that is there already
         boolean anew = (f & (Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK)) == (Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -665,7 +668,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     public int startActivityAsUser(IApplicationThread c, String pkg, String feat, Intent i, String type, IBinder to, String who, int req, int flags, ProfilerInfo pi, Bundle o, int u) { return start(i, type, to, req, who, o); }
     public int startActivityAsCaller(IApplicationThread c, String pkg, Intent i, String type, IBinder to, String who, int req, int flags, ProfilerInfo pi, Bundle o, IBinder pt, boolean ig, int u) { return start(i, type, to, req, who, o); }
     public int startActivityIntentSender(IApplicationThread c, android.content.IIntentSender s, IBinder wl, Intent fill, String type, IBinder to, String who, int req, int mask, int vals, Bundle o) { return ((Am.Pending) s).fire(0, fill, to, req, who, mask, vals, o); }
-    public int startActivities(IApplicationThread c, String pkg, String feat, Intent[] is, String[] types, IBinder to, Bundle o, int u) { for (Intent i : is) start(i, null, to, -1); return 0; }
+    public int startActivities(IApplicationThread c, String pkg, String feat, Intent[] is, String[] types, IBinder to, Bundle o, int u) { for (Intent i : is) { start(i, null, to, -1); Act t = top(); if (t != null) to = t.token; } return 0; }
     public ComponentName getActivityClassForToken(IBinder t) { Act a = of(t); return a == null ? null : new ComponentName(a.info.packageName, a.info.name); }
     public String getPackageForToken(IBinder t) { Act a = of(t); return a == null ? null : a.info.packageName; }
     public ComponentName getCallingActivity(IBinder t) { Act a = of(t); return a == null || a.to == null ? null : new ComponentName(a.to.info.packageName, a.to.info.name); }

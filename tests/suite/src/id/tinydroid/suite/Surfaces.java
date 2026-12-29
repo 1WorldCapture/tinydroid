@@ -16,6 +16,7 @@ import static id.tinydroid.suite.Suite.eq;
 /** ImageReader, HardwareBuffer and shared memory: pictures that an app takes out of a surface by itself. */
 final class Surfaces {
     static native int box(Bitmap b);
+    static native int kinds();
     static native int points(android.graphics.Path p);
     static native int letters(boolean asian);
     static native int nativeImage(HardwareBuffer h, SharedMemory m, byte[] png, Object[] back);
@@ -71,9 +72,13 @@ final class Surfaces {
         s.test("shared memory", () -> {
             SharedMemory m = SharedMemory.create("attempt", 5000); eq(m.getSize(), 5000); ByteBuffer a = m.mapReadWrite(), b = m.mapReadWrite(); eq(a.capacity(), 5000); a.put(0, (byte) 7); a.putInt(4000, 0x12345678); eq(b.get(0), (byte) 7); eq(b.getInt(4000), 0x12345678);
             Bundle k = new Bundle(); k.putParcelable("m", m); Parcel p = Parcel.obtain(); p.writeBundle(k); p.setDataPosition(0); SharedMemory o = p.readBundle(getClass0()).getParcelable("m"); p.recycle(); eq(o.getSize(), 5000); eq(o.mapReadOnly().get(0), (byte) 7);
-            eq(m.setProtect(android.system.OsConstants.PROT_READ), true); try { m.mapReadWrite(); throw new AssertionError("written all the same"); } catch (ErrnoException e) { } ByteBuffer c = m.mapReadOnly(); a.put(1, (byte) 8); eq(c.get(1), (byte) 8); eq(c.isReadOnly(), true); SharedMemory.unmap(a); SharedMemory.unmap(b); SharedMemory.unmap(c); m.close(); o.close(); try { m.mapReadOnly(); throw new AssertionError("closed"); } catch (IllegalStateException e) { }
+            eq(m.setProtect(android.system.OsConstants.PROT_READ), true); try { m.mapReadWrite(); throw new AssertionError("written all the same"); } catch (ErrnoException e) { eq(e.errno, android.system.OsConstants.EPERM); } eq(m.setProtect(android.system.OsConstants.PROT_READ | android.system.OsConstants.PROT_WRITE), false); ByteBuffer c = m.mapReadOnly(); a.put(1, (byte) 8); eq(c.get(1), (byte) 8); eq(c.isReadOnly(), true); SharedMemory.unmap(a); SharedMemory.unmap(b); SharedMemory.unmap(c); m.close(); o.close(); try { m.mapReadOnly(); throw new AssertionError("closed"); } catch (IllegalStateException e) { }
             MemoryFile f = new MemoryFile("x", 300); f.writeBytes(new byte[] { 1, 2, 3 }, 0, 290, 3); byte[] d = new byte[10]; eq(f.readBytes(d, 290, 0, 10), 10); eq(Arrays.toString(d), "[1, 2, 3, 0, 0, 0, 0, 0, 0, 0]"); eq(f.length(), 300); try (InputStream i = f.getInputStream()) { eq(Suite.all(i).length, 300); } f.close();
+            // a picture is read from it as from a file, although the file says that it has no size
+            byte[] g = Bitmaps.pack(Bitmap.createBitmap(3, 2, Bitmap.Config.ARGB_8888), Bitmap.CompressFormat.PNG, 100); f = new MemoryFile("y", g.length); f.writeBytes(g, 0, 0, g.length); FileDescriptor t = (FileDescriptor) MemoryFile.class.getMethod("getFileDescriptor").invoke(f);
+            android.system.StructStat z = android.system.Os.fstat(t); eq(android.system.OsConstants.S_ISCHR(z.st_mode) + " " + z.st_size + " " + (z.st_rdev == android.system.Os.stat("/dev/ashmem").st_rdev), "true 0 true"); eq(BitmapFactory.decodeFileDescriptor(t).getWidth(), 3); f.close();
         });
+        if (Surfaces.class.getClassLoader().getResource("lib/arm64-v8a/libsurfaces.so") != null) s.test("which kind of shared memory it is", () -> { System.loadLibrary("surfaces"); eq(kinds(), 0); });
         if (Surfaces.class.getClassLoader().getResource("lib/arm64-v8a/libsurfaces.so") != null) s.test("native pictures", () -> {
             System.loadLibrary("surfaces"); Bitmap q = Bitmap.createBitmap(4, 2, Bitmap.Config.ARGB_8888); q.setPixel(1, 0, RED); HardwareBuffer h; ImageReader r = ImageReader.newInstance(4, 2, PixelFormat.RGBA_8888, 1); Canvas c = r.getSurface().lockCanvas(null); c.drawBitmap(q, 0, 0, null); r.getSurface().unlockCanvasAndPost(c); Image i = next(r); h = i.getHardwareBuffer();
             SharedMemory m = SharedMemory.create("pal", 5000); ByteBuffer b = m.mapReadWrite(); b.put(new byte[] { 1, 2, 3 }); Bitmap z = Bitmap.createBitmap(3, 2, Bitmap.Config.ARGB_8888); z.setPixels(new int[] { RED, GREEN, BLUE, 0x80ffffff, 0x80ffffff, 0x80ffffff }, 0, 3, 0, 0, 3, 2); Object[] back = new HardwareBuffer[1];

@@ -62,6 +62,8 @@ public final class Boot {
         String gone = open();
         if (gone != null) { Sys.host("toast 9000 " + gone); intent = ""; }
         Prefs.begin();
+        // as RuntimeInit does: the libraries behave for an app as in the version of Android that it was made for
+        dalvik.system.VMRuntime.getRuntime().setTargetSdkVersion(Pm.get().app.applicationInfo.targetSdkVersion);
         Am.get();
         Wm.get().bars();
         attach(0);

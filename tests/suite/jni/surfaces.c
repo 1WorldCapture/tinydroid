@@ -58,6 +58,9 @@ int Java_id_tinydroid_suite_Surfaces_nativeImage(void **env, void *cls, void *ha
     AImageDecoder_setUnpremultipliedRequired(k, 1); OK(AImageDecoder_decodeImage(k, px, 12, 24) == 0 && px[3] == 0x80ffffff); OK(AImageDecoder_setTargetSize(k, 6, 4) == 0 && AImageDecoder_getMinimumStride(k) == 24 && AImageDecoder_decodeImage(k, px, 24, 96) == 0 && px[0] == 0xff0000ff); AImageDecoder_delete(k);
     info f = { 3, 2, 12, 1, 0 }; u32 src[6] = { 0xff0000ff, 0xff00ff00, 0xffff0000, 0x80808080, 0, 0xffffffff }; OK(AndroidBitmap_compress(&f, 0, src, 1, 100, (void *)77, take) == 0 && calls > 0 && outs > 40); OK(AndroidBitmap_compress(&f, 0, src, 9, 100, (void *)77, take) == -1);
     OK(AImageDecoder_createFromBuffer(out, outs, &k) == 0 && AImageDecoder_decodeImage(k, px, 12, 24) == 0 && !memcmp(px, src, 24)); AImageDecoder_delete(k); outs = 0; OK(AndroidBitmap_compress(&f, 0, src, 1, 100, (void *)78, take) < 0);
+    // one that lies in shared memory
+    fd = ASharedMemory_create("", len); q = mmap(0, len, 3, 1, fd, 0); OK((long)q > 0); memcpy(q, bytes, len); F(int, j, AImageDecoder_createFromFd, int, void **); k = 0;
+    OK(AImageDecoder_createFromFd(fd, &k) == 0 && AImageDecoderHeaderInfo_getWidth(AImageDecoder_getHeaderInfo(k)) == 3 && AImageDecoder_decodeImage(k, px, 12, 24) == 0 && px[1] == 0xff00ff00); AImageDecoder_delete(k); munmap(q, len); close(fd);
     ((void (*)(void *, void *, void *, int))JNI(192))(env, png, bytes, 2);
 
     // the picture in a texture, by way of an image of EGL; there is a context
@@ -129,5 +132,49 @@ int Java_id_tinydroid_suite_Surfaces_points(void **env, void *cls, void *path) {
     float *p = *(float **)(ref + 0x18); u8 *v = *(u8 **)(ref + 0x28); static const u8 want[] = { 0, 1, 2, 4, 5 };
     OK(*(int *)(ref + 0x24) == 7); OK(*(int *)(ref + 0x34) == 5); OK(memcmp(v, want, 5) == 0);
     for (int i = 0; i < 14; i++) OK(p[i] == i + 1);
+    return 0;
+}
+typedef struct { u64 dev, ino; u32 mode, links, uid, gid; u64 rdev, a; long size, b, blocks, times[7]; } file;
+int fstat(int, file *), stat(const char *, file *), fcntl(int, int, ...), ioctl(int, int, ...), open(const char *, int, ...), memfd_create(const char *, u32), ftruncate(int, long), snprintf(char *, u64, const char *, ...);
+long read(int, void *, u64), write(int, const void *, u64), pread(int, void *, u64, long), pwrite(int, const void *, u64, long), lseek(int, long, int), readlink(const char *, char *, u64);
+#define NO(x, e) do { *__errno() = 0; if ((long)(x) != -1 || *__errno() != (e)) return __LINE__; } while (0)
+/** Which kind of shared memory is this, and what may be done with it? Libraries find out this way, and some end if the answer fits no kind that they know. 0, or the line that is wrong. */
+int Java_id_tinydroid_suite_Surfaces_kinds(void **env, void *cls) {
+    void *a = dlopen("libandroid.so", 2);
+    F(int, a, ASharedMemory_create, const char *, u64); F(u64, a, ASharedMemory_getSize, int); F(int, a, ASharedMemory_setProt, int, int);
+    file s, d; char at[64], name[300], boot[40]; u8 *p, *q, b[8]; long n; int fd, o, r;
+    // that of the library is a device. As a file it has no size, but it can be asked for it, for its name and for what may be done with it
+    fd = ASharedMemory_create("attempt", 9000); OK(fd > 2); NO(fcntl(fd, 1034), 22);
+    OK(stat("/dev/ashmem", &d) == 0 && (d.mode & 0170000) == 0020000 && d.dev && d.rdev);
+    OK(fstat(fd, &s) == 0 && (s.mode & 0170000) == 0020000 && s.dev == d.dev && s.rdev == d.rdev && s.size == 0);
+    OK(ioctl(fd, 0x7704, 0) == 9000 && ioctl(fd, 0x7706, 0) == 7); OK(ioctl(fd, (int)0x81007702, name) == 0 && !memcmp(name, "attempt", 8));
+    p = mmap(0, 9000, 3, 1, fd, 0); OK((long)p > 0 && p[8999] == 0); p[0] = 9; NO(mmap(0, 20000, 1, 1, fd, 0), 22);
+    // rights only become fewer
+    OK(ioctl(fd, 0x40087705, 3) == 0 && ASharedMemory_setProt(fd, 1) == 0 && ioctl(fd, 0x7706, 0) == 1);
+    NO(ioctl(fd, 0x40087705, 3), 22); OK(ASharedMemory_setProt(fd, 3) == -1 && ioctl(fd, 0x7706, 0) == 1);
+    NO(mmap(0, 9000, 3, 1, fd, 0), 1); NO(mmap(0, 9000, 2, 1, fd, 0), 1); q = mmap(0, 9000, 1, 1, fd, 0); OK((long)q > 0 && q[0] == 9); p[1] = 8; OK(q[1] == 8);
+    // it can be read like a file, but it is written by way of a map only, and once there is one its size stays
+    NO(write(fd, b, 1), 22); NO(ftruncate(fd, 1), 22); NO(ioctl(fd, 0x40087703, 5000l), 22); NO(ioctl(fd, 0x41007701, "other"), 22);
+    OK(pread(fd, b, 8, 0) == 8 && b[0] == 9 && b[1] == 8); OK(lseek(fd, 0, 2) == 9000); munmap(p, 9000); munmap(q, 9000);
+    // the device has the number of this start of the system in its name, and whoever opens it gets new memory. The one without is for old apps.
+    snprintf(at, 64, "/proc/self/fd/%d", fd); n = readlink(at, name, 299); OK(n == 11 + 36 && !memcmp(name, "/dev/ashmem", 11)); name[n] = 0;
+    o = open("/proc/sys/kernel/random/boot_id", 0); OK(read(o, boot, 36) == 36 && !memcmp(name + 11, boot, 36)); close(o);
+    o = open(name, 2); OK(o > 2 && ioctl(o, 0x7704, 0) == 0); NO(mmap(0, 4096, 3, 1, o, 0), 22); OK(ioctl(o, 0x40087703, 5000l) == 0 && ASharedMemory_getSize(o) == 5000); close(o);
+    NO(open("/dev/ashmem", 2), 13); NO(ioctl(fd, 0x5401, name), 25); close(fd);
+
+    // that of the kernel is a file without a name. It has seals, but only whoever wanted them from the start can set any
+    o = memfd_create("another", 1); OK(o > 2 && fcntl(o, 1034) == 1); NO(fcntl(o, 1033, 2), 1); OK(ASharedMemory_getSize(o) == 0); close(o); NO(memfd_create("another", 64), 22);
+    o = memfd_create("another", 3); OK(o > 2 && fcntl(o, 1034) == 0 && ftruncate(o, 5000) == 0 && pwrite(o, "ab", 2, 0) == 2);
+    OK(fstat(o, &s) == 0 && (s.mode & 0170000) == 0100000 && s.size == 5000 && s.links == 0);
+    OK(fcntl(o, 1033, 2 | 4) == 0 && fcntl(o, 1034) == 6 && ftruncate(o, 5000) == 0); NO(ftruncate(o, 4000), 1); NO(ftruncate(o, 6000), 1); NO(pwrite(o, "abc", 3, 4998), 1);
+    // once more by its number, only to read: with a place of its own
+    snprintf(at, 64, "/proc/self/fd/%d", o); n = readlink(at, name, 299); OK(n == 24 && !memcmp(name, "/memfd:another (deleted)", 24));
+    r = open(at, 0); OK(r > 2 && read(r, b, 2) == 2 && b[0] == 'a' && b[1] == 'b' && read(o, b + 2, 2) == 2 && b[2] == 'a'); NO(mmap(0, 5000, 3, 1, r, 0), 13); NO(write(r, b, 1), 9);
+    q = mmap(0, 5000, 1, 1, r, 0); OK((long)q > 0 && q[1] == 'b'); OK(pwrite(o, "c", 1, 1) == 1 && q[1] == 'c');
+    // from now on nobody writes, but for himself
+    OK(fcntl(o, 1033, 8) == 0); NO(pwrite(o, "x", 1, 0), 1); NO(mmap(0, 5000, 3, 1, o, 0), 1); p = mmap(0, 5000, 3, 2, o, 0); OK((long)p > 0); p[0] = 'x'; OK(q[0] == 'a');
+    OK(fcntl(o, 1033, 1) == 0 && fcntl(o, 1034) == 15); NO(fcntl(o, 1033, 16), 1); close(o); OK(fcntl(r, 1034) == 15 && q[1] == 'c'); munmap(p, 5000); munmap(q, 5000); close(r);
+    // a file has none, and what no kernel knows is refused
+    o = open("/system/lib64/libandroid.so", 0); OK(o > 2); NO(fcntl(o, 1034), 22); NO(fcntl(o, 9999), 22); close(o);
     return 0;
 }
