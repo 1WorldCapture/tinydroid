@@ -20,7 +20,7 @@ After you have used an app, one event `day`. It has the random ID. That is made 
 | Field | Example | What it is |
 |---|---|---|
 | `version` | `0.11.5` | the version of Tinydroid |
-| `system` | `windows` | `windows` or `linux` |
+| `system` | `windows` | `windows`, `linux` or `macos` |
 | `ram_mb` | `61` | the most RAM that Tinydroid used, in MB |
 | `fps` | `58` | frames per second while something on the screen was moving; missing if nothing did |
 | `crashes` | `3` | how many times an app or Tinydroid crashed |

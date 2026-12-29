@@ -34,6 +34,15 @@ pub fn parts() -> String { String::new() }
 pub fn resident() -> (u64, u64) { let (r, own) = sys::memory(std::process::id()); (r, r.saturating_sub(own)) }
 /// What the process has for itself, and pages of files; in KiB
 pub fn shown() -> (u64, u64) { let (r, own) = sys::memory(std::process::id()); (own, r.saturating_sub(own)) }
+/// What this computer is, for the statistics: its system, bytes of memory, how many threads its processors have, and whether they are ARM
+pub fn kind() -> (String, u64, usize, bool) {
+    let ask = |n: &std::ffi::CStr, b: &mut [u8]| { let mut l = b.len(); unsafe { libc::sysctlbyname(n.as_ptr(), b.as_mut_ptr() as *mut _, &mut l, std::ptr::null_mut(), 0) == 0 } };
+    let (mut v, mut m) = ([0u8; 32], [0u8; 8]);
+    ask(c"kern.osproductversion", &mut v);
+    ask(c"hw.memsize", &mut m);
+    let v = v.split(|c| *c == 0).next().unwrap_or(&[]);
+    (format!("macOS {}", String::from_utf8_lossy(v)), u64::from_ne_bytes(m), unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) }.max(1) as usize, true)
+}
 /// The most that was resident at any time, in KiB
 pub fn most() -> u64 { unsafe { let mut u: libc::rusage = std::mem::zeroed(); libc::getrusage(libc::RUSAGE_SELF, &mut u); u.ru_maxrss as u64 >> 10 } }
 /// Resident, proportional, private and written, of files; in KiB. (macOS does not count what others use, too, in parts)

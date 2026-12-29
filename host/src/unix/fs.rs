@@ -339,7 +339,7 @@ impl Fs for HostFs {
     fn map(&mut self, h: u32, off: u64, len: usize, write: bool, shared: bool) -> Result<*mut u8, i32> {
         let pg = off & (sys::GRAIN - 1);
         if write && shared { if let Some(Some(f)) = self.fds.get_mut(h as usize) { f.mapped = true; } }
-        let p = unsafe { libc::mmap(std::ptr::null_mut(), len + pg as usize, libc::PROT_READ | if write { libc::PROT_WRITE } else { 0 }, /* only reading looks the same either way, and `exact` wants it private */ if shared && write { libc::MAP_SHARED } else { libc::MAP_PRIVATE }, self.fd(h)?, (off - pg) as i64) };
+        let p = unsafe { libc::mmap(std::ptr::null_mut(), len + pg as usize, libc::PROT_READ | if write { libc::PROT_WRITE } else { 0 }, /* on Linux only reading looks the same either way, and `exact` wants it private. On macOS what is private does not see what others write */ if shared && (write || cfg!(target_vendor = "apple")) { libc::MAP_SHARED } else { libc::MAP_PRIVATE }, self.fd(h)?, (off - pg) as i64) };
         if p == libc::MAP_FAILED { return Err(last()); }
         // Random access: no read-ahead, so untouched pages never become resident
         if !write { mem::note(p as usize, len + pg as usize); }

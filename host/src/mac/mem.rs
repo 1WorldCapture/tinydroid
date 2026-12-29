@@ -182,9 +182,10 @@ pub fn mmap(a: u64, n: usize, prot: i32, flags: i32, fd: Option<i32>, off: u64) 
     if n == 0 || off as usize % PAGE != 0 || fixed && a % PAGE != 0 { return Err(22); }
     let file = match fd { Some(f) => Some((Arc::new(File(unsafe { libc::fcntl(f, libc::F_DUPFD_CLOEXEC, 0) })), off)), None => None };
     if file.as_ref().is_some_and(|f| f.0.0 < 0) { return Err(last()); }
-    // sharing what nobody can write to is the same as having it private
-    let shared = flags & 3 == 1 && !(fd.is_some() && prot & 2 == 0 && unsafe { libc::fcntl(fd.unwrap(), libc::F_GETFL) } & 3 == 0);
-    let m = |end: usize| M { end, prot, clean: file.is_some() && prot & 2 == 0 && !shared, shared, file: file.clone() };
+    // (what is private does not see what others write to the file later, also if nobody can write to it here)
+    let shared = flags & 3 == 1;
+    let clean = fd.is_some_and(|f| prot & 2 == 0 && (!shared || unsafe { libc::fcntl(f, libc::F_GETFL) } & 3 == 0));
+    let m = |end: usize| M { end, prot, clean, shared, file: file.clone() };
     with(|t| {
         if !fixed {
             // it lies as in the file
@@ -338,6 +339,12 @@ mod tests {
         *at(a + 5) = 42;
         f.write_all_at(&[43], page(4)).unwrap();
         assert_eq!((std::fs::read(&p).unwrap()[3 * PAGE + 5], *at(a + page(1))), (42, 43));
+        // somebody else, who may only read it, sees that as well
+        let r = std::fs::File::open(&p).unwrap();
+        let c = mmap(0, 4 * PAGE, 1, 1, Some(r.as_raw_fd()), page(3)).unwrap();
+        *at(a + 6) = 45;
+        assert_eq!(*at(c + 6), 45);
+        munmap(c, 4 * PAGE);
         let b = mremap(a, 4 * PAGE, 6 * PAGE, 1).unwrap();
         *at(b + page(5)) = 44;
         assert_eq!((*at(b + 5), std::fs::read(&p).unwrap()[8 * PAGE]), (42, 44));
