@@ -39,7 +39,8 @@ public final class Stats {
     private static JSONObject message(String version, String system, String now) throws IOException, JSONException {
         String[] n = new String(Files.readAllBytes(TALLY.toPath()), StandardCharsets.UTF_8).trim().split(" ");
         long kb = Long.parseLong(n[0]), pictures = Long.parseLong(n[1]), ns = Long.parseLong(n[2]);
-        JSONObject p = new JSONObject().put("version", version).put("system", system).put("ram_mb", (kb + 512) / 1024).put("crashes", Long.parseLong(n[3])).put("$geoip_disable", true);
+        JSONObject p = new JSONObject().put("version", version).put("system", system).put("ram_mb", (kb + 512) / 1024).put("crashes", Long.parseLong(n[3])).put("$ip", "0.0.0.0").put("$geoip_disable", true);
+        // (PostHog keeps the address that a message names, and that of the sender only if there is none)
         if (ns > 0) p.put("fps", Math.round(pictures * 1e9 / ns));
         // a number for this message, made of the time and of chance (UUID version 7)
         UUID r = UUID.randomUUID(), u = new UUID(System.currentTimeMillis() << 16 | 0x7000 | r.getMostSignificantBits() & 0xfff, r.getLeastSignificantBits());
