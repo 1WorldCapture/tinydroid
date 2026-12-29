@@ -315,6 +315,14 @@ fn main() {
     let _ = jit;
     #[cfg(windows)]
     if o.window && o.sys.is_empty() && !home.join("image/system").exists() { let me = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or("tinydroid.exe".into()); os::window::say(&[&tr!("The folder \"image\" is missing. It belongs next to {0}.", me), &tr!("Extract the whole ZIP file to a folder first, then start {0} from there.", me)]); std::process::exit(1); }
+    // a wrong name on the command line. (With --open somebody goes on who has started already, and the file may have gone since.)
+    if let (Some(f), true) = ([&o.apk].into_iter().chain(&o.apps).find(|f| !f.is_empty() && !std::path::Path::new(f.as_str()).exists()), o.open.is_none()) {
+        let t = tr!("There is no file {0}.", f);
+        eprintln!("{t}");
+        #[cfg(windows)]
+        if o.window { os::window::say(&[&t]); }
+        std::process::exit(2);
+    }
     if o.sys.is_empty() { o.sys = at("image"); }
     one::claim(&mut o, !raw.is_empty() || a.iter().any(|x| x == "--script"));
     let mended = if o.dex.is_empty() && !o.program { own::mend(&o.sys) } else { None };

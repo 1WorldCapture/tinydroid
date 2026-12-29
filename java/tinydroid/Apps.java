@@ -76,10 +76,10 @@ public final class Apps {
     }
     /** Apps that are known already. */
     public static List<App> list() { ArrayList<App> l = new ArrayList<>(); for (File f : files()) { App a = load(f); if (a != null) l.add(a); } return l; }
-    /** Files nobody has looked into yet. */
+    /** Files nobody has looked into yet. A name without a file (a link that leads nowhere) is none: somebody would try it again and again. */
     public static List<String> fresh() {
         ArrayList<String> l = new ArrayList<>();
-        for (File f : files()) if (load(f) == null) l.add(f.getPath());
+        for (File f : files()) if (load(f) == null && f.exists()) l.add(f.getPath());
         String[] n = Bundles.IN.list();
         if (n != null) for (String s : n) { String f = Bundles.IN + "/" + s; if (!s.startsWith(".") && Bundles.named(s) && !Bundles.tried.contains(f)) l.add(f.equals(Bundles.wanted) ? 0 : l.size(), f); }
         return l;

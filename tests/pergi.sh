@@ -37,4 +37,9 @@ name() { $B --sys $I --data $T/i --log 4 --locale $1 --script "until tinydroid.h
 ok "the home screen names an app in the language of the device" "[ \"\$(name en-US), \$(name id-ID), \$(name en-US)\" = 'Hello Tinydroid, Salam Tinydroid, Hello Tinydroid' ]"
 $B --sys $I --data $T/i --log 4 --script "until tinydroid.home 20000; wait 500; app id.tinydroid.hello; until id.tinydroid.hello 20000" > $T/log 2>&1
 ok "it opens, whatever its file is called" "grep -q 'Drawn(\"id.tinydroid.hello' $T/log"
+# a name on the command line without a file is a mistake. If the file goes later (here a link that leads nowhere), nobody looks for it again and again
+timeout 20 $B --sys $I --data $T/l target/nowhere.apk --script "wait 500" > $T/log 2>&1; C=$?
+ok "a file that is not there" "[ $C = 2 ] && grep -qx 'There is no file target/nowhere.apk.' $T/log && [ ! -e $T/l ]"
+mkdir -p $T/l/data/app; ln -s nowhere.apk $T/l/data/app/gone.apk; $B --sys $I --data $T/l --log 4 --script "until tinydroid.home 20000; wait 1000" > $T/log 2>&1
+ok "a file that has gone" "grep -q 'Drawn(\"id.tinydroid.home' $T/log && [ \$(grep -c 'cannot install' $T/log) -le 1 ]"
 rm -rf $T; echo "$N ok, $F failed"; [ $F = 0 ]
