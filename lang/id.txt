@@ -224,14 +224,17 @@ Statistik
 Send statistics
 Kirim statistik
 
-Once a day: a random ID, the version, Windows or Linux, the most RAM used, frames per second and the number of crashes. No names of apps, accounts or files.
-Sekali sehari: ID acak, versi, Windows atau Linux, RAM terbanyak yang dipakai, gambar per detik, dan jumlah aplikasi yang berhenti. Tanpa nama aplikasi, akun, atau file.
+Once a day: how well Tinydroid ran, which apps crashed, and what kind of computer it runs on.
+Sekali sehari: seberapa lancar jalannya Tinydroid, aplikasi apa yang crash, dan jenis komputernya.
 
 Tinydroid sends statistics
 Tinydroid mengirim statistik
 
-Once a day Tinydroid sends a few numbers: a random ID, its version, Windows or Linux, the most RAM it used, frames per second and the number of crashes. It never sends the names of your apps, your accounts or your files. You can turn this off in Settings, or start Tinydroid with --no-stats.
-Sekali sehari Tinydroid mengirim beberapa angka: ID acak, versinya, Windows atau Linux, RAM terbanyak yang dipakai, gambar per detik, dan berapa kali aplikasi berhenti mendadak. Nama aplikasi, akun, dan file-mu tidak pernah dikirim. Kamu bisa mematikannya di Setelan, atau menjalankan Tinydroid dengan --no-stats.
+Once a day Tinydroid reports how well it ran, which apps crashed, and what kind of computer it runs on. This helps us fix problems.
+Sekali sehari Tinydroid melaporkan seberapa lancar jalannya, aplikasi apa yang crash, dan jenis komputernya. Ini membantu kami membetulkan masalah.
+
+What is sent, and how to turn it off
+Apa yang dikirim, dan cara mematikannya
 
 Cache in RAM
 Cache di RAM

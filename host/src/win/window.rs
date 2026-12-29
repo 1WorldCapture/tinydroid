@@ -750,8 +750,8 @@ struct Ready { line: [u16; 4096], at: usize }
 static mut RISE: [Ready; 2] = [const { Ready { line: [0; 4096], at: 0 } }; 2];
 /// When the window appeared, in ms of the system
 static mut SINCE: u64 = 0;
-/// Error, process, and the window: left, top, right, bottom; each as eight digits
-const NUMBERS: usize = 6;
+/// Error, process, the window: left, top, right, bottom, and where in the program it was; each as eight digits
+const NUMBERS: usize = 7;
 #[allow(static_mut_refs)]
 pub fn remember(app: Option<&[String]>, home: &[String]) {
     let Ok(p) = std::env::current_exe() else { return };
@@ -776,7 +776,7 @@ pub unsafe fn rise(code: u32) -> bool {
     if r.at == 0 || !long && RISE[0].at == 0 { return false; }
     let mut w = Rect::default();
     if t.big { w = t.back; } else if IsIconic(t.wnd) == 0 { GetWindowRect(t.wnd, &mut w); }
-    for (i, v) in [code, GetCurrentProcessId(), w.l as u32, w.t as u32, w.r as u32, w.b as u32].iter().enumerate() { for k in 0..8 { r.line[r.at + i * 8 + k] = b"0123456789abcdef"[(v >> (28 - 4 * k) & 15) as usize] as u16; } }
+    for (i, v) in [code, GetCurrentProcessId(), w.l as u32, w.t as u32, w.r as u32, w.b as u32, super::BROKE.load(std::sync::atomic::Ordering::Relaxed)].iter().enumerate() { for k in 0..8 { r.line[r.at + i * 8 + k] = b"0123456789abcdef"[(v >> (28 - 4 * k) & 15) as usize] as u16; } }
     let i = Startup { size: 104, text: [0; 3], nums: [0; 8], show: 0, res: 0, more: 0, std: [0; 3] };
     let mut o = Started { process: 0, thread: 0, pid: 0, tid: 0 };
     if CreateProcessW(std::ptr::null(), r.line.as_mut_ptr(), 0, 0, 0, 0, 0, std::ptr::null(), &i, &mut o) == 0 { return false; }
@@ -786,13 +786,13 @@ pub unsafe fn rise(code: u32) -> bool {
 }
 /// For tests: as if this app had run for long
 pub fn long_enough() { unsafe { SINCE = 0; } }
-/// The other side: wait until the broken one is gone, and take its place. Returns what it died of.
-pub fn risen(v: &str) -> Option<u32> {
+/// The other side: wait until the broken one is gone, and take its place. Returns what it died of, and where.
+pub fn risen(v: &str) -> Option<(u32, u32)> {
     let n: Vec<u32> = (0..NUMBERS).filter_map(|i| u32::from_str_radix(v.get(i * 8..i * 8 + 8)?, 16).ok()).collect();
     if n.len() < NUMBERS { return None; }
     unsafe { let h = OpenProcess(0x10_0000, 0, n[1]); if h != 0 { WaitForSingleObject(h, 5000); CloseHandle(h); } }
     s().place = Rect { l: n[2] as i32, t: n[3] as i32, r: n[4] as i32, b: n[5] as i32 };
-    Some(n[0])
+    Some((n[0], n[6]))
 }
 /// How a program finds its arguments again: quotes around them, and a backslash before a quote is doubled.
 pub fn quote(o: &mut Vec<u16>, a: &str) {

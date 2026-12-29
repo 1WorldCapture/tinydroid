@@ -10,6 +10,8 @@ use crate::vm::Vm;
 const HOME: (&str, &str) = ("id.tinydroid.home", "/system/app/home.apk");
 /// Called once, when it is known which app this process is for: its name and its file.
 pub fn begin(vm: &mut Vm, pkg: &str, apk: &str) { vm.ext.fw.robot = may(vm, pkg, apk); }
+/// Is it an app under development that is in front?
+pub fn own(vm: &Vm) -> bool { vm.ext.fw.robot && vm.ext.fw.pkg != HOME.0 }
 /// May a program use this app, which may not be the one in front?
 pub fn may(vm: &mut Vm, pkg: &str, apk: &str) -> bool { (pkg, apk) == HOME || debuggable(vm, apk) }
 pub fn why(pkg: &str) -> String { format!("{pkg} is not debuggable. Tinydroid automates only apps under development.") }

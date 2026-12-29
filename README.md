@@ -43,7 +43,7 @@ and open http://localhost:8080.
 
 **Browser**: the same runtime as WebAssembly, slower, without a JIT. See [building.md](docs/building.md).
 
-The packages ask once whether they may send a few numbers a day, such as the version and the most RAM used. [What is sent](docs/privacy.md)
+Once a day the packages report how well Tinydroid ran, which apps crashed, and what kind of computer it runs on. The home screen says so before anything is sent. [What is sent, and how to turn it off](docs/privacy.md)
 
 ## For app developers
 
