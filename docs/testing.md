@@ -63,7 +63,7 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 
 The suite talks to `tests/server.py`. Two of its ports want a certificate from whoever comes. `tests/certs.py` makes the keys for that anew at each start, and the test app fetches them from the server: no key lies in the repository or in an app.
 
-On ARM64 Linux, `kept`, `kept-damaged` and `patch` cannot pass, because they are about translated Java code, which does not exist there yet; `fuzz` and `gc` need `HOW=0`, which leaves out the same. A browser for the tests with web pages should not bring other fonts along: the tests about letters would get those.
+On ARM64 Linux, a browser for the tests with web pages should not bring other fonts along: the tests about letters would get those.
 
 ## The suite with other settings
 

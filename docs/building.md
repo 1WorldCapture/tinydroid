@@ -30,7 +30,7 @@ A stable Rust from the last months is fine; 1.97 and 1.99 are known to work. A c
 
 ## On ARM64
 
-The same steps work on Linux on ARM64. There is no translator for these processors yet, so everything is interpreted: apps with a lot of code of their own are slow. There is no package, either.
+The same steps work on Linux on ARM64. There is no package for it yet.
 
 Google has `aapt2` and `zipalign`, which build our own apps, only for x86-64. The system can run them with qemu if the C library that belongs to them is there: `qemu-user-static`, and `libc6`, `libstdc++6`, `libgcc-s1` and `zlib1g` for the architecture `amd64`. The job `linux` in `.github/workflows/test.yml` shows how to install them on Ubuntu. Google's `adb` is for x86-64, too: take that of the system, with `ADB=/usr/bin/adb` for the tests.
 

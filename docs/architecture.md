@@ -12,7 +12,7 @@ This document explains the ideas and says in which files they are. [Building](bu
 |---|---|
 | `core/src/interp.rs`, `vm.rs`, `class.rs`, `dex.rs` | virtual machine for DEX code, threads and their scheduler |
 | `core/src/heap.rs`, `steps.rs`, `seeds.rs`, `visits.rs`, `moves.rs` | Java heap and garbage collector |
-| `core/src/dj/` | translator from DEX to x86-64 |
+| `core/src/dj/` | translator from DEX to x86-64 and ARM64 |
 | `core/src/a64/` | ARM64: interpreter, translator (`jit/`), system calls (`proc.rs`), functions of libc in Rust (`hle.rs`), `malloc` (`blocks.rs`), JNI |
 | `core/src/hands.rs` | more processor cores for native code |
 | `core/src/fw/` | native side of the framework: `view.rs` screen, `pulse.rs` time of the frames, `input.rs`, `text.rs`, `res.rs`, `audio.rs`, `os.rs` |
@@ -64,7 +64,7 @@ Which registers of a frame hold references is worked out when the garbage collec
 
 ### The translator
 
-All Java code starts in the interpreter (`interp.rs`). On x86-64, methods that do a lot of work are translated to machine code (`core/src/dj/`: `mod.rs` runs, counts, enters and leaves, `gen.rs` generates code). One rule holds everywhere: the result is the same as that of the interpreter, bit for bit, and what cannot be translated is left to it.
+All Java code starts in the interpreter (`interp.rs`). Methods that do a lot of work are translated to machine code (`core/src/dj/`: `mod.rs` runs, counts, enters and leaves, `gen.rs` generates code). There is one translator for both processors: it asks for instructions of x86-64, and on ARM64 `arm.rs` makes one to three of its own out of each. One rule holds everywhere: the result is the same as that of the interpreter, bit for bit, and what cannot be translated is left to it.
 
 - Finding hot methods costs nothing for each call. The interpreter works in portions of 2000 units, and whoever is working when a portion ends is noted. The translator starts only when the interpreter was busy for a tenth of a second within one second, so small apps never carry its memory. The threshold doubles with every 384 KB of code, up to a limit of 4 MB (`dj::room`; games get more).
 - The frame remains that of the interpreter, the values do not. As long as nobody else can look, values stay in 8 integer and 14 floating-point registers, across blocks and loops. An exit is one call followed by four bytes: which instruction, why, and where the list of values is that are not in the frame yet. `land` writes them there. So exceptions, the garbage collector, stack traces and thread switches need to know nothing about translated code.

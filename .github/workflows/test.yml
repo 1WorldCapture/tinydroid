@@ -25,11 +25,11 @@ jobs:
           - { id: c, groups: suite2 stats away split link services kept-damaged fuzz }
           - { id: d, groups: suite3 kill damaged patch gc }
           - { id: e, groups: kept }
-          # without those about translated Java code that is kept (kept, kept-damaged, patch): there is no translator for ARM64 yet
           - { arm: true, id: a, groups: lang one suite jit }
           - { arm: true, id: b, groups: adb plain keys tv }
-          - { arm: true, id: c, groups: suite2 stats away split link services fuzz }
-          - { arm: true, id: d, groups: suite3 kill damaged gc }
+          - { arm: true, id: c, groups: suite2 stats away split link services kept-damaged fuzz }
+          - { arm: true, id: d, groups: suite3 kill damaged patch gc }
+          - { arm: true, id: e, groups: kept }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       # Google has aapt2 and zipalign only for x86-64: on ARM64 the system runs them with qemu, and they need the C library that belongs to them. Its adb is for x86-64 as well
@@ -40,8 +40,6 @@ jobs:
           sudo dpkg --add-architecture amd64
           echo "MORE=qemu-user-static libc6:amd64 libstdc++6:amd64 libgcc-s1:amd64 zlib1g:amd64 libnss3 libatk-bridge2.0-0t64 libcups2t64 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64 libpango-1.0-0 libcairo2" >> $GITHUB_ENV
           echo "ADB=/usr/bin/adb" >> $GITHUB_ENV
-          # fuzz and gc: interpreted against the JVM. Translated, and kept in files, there is nothing yet
-          echo "HOW=0" >> $GITHUB_ENV
       - run: A="sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20"; $A update -q && $A install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip adb $MORE
       # Android's system image out of Google's public package, and the build tools: 700 MB to download, so they are kept
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -75,10 +73,11 @@ jobs:
       - run: bash tools/dev/java.sh
       - run: cargo build --profile quick -p tinydroid
       - if: startsWith(matrix.groups, 'lang')
-        # (once in a long while these fall, and nobody knows why: docs/roadmap.md. What was in memory then says where)
+        # (on ARM64 they fall here when those of the ARM64 translator run in the same process, and nobody knows why: docs/roadmap.md. So these run alone, as the group `jit`.
+        # If the others fall as well, what was in memory then says where)
         run: |
           sudo sysctl -w kernel.core_pattern=/tmp/core.%p; ulimit -c unlimited
-          cargo test --profile quick -p tinydroid-core -p tinydroid
+          cargo test --profile quick -p tinydroid-core -p tinydroid -- ${{ matrix.arm && '--skip a64::jit' || '' }}
       - run: bash tests/all.sh ${{ matrix.groups }}
       - if: failure()
         run: grep -a FAILED target/tests/*.log; tail -n 40 target/tests/*.log
