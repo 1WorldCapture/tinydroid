@@ -315,6 +315,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
                 // a new page says nothing as long as it is at its top
                 p.super_scrollTo(0, 0);
                 from = 0;
+                expect();
                 String at = url;
                 boolean bad = sick;
                 // apps look at the cookies in every one of these calls
@@ -659,9 +660,18 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     private void cast() {
         if (WebEngine.own) { place(); return; }
         if (casting) { casting = false; say("Page.stopScreencast", null, null); }
-        if (seen) { casting = true; int k = ++casts; firm("Page.startScreencast", o("format", "jpeg", "quality", 85, "maxWidth", Math.round(cw * ds) + 2, "maxHeight", Math.round(ch * ds) + 2, "sendLastFrame", true), () -> casting && k == casts); }
+        if (seen) { casting = true; int k = ++casts; firm("Page.startScreencast", o("format", "jpeg", "quality", 85, "maxWidth", Math.round(cw * ds) + 2, "maxHeight", Math.round(ch * ds) + 2, "sendLastFrame", true), () -> casting && k == casts); expect(); }
+    }
+    /** How many pictures there were, and after how many milliseconds without one somebody asks again. For a test: so many starts bring none */
+    private int came, patience = 1000; private static final int DEAF = android.os.SystemProperties.getInt("debug.web.deaf", 0);
+    /** A start brings a picture, and so does each new page. If none comes, the browser has lost its way (Chrome 158 does that now and then when a page goes elsewhere right after the start), and only a new start helps. A page that cannot paint is asked less and less often. */
+    private void expect() {
+        int k = casts, p = came;
+        if (casting) WebEngine.main.postDelayed(() -> { if (casting && ready && k == casts && p == came && patience < 40000) { patience *= 2; Log.i("tinydroid", "web: no picture yet, once more"); cast(); } }, patience);
     }
     private void picture(JSONObject a) {
+        if (casts <= DEAF) return;
+        came++; patience = 1000;
         // the runtime has put it into place, or says how big it is and waits for a place
         String[] g = a.optString("data").split(" ");
         if (g.length == 2) {
