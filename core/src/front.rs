@@ -29,6 +29,14 @@ pub struct Front {
     ahead: u64, noise: u64, rested: u64,
     /// The main thread lets others go first this once (Thread.yield).
     pub polite: bool,
+    /// Whose turn it is. 0: nobody's
+    pub turn: u32,
+    /// Who has woken or started somebody (`called`), and how much time he is to have had (`Thread::ns`) before that is the main thread's turn, or another one's
+    lead: (u32, u64, u64),
+    /// What he had when he began to go on because of that. 0: he does not, or another one had a turn meanwhile
+    since: u64,
+    /// Who was parked and has the next turn after that. 0: nobody
+    pub then: u32,
     /// Classes of what threads park at, and where in them it says who has it (0: nowhere)
     owners: [(ClassId, u32); 8],
     /// ticks of the processor in 1024 ns, and a moment on both clocks (0: not known yet)
@@ -46,6 +54,9 @@ const REST: u64 = 2 * MS;
 const LEAST: u64 = MS / 20;
 const OWN: u64 = 4 * MS;
 const GRACE: u64 = MS / 10;
+/// So long goes on whoever has woken or started another thread than the main one, before that one has a turn, and so long if he does it again and again.
+const HEAD: u64 = MS / 4;
+const HEADS: u64 = 2 * MS;
 /// Whoever is in a service of the system when his turn is over (`serve`) may go on for so long. So many frames are looked at to find that out, and so much is done until
 /// somebody looks again.
 const WHOLE: u64 = 3 * MS;
@@ -121,13 +132,44 @@ impl Vm {
     /// This thread can go on. If it is the main thread, whoever runs now ends his turn.
     #[inline]
     pub fn woke(&mut self, id: u32) { if id == self.main_tid && self.strict() { self.next = id; if self.ext.fw.held.ready == 0 { self.ext.fw.held.ready = self.host.now(); } } }
-    /// The same for a message or a signal to whoever may be the main thread. On a phone it takes a moment until that is there, on another processor, and many an app
-    /// relies on it: it posts something and only then sets what that needs. So whoever runs now may go on that long.
+    /// The same for a message, a signal, or a thread that begins. On a phone it takes a moment until that is there, on another processor, and many an app relies on it: it posts
+    /// something, or starts it in a constructor, and only then sets what that needs. So whoever runs now goes on that long.
     pub fn called(&mut self, id: u32) {
-        if id != self.main_tid || !self.strict() { return; }
-        let now = self.host.now();
+        if self.slice != 0 || self.steady { return; }
+        let (now, main, me) = (self.host.now(), id == self.main_tid, self.fr.turn);
+        if let Some(Some(t)) = self.threads.get(me as usize) {
+            let (ns, l) = (t.ns + now.saturating_sub(self.since), &mut self.fr.lead);
+            if l.0 != me { (*l, self.fr.since) = ((me, 0, 0), 0); }
+            if main { l.1 = ns + GRACE; } else { l.2 = ns + HEAD; }
+        }
+        if !main || !self.strict() { return; }
         if self.ext.fw.held.ready == 0 { self.ext.fw.held.ready = now; }
-        self.due = self.due.min(if ticks() == 0 { now + GRACE } else { ticks() + (GRACE * self.fr.pace >> 10) });
+        self.over(now, GRACE);
+    }
+    /// The same for whoever was parked: he has the next turn, and it comes soon.
+    pub fn unparked(&mut self, id: u32) {
+        if self.slice != 0 || self.steady { if self.next == 0 { self.next = id; } return; }
+        if self.fr.then == 0 { self.fr.then = id; }
+        self.called(id);
+        if self.strict() { let now = self.host.now(); self.over(now, HEAD); }
+    }
+    /// This turn is over in `ns` at the latest.
+    fn over(&mut self, now: u64, ns: u64) { self.due = self.due.min(if ticks() == 0 { now + ns } else { ticks() + (ns * self.fr.pace >> 10) }); }
+    /// Who goes on because of `called`, and for how long? True: before everybody; else only before those who are not in front.
+    pub fn lead(&mut self, front: u32) -> (u32, bool, u64) {
+        let (id, main, all) = self.fr.lead;
+        let Some(Some(t)) = self.threads.get(id as usize) else { return (0, false, 0) };
+        let (main, all) = (main.saturating_sub(t.ns), all.saturating_sub(t.ns));
+        let long = self.fr.since != 0 && t.ns.saturating_sub(self.fr.since) >= HEADS;
+        if long || main.max(all) == 0 || t.dead || t.held || t.out || t.on != 0 || t.wait != Wait::None { self.fr.lead.0 = 0; return (0, false, 0); }
+        if front == 0 || front == id { (id, true, main.max(all)) } else if main != 0 { (id, true, main) } else { (id, false, all) }
+    }
+    /// The next turn is `id`'s; `lead`: because of that
+    pub fn leads(&mut self, id: u32, lead: bool, front: u32) {
+        let had = self.thread(id).ns.max(1);
+        let f = &mut self.fr;
+        f.turn = id;
+        if !lead { if id != front { f.since = 0; } } else if f.since == 0 { f.since = had; }
     }
     /// Who has the next turn: somebody with sound, the front, or `other`, whose turn it is among the rest? Each is 0 if there is none.
     pub fn first(&mut self, loud: u32, front: u32, other: u32, now: u64) -> u32 {

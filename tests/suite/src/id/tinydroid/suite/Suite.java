@@ -82,7 +82,7 @@ public class Suite extends Activity {
     }
     void all() {
         if (prop("debug.tes").equals("few")) World.few(this);
-        Read.all(this); Kunci.all(this); Galeri.all(this); Lain.all(this); Answers.all(this); World.all(this); Letters.all(this); Tabel.all(this); Jari.all(this); Kabar.all(this); Buku.all(this); Layanan.all(this); Rakit.all(this); Suara.all(this); Sistem.all(this); Crowd.all(this); Google.all(this); Parts.all(this); Asli.all(this); Simpan.all(this); Putar.all(this); Gambar.all(this); Pembaca.all(this); Rekening.all(this); Ponsel.all(this); Teks.all(this); Tahan.all(this); Kebal.all(this);
+        Read.all(this); Kunci.all(this); Galeri.all(this); Lain.all(this); Answers.all(this); World.all(this); Letters.all(this); Tabel.all(this); Jari.all(this); Kabar.all(this); Buku.all(this); Layanan.all(this); Pages.all(this); Rakit.all(this); Suara.all(this); Sistem.all(this); Crowd.all(this); Google.all(this); Parts.all(this); Asli.all(this); Simpan.all(this); Putar.all(this); Gambar.all(this); Pembaca.all(this); Rekening.all(this); Ponsel.all(this); Teks.all(this); Tahan.all(this); Kebal.all(this);
         test("keys", () -> {
             KeyPairGenerator g = KeyPairGenerator.getInstance("EC"); g.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));
             KeyPair a = g.generateKeyPair(), b = g.generateKeyPair();
@@ -143,6 +143,9 @@ public class Suite extends Activity {
             android.os.storage.StorageManager m = getSystemService(android.os.storage.StorageManager.class);
             eq(m.getStorageVolumes().size(), 1); android.os.storage.StorageVolume v = m.getPrimaryStorageVolume(); eq(v.isPrimary(), true); eq(v.getState(), "mounted"); eq(v.getDirectory(), r); eq(v.getMediaStoreVolumeName(), "external_primary");
             eq(m.getUuidForPath(getFilesDir()), android.os.storage.StorageManager.UUID_DEFAULT); eq(m.getAllocatableBytes(android.os.storage.StorageManager.UUID_DEFAULT) > 0, true);
+            eq(getApplicationInfo().storageUuid, android.os.storage.StorageManager.UUID_DEFAULT); eq(getPackageManager().getApplicationInfo("android", 0).storageUuid, android.os.storage.StorageManager.UUID_DEFAULT);
+            // what SELinux calls a file, as file managers show it
+            eq(new String(android.system.Os.getxattr(r.getPath(), "security.selinux"), "US-ASCII"), "u:object_r:fuse:s0\0"); try { android.system.Os.getxattr(r.getPath(), "user.none"); eq(1, 2); } catch (android.system.ErrnoException e) { eq(e.errno, android.system.OsConstants.ENODATA); eq(e.getMessage(), "getxattr failed: ENODATA (No data available)"); }
             // room that an app asks for before it writes, as those do that load big files
             File room = new File(getCacheDir(), "ruang"); try (RandomAccessFile w = new RandomAccessFile(room, "rw")) { w.write(7); m.allocateBytes(w.getFD(), 70000); eq(w.length(), 70000L); w.seek(0); eq(w.read(), 7); eq(w.read(), 0); android.system.Os.posix_fallocate(w.getFD(), 10, 20); eq(w.length(), 70000L);
                 try { android.system.Os.posix_fallocate(w.getFD(), 0, 0); eq(1, 2); } catch (android.system.ErrnoException e) { eq(e.errno, android.system.OsConstants.EINVAL); } } room.delete();
@@ -232,6 +235,28 @@ public class Suite extends Activity {
                 eq(s, "ENTRY_DELETE a;ENTRY_CREATE c;");
             }
             wipe(d);
+        });
+        test("all characters of a kind", () -> {
+            // whoever formats a number asks for two such sets first. They say the same as what is known of each character alone
+            for (String k : new String[]{"digit", "S", "L", "Cn"}) {
+                int m = android.icu.lang.UCharacter.getPropertyValueEnum(android.icu.lang.UProperty.GENERAL_CATEGORY_MASK, k), n = 0;
+                android.icu.text.UnicodeSet u = new android.icu.text.UnicodeSet("[:" + k + ":]"), not = new android.icu.text.UnicodeSet("[:^" + k + ":]").freeze();
+                for (int c = 0; c <= 0x10ffff; c++) { boolean is = (1 << android.icu.lang.UCharacter.getType(c) & m) != 0; if (is) n++; if (u.contains(c) != is) eq(k + " " + Integer.toHexString(c), is); }
+                eq(u.size(), n); eq(new android.icu.text.UnicodeSet(u).complement(), not); eq(u.add("ab").add(0x10ffff).contains(0x10ffff) && u.contains("ab"), true);
+            }
+            // between letters and a number there is a space, behind a sign there is none
+            android.icu.text.NumberFormat f = android.icu.text.NumberFormat.getCurrencyInstance(android.icu.util.ULocale.US); eq(f.format(5), "$5.00"); f.setCurrency(android.icu.util.Currency.getInstance("CHF")); eq(f.format(5), "CHF\u00a05.00");
+        });
+        test("databases sort words as a language does", () -> {
+            deleteDatabase("kata.db"); SQLiteDatabase d = openOrCreateDatabase("kata.db", 0, null); d.setLocale(Locale.US);
+            d.execSQL("CREATE TABLE k(w TEXT)"); d.execSQL("CREATE INDEX i ON k(w COLLATE LOCALIZED)");
+            for (String w : "ж 中 zebra Öl _x łódź β apfel ö 10 Äpfel ά 2 lodz Zoo å ol ё z".split(" ")) d.execSQL("INSERT INTO k VALUES(?)", new Object[] { w });
+            java.util.function.Function<String, String> by = c -> DatabaseUtils.stringForQuery(d, "SELECT group_concat(w, ' ') FROM (SELECT w FROM k ORDER BY w COLLATE " + c + ")", null);
+            eq(by.apply("UNICODE"), "_x 10 2 å apfel Äpfel lodz łódź ö ol Öl z zebra Zoo ά β ё ж 中"); eq(by.apply("LOCALIZED"), "_x 10 2 å apfel Äpfel łódź lodz ö Öl ol z zebra Zoo ά β ё ж 中");
+            // for one of the two accents and capitals make another word, for the other they do not: such words stay as they came
+            eq(DatabaseUtils.longForQuery(d, "SELECT ('Müller' = 'muller' COLLATE LOCALIZED) + 2 * ('Müller' = 'muller' COLLATE UNICODE) + 4 * (count(*) = 1) FROM k WHERE w = 'APFEL' COLLATE LOCALIZED AND w LIKE 'a%'", null), 5L);
+            d.setLocale(new Locale("sv", "SE")); eq(by.apply("LOCALIZED"), "_x 10 2 apfel łódź lodz ol z zebra Zoo å Äpfel ö Öl ά β ё ж 中");
+            d.close(); deleteDatabase("kata.db");
         });
         test("mmap", () -> {
             File f = new File(getCacheDir(), "m");

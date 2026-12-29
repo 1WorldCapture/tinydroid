@@ -194,6 +194,14 @@ public class Uji extends Activity {
         test("window", () -> { js("window.open('/dua')"); until("override"); until("finished"); eq(js("document.title"), "\"Dua\""); ui(() -> { w.getSettings().setSupportMultipleWindows(true); w.loadUrl(base + "/"); }); until("finished"); js("window.open('/dua')"); until("window"); eq(until("second"), "second " + base + "/dua"); ui(() -> { WebView n = (WebView) root.getTag(); root.removeView(n); n.destroy(); w.getSettings().setSupportMultipleWindows(false); }); });
         test("chooser", () -> { js("document.body.innerHTML='<input type=file id=b style=\"position:fixed;left:0;top:0;width:200px;height:60px\">';document.getElementById('b').onchange=async e=>console.log('file',e.target.files[0].name,await e.target.files[0].text())"); tap("b"); until("chooser"); eq(until("console"), "console LOG file kirim.txt isi berkas"); });
         test("picture", () -> { js("document.body.style.background='rgb(10,200,30)';document.body.innerHTML=''"); Bitmap b = Bitmap.createBitmap(w.getWidth(), w.getHeight(), Bitmap.Config.ARGB_8888); int p = 0; for (int k = 0; k < 60 && Color.green(p) <= 185; k++) { Thread.sleep(100); get(() -> { w.draw(new android.graphics.Canvas(b)); return 0; }); p = b.getPixel(300, 700); } is(Color.green(p) > 185 && Color.red(p) < 30, Integer.toHexString(p)); });
+        test("the last of many pictures", () -> {
+            // the browser leaves out what comes after three that nobody has seen, and here nobody looks for a while
+            js("(()=>{let n=0;const f=()=>{document.body.style.background=n<20?'rgb('+n*10+',0,0)':'rgb(10,30,200)';if(n++<20)requestAnimationFrame(f)};requestAnimationFrame(f)})()");
+            ui(() -> SystemClock.sleep(700));
+            Bitmap b = Bitmap.createBitmap(w.getWidth(), w.getHeight(), Bitmap.Config.ARGB_8888); int p = 0;
+            for (int k = 0; k < 60 && Color.blue(p) < 185; k++) { Thread.sleep(50); get(() -> { w.draw(new android.graphics.Canvas(b)); return 0; }); p = b.getPixel(300, 700); }
+            is(Color.blue(p) > 185 && Color.red(p) < 40, "color " + Integer.toHexString(p));
+        });
         test("cookies", () -> { CookieManager m = CookieManager.getInstance(); m.setCookie(base, "dari=app; path=/"); js("1"); eq(js("document.cookie.includes('dari=app')"), "true"); m.removeAllCookies(r -> say("removed " + r)); eq(m.getCookie(base), null); eq(until("removed"), "removed true"); for (int i = 0; i < 40 && !js("document.cookie").equals("\"\""); i++) Thread.sleep(50); eq(js("document.cookie"), "\"\""); m.setCookie(base, "tetap=1; path=/; max-age=999"); m.flush(); });
         test("as high as its page", () -> {
             // in something that scrolls it is measured without a limit, whatever its layout says

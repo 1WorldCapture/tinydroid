@@ -142,7 +142,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
             leaving = cmd;
             Act t = top();
             if (t != null && t.state != NEW) {
-                new Handler(Looper.getMainLooper()).postDelayed(this::gone, 1200);
+                new Handler(Boot.looper).postDelayed(this::gone, 1200);
                 if (pausing == null) next();
                 return;
             }
@@ -381,7 +381,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
             // it is there for others (an icon pack, a plug-in, a service): nothing to show, and that is said on the home screen
             Log.e("tinydroid", "no launcher activity");
             // (the app itself is not on its way yet)
-            Handler h = new Handler(Looper.getMainLooper());
+            Handler h = new Handler(Boot.looper);
             h.postDelayed(() -> { if (stack.isEmpty()) Sys.host("toast 5000 " + tr("{0} has no screen to open", Pm.get().app.applicationInfo.loadLabel(Boot.thread.getApplication().getPackageManager()))); }, 300);
             h.postDelayed(() -> { if (stack.isEmpty()) leave("home"); }, 2500);
             return;
@@ -462,7 +462,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     }
     /** From the browser of the computer: "<apk> <address>", an answer for that app, wherever it is now. The host has looked at the address. */
     static void back(String s) {
-        int k = s.indexOf(' ');
+        int k = s.lastIndexOf(' ');
         String f = s.substring(0, k);
         Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(s.substring(k + 1))).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (f.equals(Boot.file)) get().start(i.setPackage(Pm.get().app.packageName), null, null, -1); else get().leave("open " + f + " " + i.toUri(Intent.URI_INTENT_SCHEME));
@@ -470,7 +470,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     /** Things a phone always has an app for. */
     private boolean system(Intent i) {
         String a = String.valueOf(i.getAction()), s = String.valueOf(i.getScheme());
-        if (Intent.ACTION_VIEW.equals(a) && (s.equals("http") || s.equals("https"))) { String b = Pm.get().names(); if (!b.isEmpty()) Sys.host("kembali " + Boot.file + b); Sys.host("url " + i.getDataString()); return true; }
+        if (Intent.ACTION_VIEW.equals(a) && (s.equals("http") || s.equals("https"))) { String b = Pm.get().names(); if (!b.isEmpty()) Sys.host("kembali" + b + " " + Boot.file); Sys.host("url " + i.getDataString()); return true; }
         String t = null;
         if (a.startsWith("android.settings.") || Pm.settings(a) || a.equals("android.app.role.action.REQUEST_ROLE") || a.startsWith("android.app.action.")) t = tr("Tinydroid has no settings page for this");
         else if (Intent.ACTION_CHOOSER.equals(a)) { t = tr("No apps can perform this action."); }
@@ -505,7 +505,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
             Act w = null;
             for (Act a : stack) if (!a.finishing && (a.state == RESUMED || a.state == PAUSED)) w = a;
             // (what is saved then asks objects of the app: not here, behind the lock)
-            if (w == null) { new Handler(Looper.getMainLooper()).postAtFrontOfQueue(this::gone); return; }
+            if (w == null) { new Handler(Boot.looper).postAtFrontOfQueue(this::gone); return; }
             ClientTransaction x = tx(w);
             if (w.state == RESUMED) { pausing = w; w.state = PAUSING; if (resumed == w) resumed = null; x.setLifecycleStateRequest(PauseActivityItem.obtain(false, true, 0, false)); }
             else { w.state = STOPPED; pausing = w; x.setLifecycleStateRequest(StopActivityItem.obtain(0)); }
@@ -563,7 +563,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         left -= (int) Math.min(now - seen, LOOK);
         seen = now;
         if (left <= 0 || !Sys.busy()) { left = 0; return false; }
-        if (!asks) { asks = true; new Handler(Looper.getMainLooper()).postDelayed(() -> { asks = false; if (leaving == null) next(); }, 1); }
+        if (!asks) { asks = true; new Handler(Boot.looper).postDelayed(() -> { asks = false; if (leaving == null) next(); }, 1); }
         return true;
     }
     private void destroy(Act a) {
@@ -588,7 +588,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         Act a = of(t);
         cover(a);
         below(a);
-        if (returning && a == resumed) new Handler(Looper.getMainLooper()).postDelayed(() -> returning = false, 1000);
+        if (returning && a == resumed) new Handler(Boot.looper).postDelayed(() -> returning = false, 1000);
         Sys.host("idle " + (a == null ? "" : a.info.name));
     }
     /** One can see through an activity that was brought back: those that are seen behind it come back, too, as far as the first that hides the rest. They only pause. */
@@ -682,7 +682,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     public boolean isTopOfTask(IBinder t) { Act a = top(); return a != null && a.token == t; }
     public boolean willActivityBeVisible(IBinder t) { Act a = of(t); return a != null && !a.finishing; }
     /** The answer comes later, as on a phone: the activity is in the middle of something. */
-    public void setRequestedOrientation(IBinder t, int o) { Act a = of(t); if (a == null || a.orient == o) return; a.orient = o; new Handler(Looper.getMainLooper()).post(this::follow); }
+    public void setRequestedOrientation(IBinder t, int o) { Act a = of(t); if (a == null || a.orient == o) return; a.orient = o; new Handler(Boot.looper).post(this::follow); }
     public int getRequestedOrientation(IBinder t) { Act a = of(t); return a == null ? -1 : a.orient; }
     public boolean moveActivityTaskToBack(IBinder t, boolean non) { leave("home"); return true; }
     // ---- from one screen to the next: while pictures go from here to there both are seen, and the one in front can be seen through ----
@@ -702,7 +702,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
             ClientTransaction k = tx(under);
             k.setLifecycleStateRequest(PauseActivityItem.obtain(false, false, 0, true));
             send(k);
-            if (!was) { under.waits = a; Act u = under; new Handler(Looper.getMainLooper()).postDelayed(() -> { if (u.waits == a) seen(u); }, 1000); }
+            if (!was) { under.waits = a; Act u = under; new Handler(Boot.looper).postDelayed(() -> { if (u.waits == a) seen(u); }, 1000); }
         } else if (!was) complete(a);
         return !was;
     }
@@ -713,7 +713,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         if (a == null || !clear(a)) return false;
         a.clear = false;
         // what it covers now can stop
-        if (a == resumed && !a.enters) new Handler(Looper.getMainLooper()).post(() -> { if (a == resumed && !clear(a)) cover(a); });
+        if (a == resumed && !a.enters) new Handler(Boot.looper).post(() -> { if (a == resumed && !clear(a)) cover(a); });
         return true;
     }
     public boolean navigateUpTo(IBinder t, Intent i, int code, Intent data) { return finishActivity(t, code, data, 0); }
