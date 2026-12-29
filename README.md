@@ -41,7 +41,7 @@ Tinydroid is free for personal use. Business use needs a [paid license](#license
 
 and open http://localhost:8080.
 
-**macOS** (Apple silicon): there is no package, [build it](docs/building.md#on-macos). It runs like the one for Linux, and its screen is in the browser, too.
+**macOS** (Apple silicon and Intel): there is no package, [build it](docs/building.md#on-macos). Use the browser or, on Intel Macs, the optional AppKit window.
 
 **Browser**: the same runtime as WebAssembly, slower, without a JIT. See [building.md](docs/building.md).
 

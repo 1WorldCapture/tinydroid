@@ -25,11 +25,11 @@ pub struct Serve { l: TcpListener, c: Option<Client>, pub data: String, pub open
 /// A file on its way in: what is there so far, where it goes, and how many bytes are missing
 struct Gift { f: std::fs::File, part: String, dir: String, name: String, left: u64 }
 /// `busy`: so many parts of the picture are on their way to the window; `new`: it has not got any yet; `held`: the keys that are down there
-struct Client { gift: Option<Gift>, s: TcpStream, up: bool, sound: bool, inp: Vec<u8>, out: Vec<u8>, busy: u32, new: bool, held: Vec<i32> }
+struct Client { #[cfg(target_os = "macos")] frame: Option<crate::os::frame::Frame>, literal: bool, gift: Option<Gift>, s: TcpStream, up: bool, sound: bool, inp: Vec<u8>, out: Vec<u8>, busy: u32, new: bool, held: Vec<i32> }
 fn sha1(d: &[u8]) -> Vec<u8> { let mut h = tinydroid_core::crypto::Hash::new(tinydroid_core::crypto::SHA1); h.update(d); h.finish() }
 fn b64(d: &[u8]) -> String { let a = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; d.chunks(3).map(|c| { let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32; (0..4).map(|i| if i <= c.len() { a[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' }).collect::<String>() }).collect() }
 impl Client {
-    fn new(s: TcpStream, up: bool) -> Client { let _ = s.set_nonblocking(true); let _ = s.set_nodelay(true); Client { gift: None, s, up, sound: false, inp: vec![], out: vec![], busy: 0, new: true, held: vec![] } }
+    fn new(s: TcpStream, up: bool) -> Client { let _ = s.set_nonblocking(true); let _ = s.set_nodelay(true); Client { #[cfg(target_os = "macos")] frame: None, literal: std::env::var_os("TINYDROID_LITERAL_ROWS").is_some(), gift: None, s, up, sound: false, inp: vec![], out: vec![], busy: 0, new: true, held: vec![] } }
     fn send(&mut self, op: u8, d: &[u8]) { self.piece(op, d, true) }
     /// A message can come in pieces: the first one says what it is, the others are 0.
     fn piece(&mut self, op: u8, d: &[u8], last: bool) {
@@ -58,6 +58,8 @@ impl Client {
         if local && q.starts_with("GET /ws ") && get("Origin") == format!("http://{host}") {
             let k = b64(&sha1(format!("{}258EAFA5-E914-47DA-95CA-C5AB0DC85B11", get("Sec-WebSocket-Key")).as_bytes()));
             self.out.extend(format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {k}\r\n\r\n").bytes());
+            #[cfg(target_os = "macos")]
+            if get("X-TinyDroid-Frame") == "1" { self.frame = crate::os::frame::Frame::open(); }
             self.up = true;
         } else {
             let (st, b) = if local && q.starts_with("GET / ") { ("200 OK", lang::page(include_str!("serve.html"))) } else { ("404 Not Found", String::new()) };
@@ -102,8 +104,8 @@ impl Gift {
 impl Serve {
     pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); Ok(Serve { l, c: None, data: String::new(), open: None }) }
     /// Descriptors for `resume`, which keep the window connected over the change to another app.
-    pub fn keep(&self) -> Option<String> { let f = |s: Sock| { crate::os::inherit(s); s.to_string() }; let mut s = f(raw(&self.l)); if let Some(c) = &self.c { if c.up && c.out.is_empty() { s += &format!(",{},{}", f(raw(&c.s)), c.sound as i32); } } Some(s) }
-    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::os::sock::alone(raw(&l)); Some(Serve { data: String::new(), open: None, l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); c }) }) } }
+    pub fn keep(&self) -> Option<String> { let f = |s: Sock| { crate::os::inherit(s); s.to_string() }; let mut s = f(raw(&self.l)); if let Some(c) = &self.c { if c.up && c.out.is_empty() { s += &format!(",{},{}", f(raw(&c.s)), c.sound as i32); #[cfg(target_os = "macos")] if c.frame.is_some() { s += ",shm"; } } } Some(s) }
+    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::os::sock::alone(raw(&l)); Some(Serve { data: String::new(), open: None, l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); #[cfg(target_os = "macos")] if v.get(3) == Some(&"shm") { c.frame = crate::os::frame::Frame::open(); } c }) }) } }
     /// Sleep until something happens on a socket, at most `ns`.
     pub fn sleep(&self, ns: u64, more: Vec<(crate::os::sock::Sock, bool)>) {
         let mut l = more;
@@ -158,20 +160,42 @@ impl Serve {
         let c = match &mut self.c { Some(c) => c, None => return };
         let w = part.w() as usize;
         let short = stride < w * 4;
+        #[cfg(target_os = "macos")]
+        if c.frame.as_mut().is_some_and(|frame| frame.write(screen, part, px, stride)) {
+            if part.b == all.b {
+                let mut header = [0u8; 12];
+                for (b, v) in header.chunks_exact_mut(2).zip([screen.0, screen.1, all.l, all.t, all.w(), all.h()]) { b.copy_from_slice(&(v as u16).to_le_bytes()); }
+                c.send(2, &header);
+                c.busy += 1;
+                c.flow();
+            }
+            return;
+        }
         let mut o: Vec<u8> = Vec::with_capacity(64 << 10);
         if part.t == all.t { for v in [screen.0, screen.1, all.l, all.t, all.w(), all.h()] { o.extend((v as u16).to_le_bytes()); } }
-        let mut row = vec![0u32; w];
-        for l in px.chunks_exact(stride) {
-            for (x, v) in row.iter_mut().enumerate() { *v = if short { tinydroid_core::gfx::paint::from565(l[x * 2] as u32 | (l[x * 2 + 1] as u32) << 8) } else { u32::from_le_bytes(l[x * 4..x * 4 + 4].try_into().unwrap()) | 0xff00_0000 }; }
-            let mut i = 0;
-            while i < row.len() {
-                let run = |i: usize| row[i..].iter().take_while(|v| **v == row[i]).count();
-                let k = run(i);
-                if k >= 3 { o.extend((k as u32).to_le_bytes()); o.extend(row[i].to_le_bytes()); i += k; continue; }
-                let a = i;
-                while i < row.len() && i - a < 0xffff { let k = run(i); if k >= 3 { break; } i += k; }
-                o.extend((0x8000_0000 | (i - a) as u32).to_le_bytes());
-                for v in &row[a..i] { o.extend(v.to_le_bytes()); }
+        // Local windows can use one literal run per row without scanning for repeated colours.
+        if c.literal && !short && w <= 0xffff {
+            o.reserve((w * 4 + 4) * (px.len() / stride));
+            for l in px.chunks_exact(stride) {
+                o.extend_from_slice(&(0x8000_0000 | w as u32).to_le_bytes());
+                let start = o.len();
+                o.extend_from_slice(&l[..w * 4]);
+                for pixel in o[start..].chunks_exact_mut(4) { pixel[3] = 255; }
+            }
+        } else {
+            let mut row = vec![0u32; w];
+            for l in px.chunks_exact(stride) {
+                for (x, v) in row.iter_mut().enumerate() { *v = if short { tinydroid_core::gfx::paint::from565(l[x * 2] as u32 | (l[x * 2 + 1] as u32) << 8) } else { u32::from_le_bytes(l[x * 4..x * 4 + 4].try_into().unwrap()) | 0xff00_0000 }; }
+                let mut i = 0;
+                while i < row.len() {
+                    let run = |i: usize| row[i..].iter().take_while(|v| **v == row[i]).count();
+                    let k = run(i);
+                    if k >= 3 { o.extend((k as u32).to_le_bytes()); o.extend(row[i].to_le_bytes()); i += k; continue; }
+                    let a = i;
+                    while i < row.len() && i - a < 0xffff { let k = run(i); if k >= 3 { break; } i += k; }
+                    o.extend((0x8000_0000 | (i - a) as u32).to_le_bytes());
+                    for v in &row[a..i] { o.extend(v.to_le_bytes()); }
+                }
             }
         }
         c.piece(if part.t == all.t { 2 } else { 0 }, &o, part.b == all.b);

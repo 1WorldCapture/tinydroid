@@ -72,6 +72,9 @@ pub fn catch() {
 unsafe fn fell(a: usize, ctx: *mut c_void) {
     static ONCE: AtomicBool = AtomicBool::new(false);
     if ONCE.swap(true, Ordering::Relaxed) { return; }
+    #[cfg(target_arch = "x86_64")]
+    let ip = (*(*(ctx as *const libc::ucontext_t)).uc_mcontext).__ss.__rip as usize;
+    #[cfg(target_arch = "aarch64")]
     let ip = (*(*(ctx as *const libc::ucontext_t)).uc_mcontext).__ss.__pc as usize;
     let mut l = [0u8; 80];
     let mut n = 0;

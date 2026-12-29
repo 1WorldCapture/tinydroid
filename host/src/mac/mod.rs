@@ -7,6 +7,7 @@ pub mod browser;
 pub mod code;
 #[path = "../unix/fs.rs"]
 pub mod fs;
+#[path = "../unix/gl.rs"]
 pub mod gl;
 pub mod link;
 pub mod mem;
@@ -64,3 +65,5 @@ pub fn map(p: &str) -> Result<&'static [u8], String> {
 }
 /// Start this program again in the same process, with other arguments.
 pub fn again(args: &[String]) -> ! { use std::os::unix::process::CommandExt; one::keep(); let e = std::process::Command::new(std::env::current_exe().unwrap_or_else(|_| std::env::args().next().unwrap_or_default().into())).args(args).exec(); panic!("exec: {e}") }
+
+pub mod frame;

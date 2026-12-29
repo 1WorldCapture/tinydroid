@@ -6,7 +6,7 @@
 use std::ffi::{c_int, c_void};
 use tinydroid_core::a64::{jit, trap};
 /// Pages of these computers
-const PAGE: usize = 16384;
+const PAGE: usize = if cfg!(target_arch = "x86_64") { 4096 } else { 16384 };
 extern "C" {
     static mach_task_self_: u32;
     fn mach_vm_remap(to: u32, at: *mut u64, n: u64, mask: u64, flags: c_int, from: u32, src: u64, copy: c_int, cur: *mut c_int, max: *mut c_int, inherit: c_int) -> c_int;
@@ -31,6 +31,22 @@ extern "C" fn signal(sig: c_int, info: *const u8, ctx: *mut c_void) {
         sigaction(sig, &NONE, std::ptr::null_mut());
     }
 }
+#[cfg(target_arch = "x86_64")]
+pub unsafe fn resume(ctx: *mut c_void, a: usize) -> bool {
+    let m = &mut *(*(ctx as *mut libc::ucontext_t)).uc_mcontext;
+    let g = &mut m.__ss;
+    // Register order used by the x86 translator.
+    let gp = [&mut g.__rax, &mut g.__rcx, &mut g.__rdx, &mut g.__rbx, &mut g.__rsp, &mut g.__rbp, &mut g.__rsi, &mut g.__rdi,
+              &mut g.__r8, &mut g.__r9, &mut g.__r10, &mut g.__r11, &mut g.__r12, &mut g.__r13, &mut g.__r14, &mut g.__r15];
+    let mut r = trap::Regs { gp: std::array::from_fn(|i| *gp[i]), ip: g.__rip, flags: g.__rflags, xmm: std::ptr::addr_of!(m.__fs.__fpu_xmm0).cast() };
+    if !trap::fault(&mut r, a as u64) { return false; }
+    for (dst, value) in gp.into_iter().zip(r.gp) { *dst = value; }
+    g.__rip = r.ip;
+    g.__rflags = r.flags;
+    true
+}
+
+#[cfg(target_arch = "aarch64")]
 /// A fault that is nobody's. True if execution goes on where somebody waits for it. A ucontext says where the registers are: behind sixteen bytes about the fault x0 to x30, sp,
 /// pc and the flags, and then those for numbers.
 pub unsafe fn resume(ctx: *mut c_void, a: usize) -> bool {
@@ -96,6 +112,7 @@ pub fn shelf(p: &str, at: usize, most: usize) -> Option<usize> {
         if rw == 0 { return None; }
         std::ptr::copy_nonoverlapping(b.as_ptr(), rw as *mut u8, b.len());
         let there = twin(rw, n, at) == at;
+        #[cfg(target_arch = "aarch64")]
         if there { jit::written(rw, at, b.len()); }
         munmap(rw as *mut c_void, n);
         if !there { unshelf(at, n); return None; }

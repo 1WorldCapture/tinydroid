@@ -1,4 +1,4 @@
-//! The memory calls of Linux on macOS. Apps have pages of 4 KiB, and those of these computers have 16. So a page of the system, a sheet, can hold pages that the app has
+//! The memory calls of Linux on macOS. Apps have pages of 4 KiB, and those on Apple silicon have 16. So a page of the system, a sheet, can hold pages that the app has
 //! mapped in different ways: one of a file, one of another file, one that nobody may write to. Such a sheet is memory of its own, with copies of what belongs there, and may
 //! be used in every way that one of its pages may be. An app is allowed a little more than it asked for, never less.
 //!
@@ -8,7 +8,7 @@ use std::ffi::c_int;
 use std::sync::atomic::*;
 use std::sync::{Arc, Mutex};
 const PAGE: usize = 4096;
-const SHEET: usize = 16384;
+const SHEET: usize = if cfg!(target_arch = "x86_64") { PAGE } else { 16384 };
 extern "C" {
     static mach_task_self_: u32;
     fn mach_vm_remap(to: u32, at: *mut u64, n: u64, mask: u64, flags: c_int, from: u32, src: u64, copy: c_int, cur: *mut c_int, max: *mut c_int, inherit: c_int) -> c_int;

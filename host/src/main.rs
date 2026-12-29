@@ -826,7 +826,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             "native" => println!("{}", tinydroid_core::a64::hle::holders::report(&mut m.vm, c[6..].trim().parse().unwrap_or(40))),
             #[cfg(feature = "trace")]
             "pcs" => { tinydroid_core::a64::hle::holders::pcs(&mut m.vm, 0); run_for(&mut m, f(1) as u64, false); println!("{}", tinydroid_core::a64::hle::holders::pcs(&mut m.vm, 60)); }
-            #[cfg(all(unix, feature = "trace", target_arch = "x86_64"))]
+            #[cfg(all(target_os = "linux", feature = "trace", target_arch = "x86_64"))]
             "who" => { let on = w.get(1) == Some(&"on"); let l = if on { vec![] } else { let mut l: Vec<(String, usize, usize)> = m.vm.places().into_iter().map(|(n, a, b)| (n.into(), a, b)).collect(); l.extend(tinydroid_core::a64::hle::holders::places(&mut m.vm)); l }; prof::who(on, &std::env::var("TINYDROID_WHO").unwrap_or("/tmp/who.txt".into()), &|ip| tinydroid_core::dj::place(&m.vm, ip), &|| l.clone()) }
             #[cfg(all(feature = "trace", target_os = "linux"))]
             "cpu" => { prof::VM.store(&mut *m.vm, std::sync::atomic::Ordering::Relaxed); prof::cpu(w.get(1) == Some(&"on"), &std::env::var("TINYDROID_CPU").unwrap_or("/tmp/cpu.txt".into()), &|ip| { #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))] { tinydroid_core::dj::place(&m.vm, ip) } #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))] { let _ = ip; None } }); if w.get(1) != Some(&"on") { prof::java(&|k| m.vm.mpretty(k), f(2).max(40.) as usize); } }

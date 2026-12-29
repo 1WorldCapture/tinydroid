@@ -75,6 +75,12 @@ core::arch::global_asm!(
     "pop rcx", "pop r15", "pop r14", "pop r13", "pop r12", "pop rbx", "pop rbp", "ret",
     ".seh_endproc",
 );
+// (macOS begins the names of functions with a line. Its linker may move everything that has a name, but not `tinydroid_land`: one gets there from above, too)
+#[cfg(target_vendor = "apple")]
+core::arch::global_asm!(
+    ".globl _tinydroid_guard", ".set _tinydroid_guard, tinydroid_guard", ".globl _tinydroid_guard1", ".set _tinydroid_guard1, tinydroid_guard1",
+    ".globl _tinydroid_land", ".alt_entry _tinydroid_land", ".set _tinydroid_land, tinydroid_land", ".alt_entry tinydroid_land",
+);
 #[cfg(all(target_arch = "x86_64", not(windows)))]
 core::arch::global_asm!(
     ".globl tinydroid_guard", "tinydroid_guard:",
@@ -96,12 +102,6 @@ core::arch::global_asm!(
     "mov rcx, rsi", "call rdi", "nop",
     "add rsp, 32", "pop rcx", "pop r15", "pop r14", "pop r13", "pop r12", "pop rbx", "pop rbp", "ret",
     ".seh_endproc",
-);
-// (macOS begins the names of functions with a line. Its linker may move everything that has a name, but not `tinydroid_land`: one gets there from above, too)
-#[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
-core::arch::global_asm!(
-    ".globl _tinydroid_guard", ".set _tinydroid_guard, tinydroid_guard", ".globl _tinydroid_guard1", ".set _tinydroid_guard1, tinydroid_guard1",
-    ".globl _tinydroid_land", ".alt_entry _tinydroid_land", ".set _tinydroid_land, tinydroid_land", ".alt_entry tinydroid_land",
 );
 // What a function has to keep: x19 to x30, and the lower halves of v8 to v15
 #[cfg(target_arch = "aarch64")]
@@ -239,7 +239,7 @@ mod code;
 #[cfg(all(test, target_vendor = "apple"))]
 #[path = "../../../host/src/mac/code.rs"]
 mod code;
-#[cfg(all(test, any(target_os = "linux", target_vendor = "apple"), target_arch = "aarch64"))]
+#[cfg(all(test, any(all(target_os = "linux", target_arch = "aarch64"), target_vendor = "apple")))]
 mod tests {
     use super::*;
     use crate::a64::cpu::{Cpu, Stop};

@@ -18,7 +18,7 @@ mod way {
         "mov [rdi], rsp", "mov rsp, rsi",
         "ldmxcsr [rsp]", "fldcw [rsp + 4]", "add rsp, 8", "pop r15", "pop r14", "pop r13", "pop r12", "pop rbx", "pop rbp", "ret");
     // (macOS begins the names of functions with a line)
-    #[cfg(all(target_arch = "aarch64", target_vendor = "apple"))]
+    #[cfg(target_vendor = "apple")]
     std::arch::global_asm!(".globl _tinydroid_swap", ".set _tinydroid_swap, tinydroid_swap");
     #[cfg(target_arch = "aarch64")]
     std::arch::global_asm!(
