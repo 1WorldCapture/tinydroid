@@ -38,6 +38,8 @@ and open http://localhost:8080.
 
 **Browser**: the same runtime as WebAssembly, slower, without a JIT. See [building.md](docs/building.md).
 
+The packages ask once whether they may send a few numbers a day, such as the version and the most RAM used. [What is sent](docs/privacy.md)
+
 ## For app developers
 
     adb connect localhost:5555

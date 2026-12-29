@@ -12,6 +12,7 @@ import android.view.*;
 import android.widget.*;
 import java.util.*;
 import tinydroid.Apps;
+import tinydroid.Stats;
 import tinydroid.Sys;
 
 import static tinydroid.Sys.tr;
@@ -76,8 +77,8 @@ public class Home extends Activity {
         reload();
     }
 
-    @Override protected void onResume() { super.onResume(); h.post(tick); h.post(meter); }
-    @Override protected void onPause() { super.onPause(); h.removeCallbacks(tick); h.removeCallbacks(meter); }
+    @Override protected void onResume() { super.onResume(); h.post(tick); h.post(meter); h.postDelayed(stats, Stats.ask() ? 200 : 1500); }
+    @Override protected void onPause() { super.onPause(); h.removeCallbacks(tick); h.removeCallbacks(meter); h.removeCallbacks(stats); }
     @Override public void onBackPressed() { }
 
     final Runnable tick = new Runnable() { public void run() {
@@ -95,6 +96,16 @@ public class Home extends Activity {
         if (mb != last) { last = mb; used.setText(mb + " MB"); gauge.set(mb / (float) BATAS); }
         h.postDelayed(this, 2000);
     } };
+
+    private AlertDialog question;
+    /** Asks once whether statistics may be sent, and sends them if somebody has agreed. Whoever closes the question has said no. It comes early, before a finger is on its way to an app. */
+    final Runnable stats = () -> {
+        if (!Stats.ask()) { Stats.send(); return; }
+        if (question != null && question.isShowing()) return;
+        question = new AlertDialog.Builder(this).setTitle(tr("Help improve Tinydroid?"))
+            .setMessage(tr("Tinydroid can send a few numbers once a day: a random ID, its version, Windows or Linux, the most RAM it used, frames per second and the number of crashes. It never sends the names of your apps, your accounts or your files. You can change this in Settings."))
+            .setPositiveButton(tr("Send"), (d, i) -> Stats.on(true)).setNegativeButton(tr("Don't send"), (d, i) -> Stats.on(false)).setOnCancelListener(d -> Stats.on(false)).show();
+    };
 
     /** Show what is known, then look into new files one at a time. */
     void reload() {

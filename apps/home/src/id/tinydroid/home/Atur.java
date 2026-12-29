@@ -10,6 +10,7 @@ import android.widget.*;
 import java.util.*;
 import tinydroid.Browse;
 import tinydroid.Setelan;
+import tinydroid.Stats;
 
 import static tinydroid.Sys.tr;
 
@@ -70,6 +71,10 @@ public class Atur extends Activity {
         row(l, tr("Language and time"), tr("Language, region, time zone and clock. Until you choose something, they are the same as on this computer."), false, null, () -> startActivity(new android.content.Intent().setClassName("android", "tinydroid.Tempat")));
         section(l, tr("Status bar"));
         row(l, tr("Show FPS"), tr("How many frames were really shown in the last second."), false, Setelan::meter, () -> Setelan.meter(!Setelan.meter()));
+        if (Stats.can()) {
+            section(l, tr("Statistics"));
+            row(l, tr("Send statistics"), tr("Once a day: a random ID, the version, Windows or Linux, the most RAM used, frames per second and the number of crashes. No names of apps, accounts or files."), false, Stats::on, () -> Stats.on(!Stats.on()));
+        }
         // a device in a browser has no disk
         long[] w = Setelan.written();
         if (w[0] + w[1] > 0) {
