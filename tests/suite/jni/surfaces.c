@@ -156,6 +156,24 @@ int Java_id_tinydroid_suite_Surfaces_video(void **env, void *cls, void *surface,
     }
     ANativeWindow_release(z); return 0;
 }
+/** Pictures of w x h in a window of another size: it says its own size all the same, `lock` has theirs, and 0 x 0 gives them the size of the window again. 0, or the line that is wrong. */
+int Java_id_tinydroid_suite_Surfaces_smaller(void **env, void *cls, void *surface, int w, int h) {
+    void *a = dlopen("libandroid.so", 2);
+    typedef struct { int w, h, stride, format; void *bits; u32 r[6]; } buf; buf b = { 0 };
+    F(void *, a, ANativeWindow_fromSurface, void *, void *);
+    F(int, a, ANativeWindow_setBuffersGeometry, void *, int, int, int);
+    F(int, a, ANativeWindow_getWidth, void *);
+    F(int, a, ANativeWindow_getHeight, void *);
+    F(int, a, ANativeWindow_lock, void *, buf *, void *);
+    F(int, a, ANativeWindow_unlockAndPost, void *);
+    F(void, a, ANativeWindow_release, void *);
+    void *z = ANativeWindow_fromSurface(env, surface); OK(z); int ww = ANativeWindow_getWidth(z), hh = ANativeWindow_getHeight(z); OK(ww > w && hh > h);
+    OK(ANativeWindow_setBuffersGeometry(z, w, h, 1) == 0); OK(ANativeWindow_getWidth(z) == ww && ANativeWindow_getHeight(z) == hh);
+    OK(ANativeWindow_lock(z, &b, 0) == 0); OK(b.w == w && b.h == h && b.stride >= w); for (int i = 0; i < b.stride * h; i++) ((u32 *)b.bits)[i] = 0xff4080ff;
+    OK(ANativeWindow_unlockAndPost(z) == 0); OK(ANativeWindow_getWidth(z) == ww && ANativeWindow_getHeight(z) == hh);
+    OK(ANativeWindow_setBuffersGeometry(z, 0, 0, 0) == 0 && ANativeWindow_lock(z, &b, 0) == 0); OK(b.w == ww && b.h == hh); OK(ANativeWindow_unlockAndPost(z) == 0);
+    ANativeWindow_release(z); return 0;
+}
 /** What a bitmap answers that is asked for its buffer: only those of Config.HARDWARE have one. */
 int Java_id_tinydroid_suite_Surfaces_box(void **env, void *cls, void *bitmap) {
     void *a = dlopen("libandroid.so", 2), *j = dlopen("libjnigraphics.so", 2), *h = 0;

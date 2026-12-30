@@ -22,6 +22,7 @@ final class Surfaces {
     static native int letters(boolean asian);
     static native int nativeImage(HardwareBuffer h, SharedMemory m, byte[] png, Object[] back);
     static native int video(Surface s, int w, int h, int n, int format);
+    static native int smaller(Surface s, int w, int h);
     static final int RED = 0xffff0000, GREEN = 0xff00ff00, BLUE = 0xff0000ff;
     static final long GPU = HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE | HardwareBuffer.USAGE_CPU_READ_OFTEN | HardwareBuffer.USAGE_CPU_WRITE_OFTEN;
     static int rgba(Image.Plane p, int x, int y) { int o = y * p.getRowStride() + x * p.getPixelStride(); ByteBuffer b = p.getBuffer(); return (b.get(o + 3) & 255) << 24 | (b.get(o) & 255) << 16 | (b.get(o + 1) & 255) << 8 | b.get(o + 2) & 255; }
@@ -108,6 +109,8 @@ final class Surfaces {
                 eq(video(o, z[0], z[1], 5, f), 0); x.updateTexImage(); Gl.outer(x); /* small and in 16 bits now that the player is gone */ Gl.near(Gl.pixel(30, 20), 0xf16649ff, 8);
             }
             for (int f : new int[] { PixelFormat.RGBX_8888, PixelFormat.RGBA_1010102 }) { eq(video(o, 64, 48, 1, f), 0); x.updateTexImage(); Gl.outer(x); Gl.near(Gl.pixel(30, 20), 0xff8040ff, 1); }
+            // a game that draws smaller pictures than its window is
+            x.setDefaultBufferSize(192, 108); eq(smaller(o, 128, 72), 0);
             o.release(); x.release(); Gl.close();
         });
     }
