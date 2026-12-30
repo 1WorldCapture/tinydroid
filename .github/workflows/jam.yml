@@ -1,0 +1,40 @@
+# Reads the clock of the home screen in some languages. This branch is for trying and goes away again.
+name: clock
+'on':
+  push:
+    branches:
+    - try-clock
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: main
+    - run: A="sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20"; $A update -q && $A install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip ffmpeg adb xvfb openbox xdotool x11-utils x11-apps
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      id: android
+      with:
+        path: 'image
+
+          ~/tinydroid-tools
+
+          '
+        key: android-${{ hashFiles('tools/mkimage.py', 'tools/dev/sysroot.py', 'tools/dev/setup.sh', 'tools/dev/fdroid.sh', 'tools/start.used') }}
+    - if: steps.android.outputs.cache-hit != 'true'
+      run: bash tools/dev/setup.sh -y && bash tools/dev/fdroid.sh
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: '~/.cargo/registry
+
+          target
+
+          '
+        key: linux-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+        restore-keys: linux-${{ hashFiles('Cargo.lock') }}-
+    - run: bash tools/dev/java.sh
+    - run: cargo build --profile quick -p tinydroid
+    - run: ". tools/dev/env.sh\nfor l in en-US es-ES es-MX es-US es-CO el-GR en-CA bg-BG sq-AL id-ID; do\n  rm -rf /tmp/d; target/quick/tinydroid --sys $SYS --data /tmp/d --log 4 --no-stats --locale $l --script \"until tinydroid.home 20000; wait 1500; views\" > /tmp/log 2>&1\n  echo \"CLOCK $l: $(grep -a 'W views: .*TextView' /tmp/log | head -2 | sed -E 's/.*TextView[^\\\"]*//' | cut -c1-70 | paste -sd'|')\"\ndone"
