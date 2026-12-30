@@ -276,7 +276,7 @@ An activity that another activity has started waits until other threads that hav
 The renderer is in `core/src/gl/`. It needs no graphics card and no other libraries. Native code and Java use the same functions (`fw/gl.rs`).
 
 - Commands are recorded. Vertices are computed at once, because the app may overwrite its data, and triangles are sorted into tiles of 64 by 64. `eglSwapBuffers` hands the recording to the compositor, which draws it tile by tile into its strips. Colour, depth and stencil exist for one tile only, so a screen needs no buffer of its own. The pixels of a whole screen are made only if somebody reads them.
-- Textures stay as they were sent: RGB565 stays 565, ETC1, ETC2 and EAC stay compressed. Pages of a large atlas that nobody has written take no memory.
+- Textures stay as they were sent: RGB565 stays 565, ETC1, ETC2, EAC and ASTC stay compressed. Pages of a large atlas that nobody has written take no memory.
 - There is never more than one sample for a pixel in memory. `GL_EXT_multisampled_render_to_texture` lets apps draw into a texture at once.
 - Shaders in GLSL ES 1.00 and 3.00 become a graph of scalar values (`lex.rs`, `parse.rs`, `lower.rs`, `ir.rs`, `code.rs`). Functions are inlined, short loops unrolled, branches become choices. What is the same for the whole picture is computed once, the rest for eight pixels at a time. With AVX2, straight pieces become machine code (`jit.rs`), and reading textures, testing depth and blending have loops of their own (`fast.rs`). Without AVX2 the result is the same, to the last bit.
 - Helper threads exist only while OpenGL is in use, three at most.
