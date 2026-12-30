@@ -42,7 +42,10 @@ pub fn kind() -> (String, u64, usize, bool) {
     ask(c"kern.osproductversion", &mut v);
     ask(c"hw.memsize", &mut m);
     let v = v.split(|c| *c == 0).next().unwrap_or(&[]);
-    (format!("macOS {}", String::from_utf8_lossy(v)), u64::from_ne_bytes(m), unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) }.max(1) as usize, true)
+    // (a program for Intel on Apple silicon: the system translates it)
+    let mut t = [0u8; 4];
+    let arm = cfg!(target_arch = "aarch64") || ask(c"sysctl.proc_translated", &mut t) && t[0] == 1;
+    (format!("macOS {}", String::from_utf8_lossy(v)), u64::from_ne_bytes(m), unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) }.max(1) as usize, arm)
 }
 /// The most that was resident at any time, in KiB
 pub fn most() -> u64 { unsafe { let mut u: libc::rusage = std::mem::zeroed(); libc::getrusage(libc::RUSAGE_SELF, &mut u); u.ru_maxrss as u64 >> 10 } }

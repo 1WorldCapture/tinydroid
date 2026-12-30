@@ -70,7 +70,7 @@ MAC = sys.platform == 'darwin'
 if MAC:
     import subprocess
     said = lambda k: subprocess.check_output(['/usr/sbin/sysctl', '-n', k], text=True).strip()
-    PC = {'os': 'macOS ' + said('kern.osproductversion'), 'pc_ram_gb': round(int(said('hw.memsize')) / (1 << 30)), 'cpu': '', 'threads': os.cpu_count(), 'arch': 'arm64'}
+    PC = {'os': 'macOS ' + said('kern.osproductversion'), 'pc_ram_gb': round(int(said('hw.memsize')) / (1 << 30)), 'cpu': '' if ARM else clean(said('machdep.cpu.brand_string'), 64), 'threads': os.cpu_count(), 'arch': 'arm64' if ARM else 'x86_64'}
 else: PC = {'os': line('/etc/os-release', 'ID=') + ' ' + line('/etc/os-release', 'VERSION_ID='), 'pc_ram_gb': round(int(line('/proc/meminfo', 'MemTotal').split()[0]) / (1 << 20)), 'cpu': '' if ARM else clean(line('/proc/cpuinfo', 'model name'), 64), 'threads': os.cpu_count(), 'arch': 'arm64' if ARM else os.uname().machine}
 ALL = {'version': V, 'system': 'macos' if MAC else 'linux', '$ip': '0.0.0.0', '$geoip_disable': True}
 def ms(e): return int(e['uuid'].replace('-', '')[:12], 16)

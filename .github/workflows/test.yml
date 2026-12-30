@@ -105,8 +105,10 @@ jobs:
 
   macos:
     if: ${{ !github.event.repository.private }}
-    runs-on: macos-15
-    timeout-minutes: 30
+    name: macos (${{ matrix.on }})
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 45
+    strategy: { fail-fast: false, matrix: { on: [ macos-15, macos-15-intel ] } }
     env: { CARGO_INCREMENTAL: 1 }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -115,18 +117,20 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: macos-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
-          restore-keys: macos-${{ hashFiles('Cargo.lock') }}-
+          key: macos-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: macos-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}-
       # (the tests with an image need tools that are only for Linux to make their apps)
       - run: cargo build --locked --profile quick -p tinydroid
       - run: cargo test --locked --profile quick -p tinydroid-core -p tinydroid
+      - if: matrix.on == 'macos-15-intel'
+        run: xcrun swiftc -O tools/IntelWindow.swift -o target/TinyDroidWindow && target/TinyDroidWindow --test
       - if: github.event_name == 'push' && !cancelled()
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.cargo/registry
             target
-          key: macos-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: macos-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
 
   browser:
     if: ${{ !github.event.repository.private }}

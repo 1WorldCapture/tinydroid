@@ -56,7 +56,7 @@ final class Screen: NSView, NSWindowDelegate {
             switch result {
             case .failure(let e):
                 NSLog("%@",e.localizedDescription)
-                self.window?.title = "TinyDroid · Terputus — ⌘R untuk menyambung"
+                self.window?.title = "Tinydroid · Disconnected, ⌘R connects again"
                 self.socket = nil
                 return
             case .success(.data(let d)):
@@ -92,7 +92,7 @@ final class Screen: NSView, NSWindowDelegate {
                 bitmap = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:w,pixelsHigh:height,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:w*4,bitsPerPixel:32)
                 guard let pixels = bitmap?.bitmapData else { return false }
                 memset(pixels,0,w*height*4)
-                window?.title = "TinyDroid · Intel   \(w) × \(height)"
+                window?.title = "Tinydroid · Intel   \(w) × \(height)"
                 NSLog("Frame %dx%d",w,height)
             }
             guard let pixels = bitmap?.bitmapData else { return false }
@@ -193,7 +193,7 @@ if CommandLine.arguments.contains("--test") {
 }
 app.setActivationPolicy(.regular)
 let window = NSWindow(contentRect:NSRect(x:0,y:0,width:820,height:480),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
-window.title = "TinyDroid · Menghubungkan…"
+window.title = "Tinydroid · Connecting…"
 window.contentView = screen
 window.delegate = screen
 window.center()
@@ -204,7 +204,7 @@ let commands = NSMenu()
 let root = NSMenuItem()
 menu.addItem(root)
 root.submenu = commands
-for (title,shortcut,action,code) in [("Kembali","[",#selector(Screen.key(_:)),4),("Beranda","1",#selector(Screen.key(_:)),3),("Putar layar","t",#selector(Screen.turnScreen),0),("Sambungkan ulang","r",#selector(Screen.reconnect),0),("Keluar","q",#selector(NSApplication.terminate(_:)),0)] {
+for (title,shortcut,action,code) in [("Back","[",#selector(Screen.key(_:)),4),("Home","1",#selector(Screen.key(_:)),3),("Rotate","t",#selector(Screen.turnScreen),0),("Connect again","r",#selector(Screen.reconnect),0),("Quit","q",#selector(NSApplication.terminate(_:)),0)] {
     let item = commands.addItem(withTitle:title,action:action,keyEquivalent:shortcut)
     item.target = shortcut == "q" ? app : screen
     item.tag = code
