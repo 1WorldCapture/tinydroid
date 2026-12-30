@@ -159,6 +159,8 @@ public final class Prefs {
         if (on == playing) return;
         playing = on;
         Sys.game(on);
+        // (before its first picture a game gets another screen)
+        Boot.turned();
         apply();
         Wm.get().game();
         Sys.host("game " + (on ? 1 : 0));
@@ -174,6 +176,8 @@ public final class Prefs {
         if (e.equals(Pm.get().app.packageName)) KeyEditor.soon(100);
         unity = !Pm.get().home() && Pm.get().unity();
         decide();
+        // it lies already if the window does
+        if (Atm.wide()) Wm.user &= 2;
     }
     private static boolean unity;
     /** How fast the screen is, for the ears of the app. Unity starts a picture after so many beats: the rate of the screen by the one that the game

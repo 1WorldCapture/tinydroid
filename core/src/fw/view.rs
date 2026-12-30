@@ -52,31 +52,76 @@ fn came(vm: &mut Vm, parcel: Ref) -> Option<SurfRc> { let p = native_of(vm, parc
 /// `held`: the host could not take the last change. `band`: the lines that are drawn. `grab`: somebody wants all of it.
 /// `turn`: how the device is held, in quarters from the way it was made; `w` and `h` are what one sees then. `wait`: it was
 /// just turned, and until then nothing is shown, so that nobody sees windows that have the old size.
-pub struct Screen { pub w: i32, pub h: i32, pub dpi: i32, pub fmt: Fmt, pub seq: u32, pub damage: IRect, pub on: bool, pub held: bool, /* until when a device without a window shows nothing */ pub empty: u64, pub turn: i32, pub wait: u64, band: Vec<u8>, grab: Grab, /* the graphics card has put the last picture into the window */ straight: bool, /* what lies above the picture of the graphics card; None: not drawn since it changed */ above: Option<Rc<crate::gl::host::Above>>, /* whose picture that was */ front: Option<Weak<RefCell<Surf>>>, /* how often it was looked for what changed */ pub round: u32, /* for tests: what a host has seen so far */ proof: Option<Box<proof::Proof>> }
+/// `room`: what the window has for the device, and dots per inch, while the device is as big as its window (`resize`); `phone`: how big it is for a game instead.
+pub struct Screen { pub w: i32, pub h: i32, pub dpi: i32, pub room: Option<(i32, i32, i32)>, pub phone: Option<(i32, i32, i32)>, pub fmt: Fmt, pub seq: u32, pub damage: IRect, pub on: bool, pub held: bool, /* until when a device without a window shows nothing */ pub empty: u64, pub turn: i32, pub wait: u64, band: Vec<u8>, grab: Grab, /* the graphics card has put the last picture into the window */ straight: bool, /* what lies above the picture of the graphics card; None: not drawn since it changed */ above: Option<Rc<crate::gl::host::Above>>, /* whose picture that was */ front: Option<Weak<RefCell<Surf>>>, /* how often it was looked for what changed */ pub round: u32, /* for tests: what a host has seen so far */ proof: Option<Box<proof::Proof>> }
 #[derive(Default)]
 enum Grab { #[default] No, Wanted, Done(Vec<u32>) }
 /// Lines that are drawn at a time
 const BAND: i32 = 128;
-impl Default for Screen { fn default() -> Screen { Screen { w: 540, h: 960, dpi: 240, fmt: Fmt::Rgba, seq: 0, damage: IRect::default(), on: true, held: false, empty: 0, turn: 0, wait: 0, band: vec![], grab: Grab::No, straight: false, above: None, front: None, round: 0, proof: None } } }
+impl Default for Screen { fn default() -> Screen { Screen { w: 540, h: 960, dpi: 240, room: None, phone: None, fmt: Fmt::Rgba, seq: 0, damage: IRect::default(), on: true, held: false, empty: 0, turn: 0, wait: 0, band: vec![], grab: Grab::No, straight: false, above: None, front: None, round: 0, proof: None } } }
 impl Screen {
     pub fn set(&mut self, w: i32, h: i32, dpi: i32, fmt: Fmt) { *self = Screen { w, h, dpi, fmt, ..Default::default() }; self.damage = IRect::new(0, 0, w, h); }
     /// Width and height the way it was made
     pub fn made(&self) -> (i32, i32) { if self.turn & 1 != 0 { (self.h, self.w) } else { (self.w, self.h) } }
+    /// Is something of the window left over, because the app wants the device held another way than the window is?
+    pub fn part(&self) -> bool { self.room.is_some_and(|o| (o.0 > o.1) != (self.w > self.h)) }
 }
-/// The device is held another way. What is on the screen stays until the windows have drawn themselves in their new size.
-pub fn turn(vm: &mut Vm, r: i32) {
-    let until = vm.host.now() + 2_500_000_000;
+/// A device that lies on its side or stands, in this room: all of it, or if that has the other shape, a phone in the middle, as wide as phones are (360 dp).
+fn within((w, h, dpi): (i32, i32, i32), lies: bool) -> (i32, i32, i32) {
+    if (w > h) == lies { return (w, h, dpi); }
+    let long = w.min(h);
+    let side = (long * 9 / 16).max(1);
+    let dpi = dpi.min(side * 160 / 360).max(72);
+    if lies { (long, side, dpi) } else { (side, long, dpi) }
+}
+/// The device is held another way. If it is as big as its window, that turns, too, unless it `stays` as somebody has just made it or cannot turn: then the device is a part of it.
+pub fn turn(vm: &mut Vm, r: i32, stays: bool) {
     let s = &mut vm.ext.fw.screen;
     if r & 3 == s.turn { return; }
-    if (r ^ s.turn) & 1 != 0 { (s.w, s.h) = (s.h, s.w); }
+    let odd = (r ^ s.turn) & 1 != 0;
     s.turn = r & 3;
-    let (w, h) = (s.w, s.h);
+    let mut follows = true;
+    if let (true, Some(o)) = (odd, s.room) {
+        let lies = s.w <= s.h;
+        follows = lies != (o.0 > o.1) && !stays && vm.host.turns();
+        let o = if follows { (o.1, o.0, o.2) } else { o };
+        s.room = Some(o);
+        (s.w, s.h, s.dpi) = within(o, lies);
+    } else if odd { (s.w, s.h) = (s.h, s.w); }
+    sized(vm, follows);
+}
+/// The window has this much room now, and the device takes all of it. `turn`: how it is held then.
+pub fn resize(vm: &mut Vm, w: i32, h: i32, dpi: i32, turn: i32) {
+    // a square neither stands nor lies, so no turn would ever make the one of it that an app wants
+    let (w, h, dpi) = (if w == h { w - 1 } else { w }.max(1), h.max(1), dpi.max(72));
+    let s = &mut vm.ext.fw.screen;
+    s.room = Some((w, h, dpi));
+    s.turn = turn & 3;
+    // (the host waits for an answer)
+    if (s.w, s.h, s.dpi) == (w, h, dpi) { return vm.host.resized(w, h, dpi); }
+    (s.w, s.h, s.dpi) = (w, h, dpi);
+    sized(vm, false);
+}
+/// A game begins: it has a screen of the usual size, which the window enlarges, or each of its pictures would cost as much as the window is big.
+pub fn play(vm: &mut Vm) {
+    let s = &mut vm.ext.fw.screen;
+    if s.room.take().is_none() || s.seq != 0 { return; }
+    let Some(p) = s.phone else { return };
+    ((s.w, s.h, s.dpi), s.turn) = (p, 0);
+    sized(vm, true);
+}
+/// The screen has another size. What is on it stays until the windows have drawn themselves in that. `follows`: the window is to have its shape
+fn sized(vm: &mut Vm, follows: bool) {
+    let until = vm.host.now() + 2_500_000_000;
+    let s = &mut vm.ext.fw.screen;
+    let (w, h, dpi) = (s.w, s.h, s.dpi);
     s.damage = IRect::new(0, 0, w, h);
     if s.seq != 0 { s.wait = until; }
     // a picture that nobody has fetched yet has the old shape
     if let Grab::Done(_) = s.grab { s.grab = Grab::Wanted; }
     vm.ext.fw.stack.clear();
-    vm.host.turned(w, h);
+    for k in ["ro.sf.lcd_density", "qemu.sf.lcd_density"] { set_prop(vm, k, &dpi.to_string()); }
+    if follows { vm.host.turned(w, h, dpi); } else { vm.host.resized(w, h, dpi); }
     rt_schedule(vm);
 }
 pub fn grab(vm: &mut Vm) -> Option<Vec<u32>> {
@@ -1108,4 +1153,24 @@ pub fn register(n: &mut Nats) {
     }
     n.n("nativeGetMatrix", |vm, a| { let m = cm(cam(vm, a.r(0))); let w = m.0[8]; let mut m = m; if w != 0. { for v in m.0.iter_mut() { *v /= w; } } *mx(a.j(1)) = m; Ok(0) });
     n.n("nativeApplyToCanvas", |vm, a| { let m = cm(cam(vm, a.r(0))); cv(a.j(1)).emit(Op::Concat(Box::new(m))); Ok(0) });
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// The device in a window: all of it, or a phone in the middle if the app wants it the other way.
+    #[test]
+    fn device_in_a_window() {
+        assert_eq!(within((1100, 700, 213), true), (1100, 700, 213));
+        assert_eq!(within((480, 854, 213), false), (480, 854, 213));
+        // it touches two edges, and has the 360 dp that apps expect of a phone, or more
+        assert_eq!(within((1920, 1036, 213), false), (582, 1036, 213));
+        assert_eq!(within((500, 700, 213), true), (500, 281, 124));
+        for o in [(1200, 800, 213), (300, 900, 320), (2560, 1300, 320), (640, 641, 160)] {
+            for lies in [false, true] {
+                let (w, h, dpi) = within(o, lies);
+                assert!(w <= o.0 && h <= o.1 && (w == o.0 || h == o.1) && (w > h) == lies && dpi <= o.2, "{o:?} {lies}: {w} {h} {dpi}");
+                if (o.0 > o.1) != lies { assert!(w.min(h) * 160 / dpi >= 360 || dpi == 72, "{o:?} {lies}: {w} {h} {dpi}"); }
+            }
+        }
+    }
 }

@@ -60,7 +60,11 @@ struct Sound { on: bool, pcm: Vec<i16>, file: String }
 static SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 fn skipped() -> u64 { SKIPPED.load(std::sync::atomic::Ordering::Relaxed) }
 impl Host for H {
-    fn turned(&mut self, w: i32, h: i32) { match &mut self.view { View::Nowhere => {} View::Front(f) => f.borrow_mut().turned(w, h), #[cfg(windows)] View::Window => os::window::turned(w, h) } }
+    fn turned(&mut self, w: i32, h: i32, _dpi: i32) { match &mut self.view { View::Nowhere => {} View::Front(f) => f.borrow_mut().turned(w, h), #[cfg(windows)] View::Window => os::window::turned(w, h, _dpi) } }
+    #[cfg(windows)]
+    fn resized(&mut self, w: i32, h: i32, dpi: i32) { if let View::Window = self.view { os::window::resized(w, h, dpi) } else { self.turned(w, h, dpi) } }
+    #[cfg(windows)]
+    fn turns(&self) -> bool { if let View::Window = self.view { os::window::turns() } else { true } }
     fn game(&mut self, on: bool) { os::game(on) }
     fn runs(&mut self, app: &str, version: &str, own: bool) { tally::runs(app, version, own) }
     fn crowd(&mut self, on: bool) { if on { os::crowd() } }
@@ -652,6 +656,14 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             "fps" => { m.fps(f(1) as u32); run_for(&mut m, 50, false); }
             "game" => { m.game(w.get(1).copied().unwrap_or("on")); run_for(&mut m, 50, false); }
             // held another way, for apps that do not mind
+            // resize <width> <height> <dpi> [stays]: the window has another size now, and says how long it took until the device had a picture for it
+            "resize" => {
+                let (t, q) = (std::time::Instant::now(), m.vm.ext.fw.screen.seq);
+                m.resize(f(1) as i32, f(2) as i32, f(3) as i32, w.get(4) == Some(&"stays"));
+                while (m.vm.ext.fw.screen.seq == q || m.vm.ext.fw.screen.wait != 0) && t.elapsed().as_secs() < 5 { run_for(&mut m, 1, false); }
+                let s = &m.vm.ext.fw.screen;
+                println!("{:7.3} the window has {}x{}, the device {}x{} with {} dpi, turn {}; picture after {} ms", t0.elapsed().as_secs_f64(), f(1), f(2), s.w, s.h, s.dpi, s.turn, t.elapsed().as_millis());
+            }
             "rotate" => { m.turn(w.get(1).copied().unwrap_or("")); run_for(&mut m, 100, false); }
             // the keyboard of whoever sits at the window: down (0) or up (1), and what the key does in this app
             "board" => { hand!().board(f(1) as i32, f(2) as i32, f(3) as i32); run_for(&mut m, 30, false); }
@@ -935,8 +947,13 @@ fn window_first(o: &mut Opt) -> Result<(), String> {
     os::guard();
     if o.quiet == 4 { o.quiet = 5; }
     if o.cfg.net { o.cfg.net = disk::text(format!("{d}\\network")).map_or(true, |s| s.trim() != "0"); }
-    if !std::env::args().any(|a| a == "--size" || a == "--tv") { let (x, y, z) = w::fit(); o.cfg.w = x; o.cfg.h = y; if !std::env::args().any(|a| a == "--dpi") { o.cfg.dpi = z; } }
-    if let Some((x, y, z)) = sharp(o, &d) { o.cfg.w = x; o.cfg.h = y; o.cfg.dpi = z; }
+    // the device is as big as its window, unless somebody has said how big it is
+    if !std::env::args().any(|a| a == "--size" || a == "--tv") {
+        let dots = std::env::args().any(|a| a == "--dpi").then_some(o.cfg.dpi);
+        let game = sharp(o, &d).unwrap_or_else(|| { let (x, y, z) = w::fit(); (x, y, dots.unwrap_or(z)) });
+        (o.cfg.w, o.cfg.h, o.cfg.dpi) = w::begin(dots);
+        o.cfg.phone = Some(game);
+    }
     w::open(o.cfg.w, o.cfg.h, o.cfg.net);
     w::dots(o.cfg.dpi);
     Ok(())
@@ -988,6 +1005,7 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
         let mut v = vec!["--open".to_string(), to.into(), "--age".into(), t0.elapsed().as_secs_f64().to_string()];
         v.extend(same());
         if let Some(a) = adb { a.finish(m); v.push("--adb-fds".into()); v.push(a.keep()); }
+        w::leave(m.made());
         leave(m);
         tally::next(m, apk(to));
         std::env::set_var("TINYDROID_LEFT", format!("{from} {}", w::ms()));
@@ -1032,7 +1050,7 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
                     let (x, y) = m.size();
                     let card = on && w::playing() && w::grows(x, y) && tinydroid_core::gl::host::who().is_some();
                     m.tell("Ltinydroid/Prefs;", "full(Ljava/lang/String;)V", if card { "1 gpu" } else if on { "1" } else { "0" });
-                    if card && w::most().map_or(false, |s| s.0 > o.cfg.w) { tinydroid_core::fw::sysui::toast(&mut m.vm, tr!("The next time you open this game, its picture will be as sharp as the monitor. F11 brings the window back."), 6000); }
+                    if card && w::most().map_or(false, |s| s.0 > x.min(y)) { tinydroid_core::fw::sysui::toast(&mut m.vm, tr!("The next time you open this game, its picture will be as sharp as the monitor. F11 brings the window back."), 6000); }
                 }
                 Ask::Game(how) => m.game(how),
                 Ask::Net => { let on = !o.cfg.net; let _ = std::fs::write(format!("{}\\network", std::env::var("TINYDROID_DATA").unwrap_or_default()), if on { "1" } else { "0" }); go(&guest, &mut m, &mut adb) }
