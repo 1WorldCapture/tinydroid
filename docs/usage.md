@@ -40,11 +40,11 @@ Everything lies in the folder of the program. `image` is Android, `storage` has 
 
 You need x86-64 and glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36). A program that you have built yourself also needs a glibc that is not older than on the computer where it was built.
 
-Run `./tinydroid`. A window opens with the home screen; drop an APK on it to install and open it. The buttons below the picture are Back, Home, Open a file, Rotate and Full screen. Apps may use the network, unless you say `--offline`.
+Versions after 0.11.5 have a window: run `./tinydroid`, and it opens with the home screen. Drop an APK on it to install and open it. The buttons below the picture are Back, Home, Open a file, Rotate and Full screen. Apps may use the network, unless you say `--offline`.
 
 The window speaks X11 by itself and needs no toolkit. On a desktop with Wayland it runs through Xwayland, which nearly all of them have. Sound goes through ALSA, which PipeWire and PulseAudio answer as well. The button for files and the question before an app opens your browser need `zenity` or `kdialog`. Input methods for Chinese, Japanese and Korean do not work in it yet; they do in the page.
 
-On a computer without a display, or if you prefer it, the screen is a page that only this computer can open:
+On a computer without a display, with 0.11.5 and older versions, or if you prefer it, the screen is a page that only this computer can open:
 
     ./tinydroid --serve 8080                          # the screen is at http://localhost:8080
     ./tinydroid --serve 8080 --net                    # apps may use the network

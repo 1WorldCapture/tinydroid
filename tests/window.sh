@@ -50,4 +50,4 @@ wait $P; E=$?; ok "without an error" "[ $E = 0 ]"
 ok "the display has nothing to complain about" "! grep -q 'display: error' $T/log"
 env -u DISPLAY $B --sys $I --data $T/d > $T/log 2>&1; E=$?
 ok "without a display it says what to do" "[ $E = 2 ] && grep -q -- --serve $T/log"
-kill $DESK $SERVER; echo "$N ok, $F failed"; rm -rf $T; [ $F = 0 ]
+kill $DESK $SERVER; echo "$N ok, $F failed; the home screen at rest: $((R / 1024)).$((R % 1024 * 10 / 1024)) MB in a window, $((S / 1024)).$((S % 1024 * 10 / 1024)) MB without"; rm -rf $T; [ $F = 0 ]
