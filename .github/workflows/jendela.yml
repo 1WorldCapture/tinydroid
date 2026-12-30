@@ -1,0 +1,106 @@
+# Measures on a real Windows what the window takes when it gets bigger. This branch is for trying and goes away again.
+name: window
+on: { push: { branches: [try-window] } }
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - { name: before, at: ba33e9d4381d8e64081854e6867f562a58f29f4c }
+        - { name: after, at: 573635966360828d43964f46454530599c92b4d3 }
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with: { ref: '${{ matrix.at }}' }
+    - run: A="sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20"; $A update -q && $A install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      id: android
+      with:
+        path: |
+          image
+          ~/tinydroid-tools
+        key: android-${{ hashFiles('tools/mkimage.py', 'tools/dev/sysroot.py', 'tools/dev/setup.sh', 'tools/dev/fdroid.sh', 'tools/start.used') }}
+    - if: steps.android.outputs.cache-hit != 'true'
+      run: bash tools/dev/setup.sh -y && bash tools/dev/fdroid.sh
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: |
+          ~/.cargo/registry
+          target
+        key: linux-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+        restore-keys: linux-${{ hashFiles('Cargo.lock') }}-
+    - run: rustup target add x86_64-pc-windows-gnu && pip install --quiet --require-hashes -r tools/dev/zig.txt
+    - run: bash tools/dev/java.sh && bash tools/dev/winimage.sh
+    - run: cargo zigbuild --release -p tinydroid --no-default-features --features github --target x86_64-pc-windows-gnu
+    - run: |
+        mkdir out; cp target/x86_64-pc-windows-gnu/release/tinydroid.exe out/; mv image-win out/image
+        cp ~/tinydroid-tools/fdroid/org.fossify.calendar_25/base.apk out/calendar.apk; cp ~/tinydroid-tools/fdroid/org.fossify.notes_13/base.apk out/notes.apk
+        tar -C out -cf ${{ matrix.name }}.tar .; ls -l ${{ matrix.name }}.tar
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with: { name: '${{ matrix.name }}', path: '${{ matrix.name }}.tar', retention-days: 1, if-no-files-found: error }
+  measure:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: { name: [before, after] }
+    steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with: { name: '${{ matrix.name }}' }
+    - shell: pwsh
+      run: |
+        New-Item -ItemType Directory t, pictures | Out-Null; tar -C t -xf '${{ matrix.name }}.tar'; Set-Location t
+        Add-Type -AssemblyName System.Drawing
+        Add-Type -TypeDefinition @'
+        using System; using System.Linq; using System.Runtime.InteropServices;
+        public static class U {
+          [StructLayout(LayoutKind.Sequential)] public struct R { public int l, t, r, b; }
+          delegate bool P(IntPtr w, IntPtr a);
+          [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr a);
+          [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint p);
+          [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
+          [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr w, out R r);
+          [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out R r);
+          [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr w, int c);
+          [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr w, uint m, IntPtr a, IntPtr b);
+          [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+          [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, IntPtr e);
+          [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
+          [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettingsW(byte[] d, int f);
+          [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettingsW(string n, int i, byte[] d);
+          public static string Screen(int w, int h) {
+            var best = ""; for (int i = 0; ; i++) { var d = new byte[220]; d[68] = 220; if (!EnumDisplaySettingsW(null, i, d)) break;
+              if (BitConverter.ToInt32(d, 172) == w && BitConverter.ToInt32(d, 176) == h) return "asked for " + w + "x" + h + ": " + ChangeDisplaySettingsW(d, 0);
+              best += " " + BitConverter.ToInt32(d, 172) + "x" + BitConverter.ToInt32(d, 176); }
+            return "there are only" + best; }
+          public static IntPtr Of(int[] ids) { var f = IntPtr.Zero; EnumWindows((w, a) => { uint p; R r; GetWindowThreadProcessId(w, out p); if (ids.Contains((int)p) && IsWindowVisible(w) && GetClientRect(w, out r) && r.r > 200 && r.b > 200) { f = w; return false; } return true; }, IntPtr.Zero); return f; }
+        }
+        '@
+        [U]::Screen(1920, 1080); Start-Sleep 2; "the monitor: $([U]::GetSystemMetrics(0))x$([U]::GetSystemMetrics(1)), $([Environment]::OSVersion.VersionString)"
+        function Ids { @(Get-Process tinydroid* -ErrorAction SilentlyContinue | ForEach-Object Id) }
+        function Window { [U]::Of([int[]](Ids)) }
+        function Mem { $i = Ids; $q = @(Get-CimInstance Win32_PerfRawData_PerfProc_Process | Where-Object { $i -contains $_.IDProcess }); $s = { param($k) ($q | Measure-Object $k -Sum).Sum / 1MB }; @((& $s WorkingSetPrivate), (& $s WorkingSet), (& $s PrivateBytes), $q.Count) }
+        function Say($app, $state, $m, $top) { $r = New-Object U+R; $null = [U]::GetClientRect((Window), [ref]$r); 'MEM ${{ matrix.name }} {0,-9} {1,-24} window {2,4}x{3,-4} own {4,6:n1}  with files {5,6:n1}  promised {6,6:n1}  processes {7}{8}' -f $app, $state, $r.r, $r.b, $m[0], $m[1], $m[2], $m[3], $(if ($top) { '  most while it scrolled: own {0:n1}, with files {1:n1}' -f $top[0], $top[1] }) }
+        function Scroll { $r = New-Object U+R; $null = [U]::GetWindowRect((Window), [ref]$r); $null = [U]::SetCursorPos(($r.l + $r.r) / 2, ($r.t + $r.b) / 2); $a = 0; $b = 0
+          for ($k = 0; $k -lt 8; $k++) { for ($j = 0; $j -lt 12; $j++) { [U]::mouse_event(0x800, 0, 0, $(if ($k % 2) { 120 } else { -120 }), [IntPtr]::Zero); Start-Sleep -Milliseconds 40 }; $m = Mem; $a = [Math]::Max($a, $m[0]); $b = [Math]::Max($b, $m[1]) }; , @($a, $b) }
+        function Picture($n) { $w = [U]::GetSystemMetrics(0); $h = [U]::GetSystemMetrics(1); $p = New-Object Drawing.Bitmap $w, $h; $g = [Drawing.Graphics]::FromImage($p); $g.CopyFromScreen(0, 0, 0, 0, $p.Size); $p.Save("$PWD\..\pictures\${{ matrix.name }}-$n.png"); $g.Dispose(); $p.Dispose() }
+        function Begin($app, $wait) { $a = @('--sys', 'image', '--data', "data-$app", '--offline', '--no-stats', '--locale', 'en-US'); if ($app -ne 'home') { $a = @("$app.apk") + $a }
+          $null = Start-Process -PassThru -FilePath .\tinydroid.exe -ArgumentList $a -RedirectStandardError "err-$app.txt" -RedirectStandardOutput "out-$app.txt"
+          for ($k = 0; $k -lt 60 -and (Window) -eq [IntPtr]::Zero; $k++) { Start-Sleep 1 }; Start-Sleep $wait }
+        function End { $w = Window; if ($w -ne [IntPtr]::Zero) { $null = [U]::PostMessageW($w, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }; for ($k = 0; $k -lt 15 -and (Ids).Count; $k++) { Start-Sleep 1 }; Get-Process tinydroid* -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1 }
+        foreach ($app in 'home', 'notes', 'calendar') {
+          # (the first start does work that later ones do not)
+          Begin $app 30; End
+          Begin $app 20; Say $app 'as it opens' (Mem); $t = Scroll; Start-Sleep 12; Say $app 'after scrolling' (Mem) $t; Picture "$app-1"
+          $null = [U]::ShowWindow((Window), 3); Start-Sleep 15; Say $app 'maximized' (Mem); $t = Scroll; Start-Sleep 12; Say $app 'maximized, scrolled' (Mem) $t; Picture "$app-2"
+          $null = [U]::ShowWindow((Window), 9); Start-Sleep 15; Say $app 'small again' (Mem); Picture "$app-3"; End
+          Get-Content "err-$app.txt", "out-$app.txt" -ErrorAction SilentlyContinue | Select-Object -Last 6
+        }
+        exit 0
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      if: always()
+      with: { name: 'pictures-${{ matrix.name }}', path: pictures, retention-days: 2 }
