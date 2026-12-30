@@ -1,0 +1,30 @@
+# Measures on a real Windows what the home screen takes at rest, for two packages that are there already, in turns on the same computer. This branch is for trying and goes away again.
+name: rest
+on: { push: { branches: [try-rest] } }
+permissions: { contents: read, actions: read }
+jobs:
+  measure:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with: { name: main, path: a, run-id: 52742029010, github-token: '${{ github.token }}' }
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with: { name: together, path: b, run-id: 52742029010, github-token: '${{ github.token }}' }
+    - shell: pwsh
+      run: |
+        $exe = @{}
+        foreach ($d in 'a', 'b') {
+          Push-Location $d; tar -xf package.zip; Copy-Item -Force tinydroid.exe tinydroid-windows; Pop-Location
+          $exe[$d] = "$PWD\$d\tinydroid-windows\tinydroid.exe"; "$d $($exe[$d]) $((Get-Item $exe[$d]).Length)" }
+        $name = @{ a = 'main'; b = 'together' }
+        function Mem { $i = @(Get-Process tinydroid* -ErrorAction SilentlyContinue | ForEach-Object Id); $q = @(Get-CimInstance Win32_PerfRawData_PerfProc_Process | Where-Object { $i -contains $_.IDProcess }); @((($q | Measure-Object WorkingSetPrivate -Sum).Sum / 1MB), (($q | Measure-Object WorkingSet -Sum).Sum / 1MB), $q.Count) }
+        $all = @{}
+        foreach ($n in 0..5) { foreach ($d in $(if ($n % 2) { 'b', 'a' } else { 'a', 'b' })) {
+          $p = Start-Process -PassThru -WorkingDirectory (Split-Path $exe[$d]) -FilePath $exe[$d] -ArgumentList '--data', "$PWD\data-$d", '--offline', '--no-stats', '--locale', 'en-US'
+          $l = @(); $s = Get-Date
+          foreach ($t in 10, 20, 30, 45, 60, 90) { $w = $t - ((Get-Date) - $s).TotalSeconds; if ($w -gt 0) { Start-Sleep -Milliseconds ($w * 1000) }; $m = Mem; $l += $m[0]; if ($n) { if (!$all["$d $t"]) { $all["$d $t"] = @() }; $all["$d $t"] += $m[0] } }
+          $c = $p.TotalProcessorTime; '{0,-9} start {1}: own {2} MB at 10, 20, 30, 45, 60, 90 s; with files {3:n1}; processes {4}; processor {5:n0} ms{6}' -f $name[$d], $n, (($l | ForEach-Object { '{0:n2}' -f $_ }) -join ' '), $m[1], $m[2], $c.TotalMilliseconds, $(if (!$n) { ' (the first start does work that later ones do not)' })
+          if (!$p.HasExited) { $null = $p.CloseMainWindow(); if (!$p.WaitForExit(15000)) { $p.Kill() } }; Start-Sleep 2 } }
+        foreach ($t in 10, 20, 30, 45, 60, 90) { 'MEAN after {0,2} s: main {1:n2} MB, together {2:n2} MB' -f $t, ($all["a $t"] | Measure-Object -Average).Average, ($all["b $t"] | Measure-Object -Average).Average }
+        exit 0
