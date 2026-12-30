@@ -1,0 +1,54 @@
+# The self-check of the package for Windows, on a real Windows of GitHub. Nothing is published. This branch is for trying and goes away again.
+name: check
+on: { push: { branches: [try-check] } }
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - { name: together, at: '' }
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with: { ref: '${{ matrix.at || github.sha }}' }
+    - run: A="sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20"; $A update -q && $A install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip
+    - run: rustup target add x86_64-pc-windows-gnu && pip install --quiet --require-hashes -r tools/dev/zig.txt
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      id: android
+      with:
+        path: |
+          image
+          ~/tinydroid-tools
+        key: android-${{ hashFiles('tools/mkimage.py', 'tools/dev/sysroot.py', 'tools/dev/setup.sh', 'tools/dev/fdroid.sh', 'tools/start.used') }}
+    - if: steps.android.outputs.cache-hit != 'true'
+      run: bash tools/dev/setup.sh -y
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: |
+          ~/.cargo/registry
+          target
+        key: linux-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+        restore-keys: linux-${{ hashFiles('Cargo.lock') }}-
+    - run: mkdir out && bash tools/dev/java.sh && bash tools/dist-win.sh image out/package.zip
+    - run: TINYDROID_OWN=$PWD/target/own.zip cargo zigbuild --release -p tinydroid --no-default-features --features github --target x86_64-pc-windows-gnu && cp target/x86_64-pc-windows-gnu/release/tinydroid.exe out/
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with: { name: '${{ matrix.name }}', path: "out/package*.zip\nout/tinydroid.exe", retention-days: 1, if-no-files-found: error }
+  check:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { name: [together], time: [1, 2] }
+    steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with: { name: '${{ matrix.name }}' }
+    - run: |
+        tar -xf package.zip; tar -xf package-check.zip -C tinydroid-windows; Copy-Item tinydroid.exe tinydroid-windows
+        $p = Start-Process -PassThru -FilePath "tinydroid-windows\tinydroid.exe" -ArgumentList '--check'; $null = $p.Handle
+        if (!$p.WaitForExit(900000)) { $p.Kill(); $p.WaitForExit(); 'It has not come to its end.' }
+        Get-Content tinydroid-windows\storage\check.txt -Encoding UTF8 -ErrorAction SilentlyContinue
+        exit $p.ExitCode
