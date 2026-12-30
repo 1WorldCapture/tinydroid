@@ -322,8 +322,8 @@ impl Window {
         self.l.flush(false);
         if self.l.dead { self.gone = true; }
     }
-    /// How long nothing has to be done here, in ns
-    pub fn rest(&self) -> u64 { if self.frame.as_ref().is_some_and(|f| f.full) || self.asked.is_some() { 300_000_000 } else { u64::MAX } }
+    /// How long nothing has to be done here, in ns. (What came together with an answer is here already, and the socket says nothing of it.)
+    pub fn rest(&self) -> u64 { if !self.l.events.is_empty() || !self.inputs.is_empty() { 0 } else if self.frame.as_ref().is_some_and(|f| f.full) || self.asked.is_some() { 300_000_000 } else { u64::MAX } }
     fn event(&mut self, e: &[u8]) {
         let kind = e[0] & 0x7f;
         let (x, y, state) = (u16_at(e, 24) as i16 as i32, u16_at(e, 26) as i16 as i32, u16_at(e, 28) as u32);
