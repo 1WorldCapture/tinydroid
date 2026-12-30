@@ -39,7 +39,7 @@ Tinydroid is free for personal use and for developers who work alone, also for a
 
     ./tinydroid --serve 8080 --net
 
-and open http://localhost:8080.
+and open http://localhost:8080. Versions after 0.11.5 also have a window: run `./tinydroid` and drag an APK into it. [More about it](docs/usage.md#linux)
 
 **Browser**: the same runtime as WebAssembly, slower, without a JIT. See [building.md](docs/building.md).
 
