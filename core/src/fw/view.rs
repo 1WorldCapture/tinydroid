@@ -114,7 +114,8 @@ pub fn rt_frame(vm: &mut Vm) {
 }
 /// The app has just drawn everything that there is: nothing is left of what the compositor was to do until now.
 fn rt_over(vm: &mut Vm) {
-    if vm.ext.fw.rt_at == 0 || vm.ext.fw.rt_at > vm.host.now() { return; }
+    // (while the screen waits for windows of the right size it has shown nothing: that is still to be done, and nobody else would ask for it)
+    if vm.ext.fw.rt_at == 0 || vm.ext.fw.rt_at > vm.host.now() || vm.ext.fw.screen.wait != 0 { return; }
     vm.ext.fw.rt_at = 0;
     let l = vm.ext.fw.main_looper as usize;
     vm.ext.fw.loopers[l].timers.retain(|t| t.1 != 0);
