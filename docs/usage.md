@@ -40,7 +40,11 @@ Everything lies in the folder of the program. `image` is Android, `storage` has 
 
 You need x86-64 and glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36). A program that you have built yourself also needs a glibc that is not older than on the computer where it was built.
 
-There is no window on Linux. The screen is a page that only this computer can open:
+Run `./tinydroid`. A window opens with the home screen; drop an APK on it to install and open it. The buttons below the picture are Back, Home, Open a file, Rotate and Full screen. Apps may use the network, unless you say `--offline`.
+
+The window speaks X11 by itself and needs no toolkit. On a desktop with Wayland it runs through Xwayland, which nearly all of them have. Sound goes through ALSA, which PipeWire and PulseAudio answer as well. The button for files and the question before an app opens your browser need `zenity` or `kdialog`. Input methods for Chinese, Japanese and Korean do not work in it yet; they do in the page.
+
+On a computer without a display, or if you prefer it, the screen is a page that only this computer can open:
 
     ./tinydroid --serve 8080                          # the screen is at http://localhost:8080
     ./tinydroid --serve 8080 --net                    # apps may use the network
@@ -50,7 +54,7 @@ There is no window on Linux. The screen is a page that only this computer can op
 
 Files that you drop on the page go to the Download folder of the device, APKs are installed. What you copy into `storage/data/app` is installed as well. `storage` is made next to the program, or at the top of the source tree if the program was started from `target`.
 
-Apps have no network unless you say `--net`.
+With `--serve`, apps have no network unless you say `--net`.
 
 ## Browser
 
@@ -102,7 +106,7 @@ The port is open to this computer only, and it does not ask for a key. The shell
 |---|---|
 | `--serve PORT` | show the screen as a page at `http://localhost:PORT` |
 | `--app FILE` | install an APK for this run; can be given more than once. An archive (`.xapk` and so on) is installed for good |
-| `--net`, `--offline` | allow the network (Linux, off unless given), block it (Windows, on unless given) |
+| `--net`, `--offline` | allow the network (with `--serve` or a script, off unless given), block it (in a window, on unless given) |
 | `--no-stats` | send no [statistics](privacy.md) in this run; `--no-telemetry` is the same |
 | `--share FOLDER` | a folder of the computer that apps see as `/sdcard/Computer` |
 | `--adb [PORT]`, `--no-adb` | let `adb` connect, on port 5555 or another one; do not |
