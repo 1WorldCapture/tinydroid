@@ -1,0 +1,71 @@
+# The change of #168 in a browser, with it and without it, and all of the test app there. This branch is for trying and goes away again.
+name: browser
+on: { push: { branches: [try-browser] } }
+permissions: { contents: read }
+env:
+  WORDS: 'a string whose constructor native,a large array comes,letters beyond ASCII,native methods without,an array that is written,native threads that call,a library that needs only,the list of fonts for native'
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { it: [with, without, whole] } }
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with: { ref: 5d8758bb934dcb15d47da3820470d1368515ef76 }
+    - run: git fetch -q --depth 1 origin try-browser; mkdir -p $HOME/try; for f in halaman.html peramban2.py; do git show FETCH_HEAD:try/$f > $HOME/try/$f; done
+    - run: A="sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20"; $A update -q && $A install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      id: android
+      with:
+        path: |
+          image
+          ~/tinydroid-tools
+        key: android-${{ hashFiles('tools/mkimage.py', 'tools/dev/sysroot.py', 'tools/dev/setup.sh', 'tools/dev/fdroid.sh', 'tools/start.used') }}
+    - if: steps.android.outputs.cache-hit != 'true'
+      run: bash tools/dev/setup.sh -y
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: |
+          ~/.cargo/registry
+          target
+        key: linux-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+        restore-keys: linux-${{ hashFiles('Cargo.lock') }}-
+    - run: rustup target add wasm32-unknown-unknown; bash tools/dev/java.sh
+    - run: |
+        s=tests/suite/src/id/tinydroid/suite/Suite.java; [ ${{ matrix.it }} = whole ] || W="$WORDS" python3 -c "import os; p = '$s'; t = open(p, encoding='utf-8').read(); a = 'prop(\"debug.only\").isEmpty() ? null : prop(\"debug.only\").split(\",\")'; assert t.count(a) == 1; open(p, 'w', encoding='utf-8').write(t.replace(a, '\"' + os.environ['W'] + '\".split(\",\")'))"
+        bash tests/apk.sh tests/suite target/suite.apk > /dev/null; ls -l target/suite.apk
+    - run: |
+        sed -i 's/for d in l.data.chunks(PIECE) { match self/for d in l.data.chunks(PIECE) { crate::mem::all(d); match self/' core/src/vfs.rs; [ "$(git diff --numstat core/src/vfs.rs | cut -f1,2 | tr '\t' ' ')" = "1 1" ]; git diff core/src/vfs.rs | cut -c1-200 | cat
+    - if: matrix.it == 'without'
+      run: git fetch -q --depth 1 origin ba33e9d4381d8e64081854e6867f562a58f29f4c; git show FETCH_HEAD:core/src/a64/jni.rs > core/src/a64/jni.rs; git diff --stat
+    - run: cargo build --profile quick -p tinydroid
+    - run: bash tools/web.sh image suite=target/suite.apk | tail -12
+    - run: echo "== ${{ matrix.it }} the change"; python3 $HOME/try/peramban2.py $HOME/try/halaman.html ${{ matrix.it == 'whole' && 1500 || 240 }}
+  lazy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with: { ref: 5d8758bb934dcb15d47da3820470d1368515ef76 }
+    - run: A="sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20"; $A update -q && $A install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip ffmpeg
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      id: android
+      with:
+        path: |
+          image
+          ~/tinydroid-tools
+        key: android-${{ hashFiles('tools/mkimage.py', 'tools/dev/sysroot.py', 'tools/dev/setup.sh', 'tools/dev/fdroid.sh', 'tools/start.used') }}
+    - if: steps.android.outputs.cache-hit != 'true'
+      run: bash tools/dev/setup.sh -y
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: |
+          ~/.cargo/registry
+          target
+        key: linux-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+        restore-keys: linux-${{ hashFiles('Cargo.lock') }}-
+    - run: bash tools/dev/java.sh; cargo build --profile quick -p tinydroid --features lazy
+    - run: timeout 1200 env P=quick WEB=0 bash tests/suite.sh > one.log 2>&1 || true; grep -a -A6 'FAILED\|panick\|Crash\|signal\|need' one.log | cut -c1-300 | head -90; echo "LAZY as main has it, $(tail -1 one.log)"
+    - run: |
+        sed -i 's/for d in l.data.chunks(PIECE) { match self/for d in l.data.chunks(PIECE) { crate::mem::all(d); match self/' core/src/vfs.rs; git diff --stat | cat; cargo build --profile quick -p tinydroid --features lazy
+        timeout 1200 env P=quick WEB=0 bash tests/suite.sh > two.log 2>&1 || true; grep -a -A6 'FAILED\|panick\|Crash\|signal\|need' two.log | cut -c1-300 | head -90; echo "LAZY with the libraries announced, $(tail -1 two.log)"

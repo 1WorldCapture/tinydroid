@@ -1,0 +1,8 @@
+<!doctype html><canvas id=c width=720 height=1280></canvas><script>
+// opens the test app in the version for browsers and sends what it says to the little server (peramban.py)
+const w = new Worker('device.js'), lines = [], off = c.transferControlToOffscreen(), at = f => new URL(f, location.href).href;
+setInterval(() => { if (lines.length) fetch('/log', { method: 'POST', body: lines.splice(0).join('\n') }); }, 300);
+w.onmessage = ({ data: d }) => { if (d.log) lines.push(d.log); else if (d.event) lines.push('EVENT ' + d.event); else if (d.booted !== undefined) lines.push(`BOOTED ${d.booted} ${d.path}`); else if (d.taken) lines.push('TAKEN'); };
+w.onerror = e => lines.push('ERROR ' + e.message);
+fetch('packs.json').then(r => r.json()).then(p => w.postMessage({ t: 'init', canvas: off, dpi: 320, wasm: at('tinydroid.wasm'), packs: p.packs.map(x => ({ url: at(x.file), size: x.size })), apps: p.apps, forget: true, level: 4, trace: 0, open: '/system/app/suite.apk' }, [off]));
+</script>
