@@ -1,0 +1,94 @@
+# Two small changes, each tried with and without it. This branch is for trying and goes away again.
+name: small
+on: { push: { branches: [try-small] } }
+permissions: { contents: read }
+jobs:
+  announced:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { it: [with, without] } }
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with: { ref: 6dcd2db793c176ee9cc90a31968784767a4ec912 }
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: |
+          ~/.cargo/registry
+          target
+        key: linux-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+        restore-keys: linux-${{ hashFiles('Cargo.lock') }}-
+    - if: matrix.it == 'without'
+      run: sed -i 's/for d in l.data.chunks(PIECE) { crate::mem::all(d); match self/for d in l.data.chunks(PIECE) { match self/' core/src/vfs.rs; [ "$(git diff --numstat core/src/vfs.rs | cut -f1,2 | tr '\t' ' ')" = "1 1" ]
+    - run: set +e; s=$SECONDS; cargo test --profile quick -p tinydroid-core --lib --features lazy libraries_in_archives > one.log 2>&1; r=$?; tail -25 one.log; echo "ANNOUNCED ${{ matrix.it }} the change, ended with $r after $((SECONDS - s)) s"
+      shell: bash
+  lazy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with: { ref: 6dcd2db793c176ee9cc90a31968784767a4ec912 }
+    - run: A="sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20"; $A update -q && $A install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip ffmpeg
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      id: android
+      with:
+        path: |
+          image
+          ~/tinydroid-tools
+        key: android-${{ hashFiles('tools/mkimage.py', 'tools/dev/sysroot.py', 'tools/dev/setup.sh', 'tools/dev/fdroid.sh', 'tools/start.used') }}
+    - if: steps.android.outputs.cache-hit != 'true'
+      run: bash tools/dev/setup.sh -y
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: |
+          ~/.cargo/registry
+          target
+        key: linux-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+        restore-keys: linux-${{ hashFiles('Cargo.lock') }}-
+    - run: bash tools/dev/java.sh; CARGO_PROFILE_QUICK_STRIP=none CARGO_PROFILE_QUICK_DEBUG=1 cargo build --profile quick -p tinydroid --features lazy 2>&1 | tail -3
+    - run: |
+        set +e
+        bash tests/apk.sh tests/hello target/hello.apk > /dev/null; mkdir -p d/data/app; cp target/hello.apk d/data/app/
+        timeout 120 target/quick/tinydroid --sys image --data d --log 4 --script "until home 60000; app id.tinydroid.hello; until hello 30000; lazy" > home.log 2>&1; echo "LAZY home screen and an app: ended with $?"; grep -a -A45 'SIGSEGV at\|panicked\|lazy:' home.log | cut -c1-220 | head -80; tail -5 home.log | cut -c1-300
+      shell: bash
+    - run: |
+        set +e
+        LOGTO=$PWD/suite.log P=quick WEB=0 bash tests/suite.sh > one.log 2>&1; echo "LAZY suite: $(tail -1 one.log)"; grep -a -A45 'SIGSEGV at\|panicked' suite.log one.log | cut -c1-220 | head -80; grep -a 'Suite:' suite.log | tail -5 | cut -c1-200; tail -5 suite.log | cut -c1-300
+      shell: bash
+  lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { it: [before, after], n: [1, 2] } }
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with: { ref: "${{ matrix.it == 'after' && '03b90ee418d58d2fcad932dbef1b3f672cb2497d' || '4f4b81c07d7a117f830fae3cb930b8fefbe40510' }}" }
+    - run: A="sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20"; $A update -q && $A install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip ffmpeg adb xvfb openbox xdotool x11-utils x11-apps
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      id: android
+      with:
+        path: |
+          image
+          ~/tinydroid-tools
+        key: android-${{ hashFiles('tools/mkimage.py', 'tools/dev/sysroot.py', 'tools/dev/setup.sh', 'tools/dev/fdroid.sh', 'tools/start.used') }}
+    - if: steps.android.outputs.cache-hit != 'true'
+      run: bash tools/dev/setup.sh -y && bash tools/dev/fdroid.sh
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: |
+          ~/.cargo/registry
+          target
+        key: linux-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+        restore-keys: linux-${{ hashFiles('Cargo.lock') }}-
+    - run: bash tools/dev/java.sh; cargo build --profile quick -p tinydroid
+    - run: |
+        sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0; sudo apt-get install -yq wine64 wine
+        rustup target add x86_64-pc-windows-gnu && pip install --quiet --require-hashes -r tools/dev/zig.txt
+        cargo zigbuild --profile quick -p tinydroid --target x86_64-pc-windows-gnu && bash tools/dev/winimage.sh
+        echo "WINEPREFIX=$HOME/wine" >> $GITHUB_ENV; Xvfb :77 -screen 0 1920x1080x24 > /dev/null 2>&1 &
+        DISPLAY=:77 WINEPREFIX=$HOME/wine WINEDEBUG=-all WINEDLLOVERRIDES=mscoree=,mshtml= wineboot -i > /dev/null 2>&1
+    - run: |
+        set +e
+        CHANGES=5 P=quick O=target/quiet bash tests/one.sh wine 2>&1 | tail -4 | sed 's/^/LOCK ${{ matrix.it }} quiet: /'
+        for i in $(seq $(($(nproc) * 3))); do while :; do :; done & done
+        for k in $(seq 6); do CHANGES=1 P=quick O=target/busy$k bash tests/one.sh wine > busy.log 2>&1; echo "LOCK ${{ matrix.it }} busy $k: $(grep -c 'who has that lock' busy.log) times wrong at the lock | $(grep -v 'who has that lock' busy.log | grep -c FAILED) others | $(tail -1 busy.log) | $(grep -a 'FAILED' busy.log | cut -c1-110 | paste -sd'~')"; done
+        kill $(jobs -p) 2> /dev/null; true
+      shell: bash
