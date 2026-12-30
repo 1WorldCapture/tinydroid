@@ -1,0 +1,42 @@
+# The suite with a graphics driver, before and after a change. This branch is for trying and goes away again.
+name: gpu
+on: { push: { branches: [try-gpu] } }
+permissions: { contents: read }
+jobs:
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env: { CARGO_INCREMENTAL: 1 }
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - run: A="sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20"; $A update -q && $A install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip ffmpeg adb xvfb openbox xdotool x11-utils x11-apps libegl1 libgles2 libgl1 libgl1-mesa-dri libglx-mesa0 libegl-mesa0 wine64 wine
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      id: android
+      with:
+        path: |
+          image
+          ~/tinydroid-tools
+        key: android-${{ hashFiles('tools/mkimage.py', 'tools/dev/sysroot.py', 'tools/dev/setup.sh', 'tools/dev/fdroid.sh', 'tools/start.used') }}
+    - if: steps.android.outputs.cache-hit != 'true'
+      run: bash tools/dev/setup.sh -y && bash tools/dev/fdroid.sh
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: |
+          ~/.cargo/registry
+          target
+        key: linux-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+        restore-keys: linux-${{ hashFiles('Cargo.lock') }}-
+    - run: bash tools/dev/java.sh
+    - run: |
+        rustup target add x86_64-pc-windows-gnu && pip install --quiet --require-hashes -r tools/dev/zig.txt; bash tools/dev/winimage.sh
+        echo "WINEPREFIX=$HOME/wine" >> $GITHUB_ENV; echo "DISPLAY=:77" >> $GITHUB_ENV; Xvfb :77 -screen 0 1920x1080x24 +extension GLX > /dev/null 2>&1 &
+        sleep 2; DISPLAY=:77 WINEPREFIX=$HOME/wine WINEDEBUG=-all WINEDLLOVERRIDES=mscoree=,mshtml= wineboot -i > /dev/null 2>&1
+    - run: cargo build --profile quick -p tinydroid && cargo zigbuild --profile quick -p tinydroid --target x86_64-pc-windows-gnu
+    - run: bash kartu.sh after
+    # the program as it was, with the same tests
+    - run: |
+        git fetch -q --depth 1 origin 4f4b81c07d7a117f830fae3cb930b8fefbe40510 && git checkout -q FETCH_HEAD -- core/src && git diff --cached --stat | cat
+        cargo build --profile quick -p tinydroid && cargo zigbuild --profile quick -p tinydroid --target x86_64-pc-windows-gnu
+    - run: bash kartu.sh before
+    - if: always()
+      run: grep -a -h -i 'opengl\|graphics card\|driver' /tmp/kartu/*.log | cut -c1-200 | sort | uniq -c | sort -rn | head -40
