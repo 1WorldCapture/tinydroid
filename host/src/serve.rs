@@ -104,7 +104,8 @@ impl Client {
             // nobody writes that much: rather the connection ends than the memory
             if n > (MOST - self.long.1.len()) as u64 { return Some((8, vec![])); }
             let n = n as usize;
-            if b[1] & 128 == 0 || b.len() < h + 4 + n { return None; }
+            if b[1] & 128 == 0 { return Some((8, vec![])); } // a frame without a mask can never be read; end it as a close does, so held keys are released
+            if b.len() < h + 4 + n { return None; }
             let k: [u8; 4] = b[h..h + 4].try_into().unwrap();
             let (op, last) = (b[0] & 15, b[0] & 128 != 0);
             let d: Vec<u8> = b[h + 4..h + 4 + n].iter().enumerate().map(|(i, x)| x ^ k[i % 4]).collect();
@@ -189,6 +190,7 @@ impl Front for Serve {
         let mut ok = c.flow();
         while let Some((op, d)) = c.next() {
             if op == 8 { ok = false; break; }
+            if op == 9 { c.send(10, &d); continue; }
             if op == 2 {
                 // a piece of a file; the page sends the next one when this one is written
                 if let Some(g) = &mut c.gift { if d.len() as u64 <= g.left && g.f.write_all(&d).is_ok() { g.left -= d.len() as u64; } }
