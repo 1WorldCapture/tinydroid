@@ -25,14 +25,14 @@ jobs:
           - { id: c, groups: suite2 away split link services kept-damaged fuzz }
           - { id: d, groups: suite3 kill damaged patch gc }
           - { id: e, groups: kept }
-          - { id: f, groups: window }
+          - { id: f, groups: window resize }
           - { id: g, groups: one stats keys }
           - { arm: true, id: a, groups: lang one suite jit }
           - { arm: true, id: b, groups: adb plain keys tv }
           - { arm: true, id: c, groups: suite2 stats away split link services kept-damaged fuzz }
           - { arm: true, id: d, groups: suite3 kill damaged patch gc }
           - { arm: true, id: e, groups: kept }
-          - { arm: true, id: f, groups: window }
+          - { arm: true, id: f, groups: window resize }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Google has aapt2 and zipalign only for x86-64: on ARM64 the system runs them with qemu, and they need the C library that belongs to them. Its adb is for x86-64 as well
