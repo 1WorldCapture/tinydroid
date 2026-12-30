@@ -19,6 +19,7 @@ final class Surfaces {
     static native int kinds();
     static native int images();
     static native int points(android.graphics.Path p);
+    static native int artMethod(java.lang.reflect.Method m, java.lang.reflect.Field f);
     static native int letters(boolean asian);
     static native int nativeImage(HardwareBuffer h, SharedMemory m, byte[] png, Object[] back);
     static native int video(Surface s, int w, int h, int n, int format);
@@ -88,6 +89,12 @@ final class Surfaces {
         if (Surfaces.class.getClassLoader().getResource("lib/arm64-v8a/libsurfaces.so") != null) s.test("textures that share an image", () -> { System.loadLibrary("surfaces"); Gl.open(2); eq(images(), 0); Gl.close(); });
         if (Surfaces.class.getClassLoader().getResource("lib/arm64-v8a/libsurfaces.so") != null) s.test("a path that native code walks along", () -> {
             System.loadLibrary("surfaces"); android.graphics.Path p = new android.graphics.Path(); p.lineTo(9, 9); eq(points(p) != 0, true); p.rewind(); p.moveTo(1, 2); p.lineTo(3, 4); p.quadTo(5, 6, 7, 8); p.cubicTo(9, 10, 11, 12, 13, 14); p.close(); eq(points(p), 0);
+        });
+        if (Surfaces.class.getClassLoader().getResource("lib/arm64-v8a/libsurfaces.so") != null) s.test("Executable.artMethod over JNI", () -> {
+            System.loadLibrary("surfaces");
+            java.lang.reflect.Method m = Surfaces.class.getDeclaredMethod("kinds");
+            java.lang.reflect.Field f = java.lang.reflect.Executable.class.getDeclaredField("artMethod");
+            eq(artMethod(m, f), 0);
         });
         if (Surfaces.class.getClassLoader().getResource("lib/arm64-v8a/libletters.so") != null) s.test("fonts for native code", () -> {
             System.loadLibrary("letters"); eq(letters(Arrays.asList(new File("/system/fonts").list()).contains("NotoSansCJK-Regular.ttc")), 0);
