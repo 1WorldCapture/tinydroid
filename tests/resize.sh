@@ -23,4 +23,11 @@ run "rotate; wait 500; resize 900 500 213 stays; wait 300; resize 500 900 213 st
 ok "whoever turns it and then gives the window another shape has that one" "[ \"\$(sizes)\" = '900x500@213 500x900@213 960x500@213' ] && last | grep -q '^960x500 213 lies'"
 run "resize 600 600 213 stays"
 ok "a square" "[ \"\$(sizes)\" = 599x600@213 ]"
+# a shape that somebody has chosen: the most of the window that has it, held as it was made until an app or somebody turns it, whatever the window does
+run "resize 1000 800 213 stays; wait 300; shape 20:9; wait 300; resize 445 990 213 stays; wait 300; resize 1920 1080 213 stays; wait 300; rotate; wait 300; resize 1600 900 213 stays"
+ok "a phone" "[ \"\$(sizes)\" = '1000x800@213 445x990@197 486x1080@216 1600x720@320' ] && grep -q '^ *[0-9.]* I Window: 360x800 160 stands' $T/log && last | grep -q '^1600x720 320 lies' && grep -q '^shape=20:9$' $T/d/data/system/prefs"
+run "resize 1920 1080 213 stays; wait 300; shape 16:10; wait 300; rotate; wait 300; resize 700 1200 213 stays; wait 300; $lying"
+ok "a tablet lies until it is turned, and an app that wants to lie has it as it was made" "[ \"\$(sizes)\" = '1920x1080@213 700x1120@140' ] && grep -q 'Window: 1728x1080 216 lies' $T/log && last | grep -q '^1120x700 140 lies'"
+run "resize 900 700 213 stays; wait 300; shape 4:3; wait 300; resize 640 480 213 stays; wait 300; shape window; wait 300; resize 500 700 213 stays"
+ok "and the shape of the window again" "[ \"\$(sizes)\" = '900x700@213 640x480@96 500x700@213' ] && last | grep -q '^500x700 213 stands' && ! grep -q '^shape=' $T/d/data/system/prefs"
 rm -rf $T; echo "$N right, $F wrong"; [ $F = 0 ]

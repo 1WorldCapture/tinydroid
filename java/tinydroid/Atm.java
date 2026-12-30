@@ -86,7 +86,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         int o = asked(), m = shape(o), u = Wm.user;
         int[] d = Sys.display();
         // (a device that is as big as its window has no way that it is meant to be held)
-        if (m < 0) return o == ActivityInfo.SCREEN_ORIENTATION_LOCKED ? d[4] : o == ActivityInfo.SCREEN_ORIENTATION_NOSENSOR && d[5] == 0 ? 0 : u;
+        if (m < 0) return o == ActivityInfo.SCREEN_ORIENTATION_LOCKED ? d[4] : o == ActivityInfo.SCREEN_ORIENTATION_NOSENSOR && (d[5] == 0 || d[5] == 3) ? 0 : u;
         int q = (m == 1) == wide() ? 0 : 1;
         if ((u & 1) == q && o != ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT) return u;
         return o == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE || o == ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT ? q + 2 : q;
@@ -114,6 +114,8 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         int[] d = Sys.display();
         int m = shape(asked()), r = d[4];
         boolean lies = w > h;
+        // a device with a shape of its own is as big as there is room, however it is held
+        if (d[5] == 3) { Sys.resize(w, h, dpi, r); sized(); spread(); return; }
         // it is held as the window is. That it was turned before counts no more once somebody has given that the other shape
         if (m < 0 && r != 0 && (d[5] == 2 || lies != d[0] > d[1])) { Wm.user = r = 0; Prefs.held(0); }
         // an app that has turned the window turns it back later: only one that this window still fits, and that can do that
@@ -121,6 +123,15 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         Sys.resize(w, h, dpi, r);
         int q = wanted();
         if (q != r) Sys.turn(q, stays);
+        sized();
+        spread();
+    }
+    /** The device gets another shape (Prefs.shape). */
+    synchronized void shape(String v) {
+        Sys.shape(v);
+        // (as it was made, until the app in front wants something else)
+        int q = wanted();
+        if (q != Sys.display()[4]) Sys.turn(q, false);
         sized();
         spread();
     }

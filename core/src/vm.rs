@@ -320,6 +320,8 @@ pub trait Host {
     fn turned(&mut self, _w: i32, _h: i32, _dpi: i32) {}
     /// The screen has another size, and the window keeps the one that it has.
     fn resized(&mut self, w: i32, h: i32, dpi: i32) { self.turned(w, h, dpi) }
+    /// Another shape was chosen for the device: what the window will have for it then (width, height, dots per inch), if that is something else than now
+    fn shaped(&mut self, _form: Option<crate::fw::view::Form>) -> Option<(i32, i32, i32)> { None }
     /// Can the window turn with the device? Not while it fills the monitor.
     fn turns(&self) -> bool { true }
     /// This app is in front from now on, with what it calls its version. `own`: somebody is still making it (android:debuggable), and its name is nobody's business.

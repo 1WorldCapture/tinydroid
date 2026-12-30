@@ -64,6 +64,8 @@ impl Host for H {
     #[cfg(windows)]
     fn resized(&mut self, w: i32, h: i32, dpi: i32) { if let View::Window = self.view { os::window::resized(w, h, dpi) } else { self.turned(w, h, dpi) } }
     #[cfg(windows)]
+    fn shaped(&mut self, f: Option<tinydroid_core::fw::view::Form>) -> Option<(i32, i32, i32)> { if let View::Window = self.view { os::window::shaped(f) } else { None } }
+    #[cfg(windows)]
     fn turns(&self) -> bool { if let View::Window = self.view { os::window::turns() } else { true } }
     fn game(&mut self, on: bool) { os::game(on) }
     fn runs(&mut self, app: &str, version: &str, own: bool) { tally::runs(app, version, own) }
@@ -654,6 +656,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             // what an input method is working on
             "compose" => { hand!().compose(c[7..].trim()); run_for(&mut m, 100, false); }
             "fps" => { m.fps(f(1) as u32); run_for(&mut m, 50, false); }
+            "shape" => { m.shape(w.get(1).copied().unwrap_or("window")); run_for(&mut m, 50, false); }
             "game" => { m.game(w.get(1).copied().unwrap_or("on")); run_for(&mut m, 50, false); }
             // held another way, for apps that do not mind
             // resize <width> <height> <dpi> [stays]: the window has another size now, and says how long it took until the device had a picture for it
@@ -950,9 +953,10 @@ fn window_first(o: &mut Opt) -> Result<(), String> {
     // the device is as big as its window, unless somebody has said how big it is
     if !std::env::args().any(|a| a == "--size" || a == "--tv") {
         let dots = std::env::args().any(|a| a == "--dpi").then_some(o.cfg.dpi);
-        let game = sharp(o, &d).unwrap_or_else(|| { let (x, y, z) = w::fit(); (x, y, dots.unwrap_or(z)) });
-        (o.cfg.w, o.cfg.h, o.cfg.dpi) = w::begin(dots);
-        o.cfg.phone = Some(game);
+        let form = disk::text(format!("{d}/data/system/prefs")).ok().and_then(|s| s.lines().find_map(|l| tinydroid_core::fw::view::Form::named(l.strip_prefix("shape=")?)));
+        let game = sharp(o, &d);
+        (o.cfg.w, o.cfg.h, o.cfg.dpi) = w::begin(dots, form);
+        (o.cfg.phone, o.cfg.form) = (Some(game.map_or_else(|| w::small(dots), w::formed)), form);
     }
     w::open(o.cfg.w, o.cfg.h, o.cfg.net);
     w::dots(o.cfg.dpi);
@@ -1050,9 +1054,10 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
                     let (x, y) = m.size();
                     let card = on && w::playing() && w::grows(x, y) && tinydroid_core::gl::host::who().is_some();
                     m.tell("Ltinydroid/Prefs;", "full(Ljava/lang/String;)V", if card { "1 gpu" } else if on { "1" } else { "0" });
-                    if card && w::most().map_or(false, |s| s.0 > x.min(y)) { tinydroid_core::fw::sysui::toast(&mut m.vm, tr!("The next time you open this game, its picture will be as sharp as the monitor. F11 brings the window back."), 6000); }
+                    if card && w::most().map(w::formed).map_or(false, |s| s.0.min(s.1) > x.min(y)) { tinydroid_core::fw::sysui::toast(&mut m.vm, tr!("The next time you open this game, its picture will be as sharp as the monitor. F11 brings the window back."), 6000); }
                 }
                 Ask::Game(how) => m.game(how),
+                Ask::Shape(x) => m.shape(x),
                 Ask::Net => { let on = !o.cfg.net; let _ = std::fs::write(format!("{}\\network", std::env::var("TINYDROID_DATA").unwrap_or_default()), if on { "1" } else { "0" }); go(&guest, &mut m, &mut adb) }
                 // an app in front gets the time to save, as if somebody had pressed Home
                 Ask::Close => { if guest.is_empty() || close.is_some() { end(&mut m); } close = Some(std::time::Instant::now()); m.key(0, 3, 0); m.key(1, 3, 0); }

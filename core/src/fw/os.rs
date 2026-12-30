@@ -380,8 +380,9 @@ pub fn register(n: &mut Nats) {
         p.objs.append(&mut objs);
         Ok(0)
     });
-    n.n("display", |vm, _| { let s = &vm.ext.fw.screen; let mut v = [s.w, s.h, s.dpi, 0, s.turn, if s.room.is_none() { 0 } else { 1 + s.part() as i32 }]; v[3] = super::pulse::speed(vm) as i32; Ok(vm.arr_ints(&v) as u64) });
+    n.n("display", |vm, _| { let s = &vm.ext.fw.screen; let mut v = [s.w, s.h, s.dpi, 0, s.turn, if s.form.is_some() { 3 } else if s.room.is_none() { 0 } else { 1 + s.part() as i32 }]; v[3] = super::pulse::speed(vm) as i32; Ok(vm.arr_ints(&v) as u64) });
     n.n("turn", |vm, a| { super::view::turn(vm, a.i(0), a.z(1)); Ok(0) });
+    n.n("shape", |vm, a| { let v = vm.str_get(a.r(0)); super::view::shape(vm, &v); Ok(0) });
     n.n("turns", |vm, _| Ok(vm.host.turns() as u64));
     n.n("resize", |vm, a| { super::view::resize(vm, a.i(0), a.i(1), a.i(2), a.i(3)); Ok(0) });
     n.n("game", |vm, a| { game(vm, a.z(0)); Ok(0) });
