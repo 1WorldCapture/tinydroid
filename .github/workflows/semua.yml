@@ -1,0 +1,81 @@
+# The change of #168 where the other tests do not run the test app: in a browser and on a Mac, with it and without it. This branch is for trying and goes away again.
+name: all
+on: { push: { branches: [try-all] } }
+permissions: { contents: read }
+env:
+  WORDS: 'a string whose constructor native,a large array comes,letters beyond ASCII,native methods without,an array that is written,native threads that call,a library that needs only,the list of fonts for native'
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { it: [with, without] } }
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with: { ref: 5d8758bb934dcb15d47da3820470d1368515ef76 }
+    - run: git fetch -q --depth 1 origin try-all; mkdir -p $HOME/try; for f in halaman.html peramban.py; do git show FETCH_HEAD:try/$f > $HOME/try/$f; done
+    - run: A="sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20"; $A update -q && $A install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      id: android
+      with:
+        path: |
+          image
+          ~/tinydroid-tools
+        key: android-${{ hashFiles('tools/mkimage.py', 'tools/dev/sysroot.py', 'tools/dev/setup.sh', 'tools/dev/fdroid.sh', 'tools/start.used') }}
+    - if: steps.android.outputs.cache-hit != 'true'
+      run: bash tools/dev/setup.sh -y
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: |
+          ~/.cargo/registry
+          target
+        key: linux-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+        restore-keys: linux-${{ hashFiles('Cargo.lock') }}-
+    - run: rustup target add wasm32-unknown-unknown; bash tools/dev/java.sh
+    - run: |
+        s=tests/suite/src/id/tinydroid/suite/Suite.java; W="$WORDS" python3 -c "import os; p = '$s'; t = open(p, encoding='utf-8').read(); a = 'prop(\"debug.only\").isEmpty() ? null : prop(\"debug.only\").split(\",\")'; assert t.count(a) == 1; open(p, 'w', encoding='utf-8').write(t.replace(a, '\"' + os.environ['W'] + '\".split(\",\")'))"
+        bash tests/apk.sh tests/suite target/suite.apk > /dev/null; ls -l target/suite.apk
+    - if: matrix.it == 'without'
+      run: git fetch -q --depth 1 origin ba33e9d4381d8e64081854e6867f562a58f29f4c; git show FETCH_HEAD:core/src/a64/jni.rs > core/src/a64/jni.rs; git diff --stat
+    - run: cargo build --profile quick -p tinydroid
+    - run: bash tools/web.sh image suite=target/suite.apk | tail -12
+    - run: echo "== ${{ matrix.it }} the change"; python3 $HOME/try/peramban.py $HOME/try/halaman.html 240
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - run: A="sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20"; $A update -q && $A install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      id: android
+      with:
+        path: |
+          image
+          ~/tinydroid-tools
+        key: android-${{ hashFiles('tools/mkimage.py', 'tools/dev/sysroot.py', 'tools/dev/setup.sh', 'tools/dev/fdroid.sh', 'tools/start.used') }}
+    - if: steps.android.outputs.cache-hit != 'true'
+      run: bash tools/dev/setup.sh -y
+    - run: bash tools/dev/java.sh; bash tests/apk.sh tests/suite target/suite.apk > /dev/null; tar cf app.tar image target/suite.apk; ls -l app.tar target/suite.apk
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with: { name: app, path: app.tar, retention-days: 1, if-no-files-found: error }
+  mac:
+    needs: app
+    name: mac (${{ matrix.on }})
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 50
+    strategy: { fail-fast: false, matrix: { on: [ macos-15, macos-15-intel ] } }
+    env: { CARGO_INCREMENTAL: 1 }
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: |
+          ~/.cargo/registry
+          target
+        key: macos-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+        restore-keys: macos-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}-
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with: { name: app }
+    - run: rm -rf image; mkdir -p target; tar xf app.tar; ls image | head -5; cargo build --locked --profile quick -p tinydroid
+    - run: python3 try/mac.py with "$WORDS"
+    - run: git show 3f44f3a91851ffe42b1777e9951ccabdd4d8d363:core/src/a64/jni.rs > core/src/a64/jni.rs || { git fetch -q --depth 1 origin 3f44f3a91851ffe42b1777e9951ccabdd4d8d363; git show FETCH_HEAD:core/src/a64/jni.rs > core/src/a64/jni.rs; }; git diff --stat | cat; cargo build --locked --profile quick -p tinydroid
+    - run: python3 try/mac.py without "$WORDS"
