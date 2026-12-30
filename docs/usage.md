@@ -32,7 +32,7 @@ Windows Defender, and sometimes other scanners, may report the ZIP as `Trojan:Sc
 
 A heuristic like this can be wrong, so it is worth checking rather than trusting either way. The source is public: you can read it, or [build the program yourself](building.md) from sources you control. You can also upload the download to a service such as [VirusTotal](https://www.virustotal.com) and see what the range of engines reports. Up to 0.11.1 the ZIP also had our own test app in it, which asks for nearly every permission; some scanners took it for malware. It is a download of its own now, for the self-check. Code-signing the Windows build would stop this, but it costs money and is not planned for now.
 
-Drag an `.apk`, `.xapk`, `.apks`, `.apkm` or a `.zip` with APKs into the window to install it. Other files go to the Download folder of the device. A button below the screen allows or blocks the network for apps.
+Drag an `.apk`, `.xapk`, `.apks`, `.apkm`, `.apk+` or a `.zip` with APKs into the window to install it. Other files go to the Download folder of the device. A button below the screen allows or blocks the network for apps.
 
 Everything lies in the folder of the program. `image` is Android, `storage` has the apps, their data and the log `tinydroid.log`. If that folder cannot be written to, the data goes to `%LOCALAPPDATA%\Tinydroid`. To update, put the new program into the old folder and start it. To uninstall, delete the folder.
 
@@ -40,7 +40,11 @@ Everything lies in the folder of the program. `image` is Android, `storage` has 
 
 The package needs x86-64 and glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36). A program that you have built yourself also needs a glibc that is not older than on the computer where it was built.
 
-There is no window on Linux, and none on macOS. The screen is a page that only this computer can open:
+Versions after 0.11.5 have a window: run `./tinydroid`, and it opens with the home screen. Drop an APK on it to install and open it. The buttons below the picture are Back, Home, Open a file, Rotate and Full screen. Apps may use the network, unless you say `--offline`.
+
+The window speaks X11 by itself and needs no toolkit. On a desktop with Wayland it runs through Xwayland, which nearly all of them have. Sound goes through ALSA, which PipeWire and PulseAudio answer as well. The button for files and the question before an app opens your browser need `zenity` or `kdialog`. Input methods for Chinese, Japanese and Korean do not work in it yet; they do in the page.
+
+On macOS, on a computer without a display, with 0.11.5 and older versions, or if you prefer it, the screen is a page that only this computer can open:
 
     ./tinydroid --serve 8080                          # the screen is at http://localhost:8080
     ./tinydroid --serve 8080 --net                    # apps may use the network
@@ -50,7 +54,7 @@ There is no window on Linux, and none on macOS. The screen is a page that only t
 
 Files that you drop on the page go to the Download folder of the device, APKs are installed. What you copy into `storage/data/app` is installed as well. `storage` is made next to the program, or at the top of the source tree if the program was started from `target`.
 
-Apps have no network unless you say `--net`.
+With `--serve`, apps have no network unless you say `--net`.
 
 ## Browser
 
@@ -102,7 +106,7 @@ The port is open to this computer only, and it does not ask for a key. The shell
 |---|---|
 | `--serve PORT` | show the screen as a page at `http://localhost:PORT` |
 | `--app FILE` | install an APK for this run; can be given more than once. An archive (`.xapk` and so on) is installed for good |
-| `--net`, `--offline` | allow the network (Linux, off unless given), block it (Windows, on unless given) |
+| `--net`, `--offline` | allow the network (with `--serve` or a script, off unless given), block it (in a window, on unless given) |
 | `--no-stats` | send no [statistics](privacy.md) in this run; `--no-telemetry` is the same |
 | `--share FOLDER` | a folder of the computer that apps see as `/sdcard/Computer` |
 | `--adb [PORT]`, `--no-adb` | let `adb` connect, on port 5555 or another one; do not |
