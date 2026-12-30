@@ -8,7 +8,7 @@ One rule holds everywhere on this page: a program may tap, type and read the vie
 
     tinydroid [options] [app.apk]
 
-An APK at the end is opened for this run, without being installed. On Windows, Tinydroid without options opens a window. On Linux, give it `--serve` to see the screen, or `--script` to run without one.
+An APK at the end is opened for this run, without being installed. Without options, Tinydroid opens a window. Up to version 0.11.5 only Windows has it: on Linux, give those `--serve` to see the screen. `--script` runs without a window.
 
 ### Screen and input
 
@@ -38,8 +38,8 @@ An APK at the end is opened for this run, without being installed. On Windows, T
 
 | Option | What it does |
 |---|---|
-| `--net` | Lets apps use the network. On Linux it is off without this. In the window on Windows it is on. |
-| `--offline` | Only on Windows: blocks the network for apps. |
+| `--net` | Lets apps use the network. With `--serve` or `--script` it is off without this. In a window it is on. |
+| `--offline` | Blocks the network for apps. |
 | `--proxy URL` | Reaches the network through an HTTP proxy. |
 | `--locale id-ID` | Another language and country than that of the computer. |
 | `--sim CC` | A SIM card from this country, such as `id`, to try an app with it. Otherwise there is none. |
@@ -59,7 +59,7 @@ An APK at the end is opened for this run, without being installed. On Windows, T
 |---|---|
 | `--adb [PORT]` | Lets [adb](#adb) connect, on port 5555 or another one. In the window on Windows it is on. |
 | `--no-adb` | Does not let adb connect. |
-| `--console` | A shell of the device in this terminal, see [console](#console). On Linux it needs `--serve` beside it. |
+| `--console` | A shell of the device in this terminal, see [console](#console). On Linux up to version 0.11.5 it needs `--serve` beside it. |
 | `--script "..."` | Runs [commands](#scripts) without a window, and ends. |
 | `--log 2..7` | The least important message in the log: 2 is everything, 7 almost nothing. |
 | `--prop NAME=VALUE` | Sets a system property for this run. Only names that begin with `debug.` or `log.` are accepted. |
@@ -200,7 +200,7 @@ The port is open to this computer only, and it does not ask for a key. If an adb
 
 ## Network addresses
 
-The addresses are those of the official emulator, so an app that is set up for it finds its server here too. `10.0.2.2` and `10.0.2.3` need the network, which is off on Linux without `--net`.
+The addresses are those of the official emulator, so an app that is set up for it finds its server here too. `10.0.2.2` and `10.0.2.3` need the network, which is off without `--net` when you use `--serve` or `--script`.
 
 | Address in the app | What it is |
 |---|---|

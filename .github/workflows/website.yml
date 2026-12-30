@@ -3,9 +3,9 @@ name: website
 on:
   push:
     branches: [main]
-    paths: [ "website/**", "docs/**", CONTRIBUTING.md, SECURITY.md, host/src/main.rs, .github/workflows/website.yml ]
+    paths: [ "website/**", assets/mascot.svg, assets/social.png, "docs/**", CONTRIBUTING.md, SECURITY.md, host/src/main.rs, .github/workflows/website.yml ]
   pull_request:
-    paths: [ "website/**", "docs/**", CONTRIBUTING.md, SECURITY.md, host/src/main.rs, .github/workflows/website.yml ]
+    paths: [ "website/**", assets/mascot.svg, assets/social.png, "docs/**", CONTRIBUTING.md, SECURITY.md, host/src/main.rs, .github/workflows/website.yml ]
 permissions: { contents: read }
 concurrency: { group: "website-${{ github.ref }}", cancel-in-progress: true }
 

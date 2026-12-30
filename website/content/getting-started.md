@@ -40,7 +40,9 @@ You need x86-64 and glibc 2.35 or newer, as in Ubuntu 22.04, Debian 12 or Fedora
 
 4. Open `http://localhost:8080` and drop an APK on the page.
 
-There is no window on Linux: the screen is a page that only this computer can open. Without `--net` apps have no network, and without `--adb` nothing listens for adb.
+The screen is then a page that only this computer can open. Versions after 0.11.5 also have a window: run `./tinydroid` without options and drag an APK into it. [What the window needs](../../docs/usage.md#linux).
+
+With `--serve`, apps have no network unless you say `--net`, and without `--adb` nothing listens for adb.
 
 ## Browser
 
