@@ -48,7 +48,7 @@ If something goes wrong
 
 All options: tinydroid.exe --help
 More: https://github.com/zhinea/tinydroid
-Free for personal use. Business use needs a paid license: fadla@biome.id
+Free for personal use and for developers who work alone. Use by a company needs a paid license: fadla@biome.id
 Licences: LICENSE.txt, NOTICE.txt and image\NOTICE.txt
 
 Android is a trademark of Google LLC. Tinydroid is an independent project and
