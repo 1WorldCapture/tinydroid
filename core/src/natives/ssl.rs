@@ -59,11 +59,13 @@ impl Cipher {
             return o;
         }
         self.buf.extend_from_slice(d);
+        let d = std::mem::take(&mut self.buf);
+        let blocks = d.chunks_exact(16);
+        self.buf.extend_from_slice(blocks.remainder());
         let mut o = Vec::new();
-        while self.buf.len() >= 16 {
+        for b in blocks {
             if let Some(l) = self.last.take() { o.extend(l); }
-            let mut b: [u8; 16] = self.buf[..16].try_into().unwrap();
-            self.buf.drain(..16);
+            let mut b: [u8; 16] = b.try_into().unwrap();
             self.block(&mut b);
             // hold the last plaintext block back until we know about padding
             if !self.enc && self.pad { self.last = Some(b); } else { o.extend(b); }
@@ -244,5 +246,28 @@ mod tests {
         let (mut c, mut zero) = (start(Mode::Ctr, &[255; 16]), start(Mode::Ctr, &[0; 16]));
         c.update(&text[..16]);
         assert_eq!(c.update(&text), zero.update(&text));
+    }
+    /// F.2.1 and back, in one and in pieces that end inside a block
+    #[test]
+    fn cbc_in_pieces() {
+        let (iv, text, want) = (b("000102030405060708090a0b0c0d0e0f"), b(TEXT), b("7649abac8119b246cee98e9b12e9197d5086cb9b507219ee95db113a917678b273bed6b8e3c1743b7116e69e222295163ff1caa1681fac09120eca307586e1a7"));
+        for n in 1..=text.len() {
+            let mut c = start(Mode::Cbc, &iv);
+            assert_eq!(text.chunks(n).flat_map(|p| c.update(p)).collect::<Vec<u8>>(), want, "pieces of {n}");
+            // with padding, which may only go at the end
+            let (mut c, mut d) = (Cipher { pad: true, ..start(Mode::Cbc, &iv) }, Cipher { pad: true, enc: false, ..start(Mode::Cbc, &iv) });
+            let mut e = c.update(&text[..n]);
+            e.extend(c.finish().unwrap());
+            let mut o: Vec<u8> = e.chunks(n).flat_map(|p| d.update(p)).collect();
+            o.extend(d.finish().unwrap());
+            assert_eq!(o, text[..n], "{n} with padding");
+        }
+    }
+    /// A byte costs the same in a large piece as in a small one.
+    #[test]
+    fn cbc_in_one_large_piece() {
+        let time = |n: usize| { let (d, mut c) = (vec![5; 1 << 20], start(Mode::Cbc, &[0; 16])); let t = std::time::Instant::now(); for p in d.chunks(n) { c.update(p); } t.elapsed() };
+        let (small, large) = (time(1 << 10), time(1 << 20));
+        assert!(large < small * 8, "1 MB in one piece took {large:?}, in pieces of 1 KB {small:?}");
     }
 }
