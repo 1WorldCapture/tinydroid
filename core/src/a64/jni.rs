@@ -138,6 +138,18 @@ fn returned(vm: &mut Vm, st: &[u32], r: Result<u64, Ref>) -> NRes {
     }
     Ok(0)
 }
+/// The same after a constructor of String: st = the handle, which stands for the string from now on.
+fn string_made(vm: &mut Vm, st: &[u32], r: Result<u64, Ref>) -> NRes {
+    if let Ok(s) = r {
+        let (h, c) = (st[0] as u64 | (st[1] as u64) << 32, vm.ctx().unwrap());
+        match h & 7 {
+            LOCAL => if let Some(l) = c.locals.get_mut((h >> 3) as usize) { *l = s as u32; },
+            GLOBAL => { let i = place(vm, h); if i != 0 { vm.globals[i] = s as u32; } }
+            _ => {}
+        }
+    }
+    returned(vm, &[b'V' as u32, 0], r)
+}
 fn invoke(m: MethodId, a: &[u32], t: u8, o: Ref) -> NRes { Err(Trap::call(m, a).then(returned, &[t as u32, o], 2).catching().retry()) }
 /// A class of the system that is ready for use, and a new object of it for native code
 pub(super) fn ready(vm: &mut Vm, class: &str) -> Result<ClassId, Trap> { let k = vm.boot(class); let t = vm.t(); vm.ensure_init(t, k)?; Ok(k) }
@@ -156,6 +168,11 @@ fn call(vm: &mut Vm, c: &mut Ctx, t: u8, kind: u8, mode: u8) -> NRes {
     }
     let o = deref(vm, c, c.cpu.x[1]);
     if o == 0 { return Err(Trap::New("Ljava/lang/NullPointerException;", format!("JNI call on null: {}", vm.mpretty(m)))); }
+    if vm.mth(m).class == vm.k.string && vm.mth(m).flags & MF_CTOR != 0 {
+        // AllocObject and then the constructor: a string can't be filled in later, so the factory makes one, and the reference gets it, as in Android
+        let (m, h) = (crate::natives::lang::string_factory(vm, m), c.cpu.x[1]);
+        return Err(Trap::call(m, &a).then(string_made, &[h as u32, (h >> 32) as u32], 0).catching().retry());
+    }
     a.insert(0, o);
     let m = if kind == 1 { m } else { let oc = vm.heap.class_of(o); vm.select(oc, m) };
     invoke(m, &a, t, 0)
