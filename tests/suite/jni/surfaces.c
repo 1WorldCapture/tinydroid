@@ -171,6 +171,32 @@ int Java_id_tinydroid_suite_Surfaces_points(void **env, void *cls, void *path) {
     for (int i = 0; i < 14; i++) OK(p[i] == i + 1);
     return 0;
 }
+/** Reading Executable.artMethod over JNI returns a readable method record matching FromReflectedMethod; invalid writes are ignored safely. 0, or the line that is wrong. */
+int Java_id_tinydroid_suite_Surfaces_artMethod(void **env, void *cls, void *method, void *field) {
+    void *k = ((void *(*)(void *, const char *))JNI(6))(env, "java/lang/reflect/Executable"); OK(k);
+    void *f = ((void *(*)(void *, void *, const char *, const char *))JNI(94))(env, k, "artMethod", "J"); OK(f);
+    void *f2 = ((void *(*)(void *, void *))JNI(8))(env, field); OK(f2 == f);
+    long (*getJ)(void *, void *, void *) = JNI(101);
+    void (*setJ)(void *, void *, void *, long) = JNI(110);
+    unsigned long m = (unsigned long)getJ(env, method, f); OK(m >= 4096);
+    void *mid = ((void *(*)(void *, void *))JNI(7))(env, method); OK((unsigned long)mid == m);
+    volatile unsigned long sum = 0;
+    for (int i = 0; i < 50; i++) sum += ((unsigned long *)m)[i];
+    (void)sum;
+    // Ignored invalid writes must not crash or corrupt the method handle.
+    setJ(env, method, f, 0);
+    setJ(env, method, f, 0x10000L);
+    setJ(env, method, f, (long)0xfffffffffffffff0ULL);
+    OK((unsigned long)getJ(env, method, f) == m);
+    // Valid round-trip keeps the same id.
+    setJ(env, method, f, (long)m);
+    OK((unsigned long)getJ(env, method, f) == m);
+    // Null receiver still throws NullPointerException.
+    setJ(env, 0, f, 0);
+    OK(((int (*)(void *))JNI(228))(env));
+    ((void (*)(void *))JNI(17))(env);
+    return 0;
+}
 typedef struct { u64 dev, ino; u32 mode, links, uid, gid; u64 rdev, a; long size, b, blocks, times[7]; } file;
 int fstat(int, file *), stat(const char *, file *), fcntl(int, int, ...), ioctl(int, int, ...), open(const char *, int, ...), memfd_create(const char *, u32), ftruncate(int, long), snprintf(char *, u64, const char *, ...);
 long read(int, void *, u64), write(int, const void *, u64), pread(int, void *, u64, long), pwrite(int, const void *, u64, long), lseek(int, long, int), readlink(const char *, char *, u64);
