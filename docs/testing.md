@@ -43,6 +43,7 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `node tests/gamepad.js` | a standard gamepad in the browser, with simulated frames and no hardware (Node 18 or later) |
 | `tests/keys.sh target/quick/tinydroid image` | keys and gamepad buttons that stand for fingers and for other keys, also those of the pages in a browser, and on GitHub of the Windows program under Wine |
 | `tests/window.sh target/quick/tinydroid image` | the window on Linux, on a display that nobody sees: mouse, keyboard, full screen, another app, closing it, and how much memory it takes (needs `xvfb openbox xdotool x11-utils x11-apps`) |
+| `tests/resize.sh target/quick/tinydroid image` | the device takes the size of its window, also with apps that want to lie or stand, or the shape that somebody has chosen |
 | `tests/tv.sh target/quick/tinydroid image` | a device that was started as a television, as an app with a page for it sees it |
 | `tests/restart.sh target/quick/tinydroid image` | an app that ends its process and starts itself again |
 | `P=quick tests/kill.sh 5` | what is on the disk after the process was killed |
@@ -118,6 +119,8 @@ A development build takes a script, and shows no window then:
 | `gc`, `hist 30` | collect garbage; the classes with the most objects |
 | `trim`, `short 15` | what Android tells an app when memory gets short |
 | `fps 120`, `game on`, `rotate` | frame rate, game mode, the device held another way |
+| `resize 1000 700 213 stays` | the window has so much room for the device now, with so many dots per inch, and how long it took until there was a picture for it. `stays`: it does not turn with the app |
+| `shape 20:9`, `shape window` | the shape of the device, once `resize` has given it a window |
 
 The coordinates are pixels of the device, 720x1280 unless `--size` says something else. `--log 2` shows everything that the app logs. `--trace class,call,exc,native,svc` shows what the runtime does: classes, calls, exceptions, native methods, system calls.
 
