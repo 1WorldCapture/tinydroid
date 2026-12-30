@@ -277,6 +277,24 @@ mod tests {
         assert_eq!(c.next(), None);
     }
     #[test]
+    fn ping_and_pong() {
+        let mut c = client();
+        c.inp = piece(9, true, b"abc");
+        let (op, d) = c.next().unwrap();
+        assert_eq!((op, d.as_slice()), (9, b"abc".as_slice()));
+        c.send(10, &d);
+        assert_eq!(c.out, [0x8a, 3, b'a', b'b', b'c']);
+    }
+    #[test]
+    fn frame_without_mask() {
+        let mut c = client();
+        // complete, and not all of it there yet: both end the connection
+        c.inp = vec![0x81, 3, b'a', b'b', b'c', 0];
+        assert_eq!(c.next(), Some((8, vec![])));
+        c.inp = vec![0x81, 10, b'a', b'b', b'c', b'd'];
+        assert_eq!(c.next(), Some((8, vec![])));
+    }
+    #[test]
     fn too_long() {
         // in one, and with what came before
         for before in [0, MOST] {
