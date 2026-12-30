@@ -50,15 +50,10 @@ impl Cipher {
             let mut v = vec![0u8; used];
             v.extend_from_slice(d);
             let a = self.aes.as_ref().unwrap();
-            let full = v.len() / 16 * 16;
-            let start = self.iv;
-            let mut iv = start;
-            a.ctr(&mut iv, &mut v, false);
-            let mut nx = start;
-            let mut skip = vec![0u8; full];
-            a.ctr(&mut nx, &mut skip, false);
-            self.iv = nx;
-            let rest = v.len() - full;
+            let (full, rest) = (v.len() / 16 * 16, v.len() % 16);
+            a.ctr(&mut self.iv, &mut v[..full], false);
+            // the next call goes on inside this block, so its number stays
+            a.ctr(&mut self.iv.clone(), &mut v[full..], false);
             let o = v[used..].to_vec();
             self.buf = vec![0; rest];
             return o;
@@ -229,4 +224,25 @@ pub fn register(n: &mut Nats) {
     }
     n.n("EVP_AEAD_CTX_seal", |vm, a| aead(vm, a, true));
     n.n("EVP_AEAD_CTX_open", |vm, a| aead(vm, a, false));
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    // the key and the text of the examples in NIST SP 800-38A
+    const KEY: &str = "2b7e151628aed2a6abf7158809cf4f3c";
+    const TEXT: &str = "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710";
+    fn b(s: &str) -> Vec<u8> { (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect() }
+    fn start(mode: Mode, iv: &[u8]) -> Cipher { Cipher { aes: Some(Aes::new(&b(KEY))), iv: iv.try_into().unwrap(), mode, enc: true, pad: false, buf: vec![], last: None, cid: 0 } }
+    /// F.5.1, in one and in pieces that end inside a block, and a counter that begins again at 0
+    #[test]
+    fn ctr_in_pieces() {
+        let (text, want) = (b(TEXT), b("874d6191b620e3261bef6864990db6ce9806f66b7970fdff8617187bb9fffdff5ae4df3edbd5d35e5b4f09020db03eab1e031dda2fbe03d1792170a0f3009cee"));
+        for n in 1..=text.len() {
+            let mut c = start(Mode::Ctr, &b("f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"));
+            assert_eq!(text.chunks(n).flat_map(|p| c.update(p)).collect::<Vec<u8>>(), want, "pieces of {n}");
+        }
+        let (mut c, mut zero) = (start(Mode::Ctr, &[255; 16]), start(Mode::Ctr, &[0; 16]));
+        c.update(&text[..16]);
+        assert_eq!(c.update(&text), zero.update(&text));
+    }
 }
