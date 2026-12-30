@@ -141,6 +141,7 @@ public final class Apps {
         if (parts) { rm(to); to.mkdirs(); for (String s : Bundles.parts(apk.getPath())) { File f = new File(s); if (!Store.move(f, new File(to, f.getName()))) { rm(to); return null; } } }
         else if (!Store.move(apk, to)) return null;
         to.setLastModified(System.currentTimeMillis());
+        if (old != null && !old.file.equals(to.getPath())) moved(old.file, to.getPath());
         App a = add(to.getPath());
         if (a == null) { rm(to); return null; }
         if (from != null) write(new File(DIR, key(a.file) + ".from"), from.getBytes());
@@ -165,7 +166,7 @@ public final class Apps {
         String why = Bundles.fits(file) ? null : tr("This app only has code for other processors, not for arm64-v8a.");
         for (App a : list()) if (why == null && a.pkg.equals(pkg) && !a.file.equals(file)) {
             if (other(file, a)) { why = tr("Its signature doesn't match the {0} that is already installed.", a.label); break; }
-            rm(state(pkg)); rm(new File("/data/app-lib/" + pkg)); forget(a);
+            rm(state(pkg)); rm(new File("/data/app-lib/" + pkg)); forget(a); moved(a.file, file);
             rm(new File(a.file));
         }
         if (why == null) return null;
@@ -250,10 +251,13 @@ public final class Apps {
     /** Forget everything an app has stored, and what it has been allowed. */
     public static void clear(App a) { clear(a.pkg); }
     static void clear(String pkg) { for (File f : new File[] { new File("/data/user/0", pkg), new File("/data/user_de/0", pkg), state(pkg), new File(Pm.GRANTS, pkg), new File(Store.ROOT, "Android/data/" + pkg) }) rm(f); }
+    /** A newer file has the place of this one from now on. Somebody may be on the way to the old one at this moment, and gets to the new one instead (`Boot.open`). */
+    private static void moved(String from, String to) { write(new File(DIR, key(from) + ".now"), to.getBytes()); }
+    static String now(String file) { try { return read(new File(DIR, key(file) + ".now")); } catch (IOException e) { return file; } }
     /** What is known about a file is not true any more. */
     static void forget(App a) { lost(a.file); }
     /** What is known about an app that is not there any more, or not as it was */
-    static void lost(String file) { for (String e : new String[] { ".txt", ".png", ".ram", ".end", ".act", ".from" }) new File(DIR, key(file) + e).delete(); }
+    static void lost(String file) { for (String e : new String[] { ".txt", ".png", ".ram", ".end", ".act", ".from", ".now" }) new File(DIR, key(file) + e).delete(); }
     public static void remove(App a) {
         clear(a);
         rm(new File("/data/app-lib/" + a.pkg));
