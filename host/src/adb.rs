@@ -8,10 +8,15 @@ use std::net::*;
 
 pub struct Adb { l: TcpListener, c: Vec<(TcpStream, Conn)>, buf: Vec<u8> }
 fn quick(s: &TcpStream) { let _ = s.set_nonblocking(true); let _ = s.set_nodelay(true); sock::alone(raw(s)); }
+/// The port the computer's own adb server listens on; `hello` talks to it.
+fn server_port() -> u16 { std::env::var("ANDROID_ADB_SERVER_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(5037) }
+/// Tell net.rs which ports no app may reach through 10.0.2.2: this device's adb, and the computer's adb server.
+fn guard(port: u16) { crate::net::listens_on(port); crate::net::listens_on(server_port()); }
 impl Adb {
     pub fn new(port: u16, m: &mut Machine) -> Result<Adb, String> {
         let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("adb: port {port}: {e}"))?;
         let _ = l.set_nonblocking(true);
+        guard(port);
         on(m);
         Ok(Adb { l, c: vec![], buf: vec![] })
     }
@@ -69,6 +74,7 @@ impl Adb {
         let mut v = k.split(',');
         let l: TcpListener = unsafe { back(v.next()?)? };
         let _ = l.set_nonblocking(true);
+        guard(l.local_addr().map_or(0, |a| a.port()));
         sock::alone(raw(&l));
         on(m);
         Some(Adb { l, c: v.filter_map(|x| { let (f, s) = x.split_once(':')?; let f = unsafe { back(f)? }; quick(&f); let mut c = Conn::resume(s)?; c.listen(m); Some((f, c)) }).collect(), buf: vec![] })

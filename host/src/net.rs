@@ -21,6 +21,12 @@ fn outside(ip: [u8; 4], asks: Option<[u8; 4]>) -> [u8; 4] { match ip { COMPUTER 
 fn inside(from: At, asks: Option<[u8; 4]>) -> [u8; 4] { if from.0[0] != 127 { from.0 } else if from.1 == 53 && asks == Some(from.0) { NAMES } else { COMPUTER } }
 /// The address in the name under which name servers have the name of an address: 4.3.2.1.in-addr.arpa
 pub fn back(h: &str) -> Option<[u8; 4]> { let mut a = h.strip_suffix(".in-addr.arpa")?.parse::<std::net::Ipv4Addr>().ok()?.octets(); a.reverse(); Some(a) }
+/// Ports that this device itself listens on the computer's loopback: its `adb` (adb.rs), the computer's adb server, and the page of `--serve` (serve.rs). An app
+/// reaches the computer as 10.0.2.2, which is our own 127.0.0.1, and these belong to the device, not to the apps, so none of them is an app's to reach. The
+/// listeners add their port here when they open, so the rule holds after a change to another app, too.
+static OWN: std::sync::Mutex<Vec<u16>> = std::sync::Mutex::new(Vec::new());
+pub fn listens_on(port: u16) { if port != 0 { let mut g = OWN.lock().unwrap(); if !g.contains(&port) { g.push(port); } } }
+fn is_own(port: u16) -> bool { OWN.lock().unwrap().contains(&port) }
 type Answers = std::sync::Arc<std::sync::Mutex<HashMap<String, Option<Vec<Vec<u8>>>>>>;
 /// With a proxy, names stay names: each one gets an address of its own from
 /// 198.18.0.0/15, and the proxy is asked for the name behind it.
@@ -80,6 +86,8 @@ impl Net {
         if let Some(to) = self.near(h, Some((&ip, port))) { self.known(h)?; let s = self.s(h)?; s.part(); (s.to, s.st) = (to, St::Open); return Ok(()); }
         // nobody in the device: a datagram goes nowhere, and a connection is refused. (The socket has an address from then on)
         if here(ip) { if !self.s(h)?.udp { return Err(111); } self.known(h)?; let s = self.s(h)?; s.part(); (s.to, s.st) = ((ip, port), St::Open); return Ok(()); }
+        // the computer is 10.0.2.2 for an app, which is our own 127.0.0.1: no app may reach what this device listens on there (adb, the page of --serve). (net::OWN)
+        if ip == COMPUTER && is_own(port) { return Err(111); }
         // without the internet it is as on a phone in the airplane: there are sockets, and nothing can be reached
         if !self.on { return Err(101); }
         let name = if ip[..2] == [198, 18] { self.names.get(((ip[2] as usize) << 8 | ip[3] as usize).wrapping_sub(1)).cloned() } else { None };
@@ -235,5 +243,16 @@ mod tests {
         // offline there is none
         assert_eq!(Net::new(false, None).servers(), "");
         for a in Net::new(true, None).servers().split(',').filter(|a| !a.is_empty()) { assert!(!a.starts_with("127.") && a.parse::<std::net::Ipv4Addr>().is_ok(), "{a}"); }
+    }
+    #[test]
+    fn an_app_cannot_reach_what_the_device_listens_on() {
+        // a real listener on the computer's loopback, as our adb or page would be
+        let l = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = l.local_addr().unwrap().port();
+        listens_on(port);
+        let mut n = Net::new(true, None);
+        let h = n.socket(1).unwrap();
+        // an app asks for the computer (10.0.2.2), which is that loopback: without the guard this would connect to our own listener
+        assert_eq!(n.connect(h, &COMPUTER, port), Err(111));
     }
 }
