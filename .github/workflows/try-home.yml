@@ -1,0 +1,33 @@
+# Looks at the home screen with other limits of memory. This branch is for trying and goes away again.
+name: home
+on: { push: { branches: [try-home] } }
+permissions: { contents: read }
+jobs:
+  home:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - run: A="sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=20"; $A update -q && $A install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      id: android
+      with:
+        path: |
+          image
+          ~/tinydroid-tools
+        key: android-${{ hashFiles('tools/mkimage.py', 'tools/dev/sysroot.py', 'tools/dev/setup.sh', 'tools/dev/fdroid.sh', 'tools/start.used') }}
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: |
+          ~/.cargo/registry
+          target
+        key: linux-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+        restore-keys: linux-${{ hashFiles('Cargo.lock') }}-
+    - run: bash tools/dev/java.sh && cargo build --profile quick -p tinydroid
+    - run: |
+        for b in none 50 120 1 0; do
+          a="--budget $b"; [ $b = none ] && a=""
+          echo "=== $a"; timeout 90 target/quick/tinydroid --sys image --data /tmp/d$b --log 5 --locale en-US --offline --no-stats $a --script "until Home 30000; idle 8000; views; shot /tmp/home-$b.png" > /tmp/l$b 2>&1; echo "ended with $?"; grep -a -i 'limit\|crash\|exception' /tmp/l$b | cut -c1-240 | head -5
+        done
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with: { name: home, path: /tmp/home-*.png, retention-days: 1 }
