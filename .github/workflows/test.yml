@@ -20,12 +20,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { id: a, groups: lang one suite jit }
-          - { id: b, groups: adb plain keys tv }
-          - { id: c, groups: suite2 stats away split link services kept-damaged fuzz }
+          - { id: a, groups: lang suite jit }
+          - { id: b, groups: adb plain tv }
+          - { id: c, groups: suite2 away split link services kept-damaged fuzz }
           - { id: d, groups: suite3 kill damaged patch gc }
           - { id: e, groups: kept }
           - { id: f, groups: window }
+          - { id: g, groups: one stats keys }
           - { arm: true, id: a, groups: lang one suite jit }
           - { arm: true, id: b, groups: adb plain keys tv }
           - { arm: true, id: c, groups: suite2 stats away split link services kept-damaged fuzz }
@@ -74,12 +75,22 @@ jobs:
           restore-keys: linux-${{ runner.arch }}-${{ matrix.id }}-${{ hashFiles('Cargo.lock') }}-
       - run: bash tools/dev/java.sh
       - run: cargo build --profile quick -p tinydroid
+      # (Ubuntu keeps programs from making namespaces for users, and one.sh tries some)
       - if: startsWith(matrix.groups, 'lang')
         # (on ARM64 they fall here when those of the ARM64 translator run in the same process, and nobody knows why: docs/roadmap.md. So these run alone, as the group `jit`.
         # If the others fall as well, what was in memory then says where)
         run: |
           sudo sysctl -w kernel.core_pattern=/tmp/core.%p; ulimit -c unlimited
           cargo test --profile quick -p tinydroid-core -p tinydroid -- ${{ matrix.arm && '--skip a64::jit' || '' }}
+          sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
+      # these try the Windows program as well, under Wine. (And Ubuntu keeps programs from making namespaces for users, of which one.sh tries some)
+      - if: startsWith(matrix.groups, 'one')
+        run: |
+          sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0; sudo apt-get install -yq wine64 wine
+          rustup target add x86_64-pc-windows-gnu && pip install --quiet --require-hashes -r tools/dev/zig.txt
+          cargo zigbuild --profile quick -p tinydroid --target x86_64-pc-windows-gnu && bash tools/dev/winimage.sh
+          echo "WINEPREFIX=$HOME/wine" >> $GITHUB_ENV; Xvfb :77 -screen 0 1920x1080x24 > /dev/null 2>&1 &
+          DISPLAY=:77 WINEPREFIX=$HOME/wine WINEDEBUG=-all WINEDLLOVERRIDES=mscoree=,mshtml= wineboot -i > /dev/null 2>&1
       - run: bash tests/all.sh ${{ matrix.groups }}
       - if: failure()
         run: grep -a FAILED target/tests/*.log; tail -n 40 target/tests/*.log
@@ -124,6 +135,8 @@ jobs:
       # (the tests with an image need tools that are only for Linux to make their apps)
       - run: cargo build --locked --profile quick -p tinydroid
       - run: cargo test --locked --profile quick -p tinydroid-core -p tinydroid
+      - name: no device starts here, because this Mac is a virtual one
+        run: r=0; target/quick/tinydroid --serve 0 || r=$?; [ $r = 3 ]
       - if: matrix.on == 'macos-15-intel'
         run: xcrun swiftc -O tools/IntelWindow.swift -o target/TinyDroidWindow && target/TinyDroidWindow --test
       - if: github.event_name == 'push' && !cancelled()
