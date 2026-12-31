@@ -338,7 +338,7 @@ When several activities take an intent equally well, `Pm.resolveIntent` answers 
 
 - `People`, `Dates`, `Calls` and `Texts` (on top of `Table.java`) are empty until an app writes something, and have no files before that. When a repeating event takes place is worked out for each question (`Repeat.java`, RFC 5545). No message or call goes out or comes in; `SmsManager` answers `RESULT_ERROR_NO_SERVICE`.
 - The media store (`Media.java`, `Index.java`) learns about files from whoever changes them (`core/src/watch.rs`). The size of pictures and the length of videos are read only when somebody asks for those columns.
-- File picker, share sheet and file manager are activities that run in the process of the app that asks for them. A file that another app shall get is copied to a place that the provider of documents can read, before the process changes.
+- File picker, share sheet and file manager are activities that run in the process of the app that asks for them. A file that another app shall get is copied to a place that the provider of documents can read, before the process changes. The same page does that without a question when an app opens a certain other one with files of its own (`Share.give`).
 - A statement of SQLite runs on a stack of its own on the same thread (`core/src/fiber.rs`). After 3 ms it steps aside.
 
 ### The way back from the browser
