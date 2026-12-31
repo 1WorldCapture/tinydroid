@@ -21,6 +21,9 @@ mod fonts;
 mod link;
 mod net;
 mod one;
+#[cfg(target_vendor = "apple")]
+#[cfg_attr(target_arch = "aarch64", allow(dead_code))]
+mod real;
 #[cfg(all(unix, not(target_vendor = "apple")))]
 #[path = "unix/mod.rs"]
 mod os;
