@@ -41,6 +41,7 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `tests/link.sh target/quick/tinydroid image` | an app that signs in through the browser of the computer |
 | `tests/stats.sh target/quick/tinydroid image` | statistics: the home screen says once that they are sent, nothing is written down or goes out before that or when they are off, then once a day, and only what [privacy.md](privacy.md) says; what is told about crashes of all kinds, and that apps cannot read it; on GitHub also with the Windows program under Wine |
 | `tests/away.sh target/quick/tinydroid image` | apps that go away, come back, or crash |
+| `cargo test --profile quick -p tinydroid gamepad` | the Windows controller with simulated XInput states, including focus loss, the first press after reconnecting, idle scans and the wait for the controls to return to rest; runs on Linux too |
 | `node tests/gamepad.js` | a standard gamepad in the browser, with simulated frames and no hardware (Node 18 or later) |
 | `tests/keys.sh target/quick/tinydroid image` | keys and gamepad buttons that stand for fingers and for other keys, also those of the pages in a browser, and on GitHub of the Windows program under Wine |
 | `tests/window.sh target/quick/tinydroid image` | the window on Linux, on a display that nobody sees: mouse, keyboard, full screen, another app, closing it, and how much memory it takes (needs `xvfb openbox xdotool x11-utils x11-apps`) |
