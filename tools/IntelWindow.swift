@@ -58,7 +58,10 @@ final class Screen: NSView, NSWindowDelegate {
                 NSLog("%@",e.localizedDescription)
                 self.window?.title = "Tinydroid · Disconnected, ⌘R connects again"
                 self.socket = nil
+                self.files = []; self.file = nil; self.window?.subtitle = ""
                 return
+            case .success(.string(let t)):
+                if t == "pick" { self.pick() } else if t == "more" { self.more() }
             case .success(.data(let d)):
                 if d.count >= 4 && d[0] == 0 && d[1] == 0 { self.sound(d) }
                 else if self.frameData(d) { self.needsDisplay = true; self.send("ok") }
@@ -67,6 +70,59 @@ final class Screen: NSView, NSWindowDelegate {
             }
             self.receive(s)
         }}
+    }
+    // Files go to the device in pieces, each one when the last one is written.
+    var files: [URL] = []
+    var file: FileHandle?
+    var picking = false
+    static func isApp(_ u: URL) -> Bool { ["apk","xapk","apks","apkm","apk+"].contains(u.pathExtension.lowercased()) }
+    // An app opens as soon as it is there, and nothing that comes behind it would arrive: it goes last, and alone.
+    static func order(_ l: [URL]) -> [URL]? {
+        let apps = l.filter(isApp)
+        guard !l.isEmpty, apps.count < 2, l.allSatisfy({ (try? $0.resourceValues(forKeys:[.isRegularFileKey]))?.isRegularFile == true }) else { return nil }
+        return l.filter { !isApp($0) } + apps
+    }
+    func pick() {
+        guard !picking, let window else { return }
+        picking = true
+        let panel = NSOpenPanel()
+        panel.message = "Choose an APK to install. Other files go to Downloads."
+        panel.beginSheetModal(for:window) { answer in
+            self.picking = false
+            if answer == .OK { self.put(panel.urls) }
+        }
+    }
+    func put(_ l: [URL]) {
+        guard socket != nil, let l = Screen.order(l) else { NSSound.beep(); return }
+        files += l
+        if file == nil { next() }
+    }
+    func next() {
+        while !files.isEmpty {
+            let u = files.removeFirst()
+            guard let f = try? FileHandle(forReadingFrom:u), let n = try? f.seekToEnd(), (try? f.seek(toOffset:0)) != nil else { NSSound.beep(); continue }
+            file = f
+            window?.subtitle = "Copying \(u.lastPathComponent)"
+            send("file \(n) \(u.lastPathComponent)")
+            more()
+            return
+        }
+        window?.subtitle = ""
+    }
+    func more() {
+        guard let f = file else { return }
+        if let d = try? f.read(upToCount:32768), !d.isEmpty {
+            socket?.send(.data(d)) { error in if let error { NSLog("Send failed: %@",error.localizedDescription) } }
+        } else { file = nil; send("done"); next() }
+    }
+    func dropped(_ s: NSDraggingInfo) -> [URL]? {
+        Screen.order(s.draggingPasteboard.readObjects(forClasses:[NSURL.self],options:[.urlReadingFileURLsOnly:true]) as? [URL] ?? [])
+    }
+    override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { dropped(s) == nil ? [] : .copy }
+    override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
+        guard let l = dropped(s) else { return false }
+        put(l)
+        return true
     }
     func sound(_ d: Data) {
         let n = (d.count-4)/4
@@ -168,7 +224,7 @@ final class Screen: NSView, NSWindowDelegate {
     @objc func key(_ sender: NSMenuItem) { tap(sender.tag) }
     func tap(_ k: Int) { send("k 0 \(k) 0"); send("k 1 \(k) 0") }
     @objc func turnScreen() { send("turn") }
-    @objc func reconnect() { socket?.cancel(); bitmap = nil; connect() }
+    @objc func reconnect() { files = []; file = nil; window?.subtitle = ""; socket?.cancel(); bitmap = nil; connect() }
     override func keyDown(with e: NSEvent) {
         if let k = [53:4,36:66,51:67,48:61,123:21,124:22,125:20,126:19][Int(e.keyCode)] { tap(k) }
         else if !e.modifierFlags.contains(.command), let text = e.characters { send("x "+text) }
@@ -189,6 +245,13 @@ if CommandLine.arguments.contains("--test") {
     precondition(screen.bitmap!.bitmapData![12] == 4)
     precondition(screen.frameData(packet([0x20002,0x10001,0x10001,0x80000001,9])))
     precondition(screen.bitmap!.bitmapData![12] == 9 && screen.bitmap!.bitmapData![8] == 3)
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tinydroid-\(getpid())")
+    try! FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+    let some = ["a.APK","b.txt","c.xapk"].map { dir.appendingPathComponent($0) }
+    for u in some { try! Data().write(to:u) }
+    let (one, none, two) = (Screen.order([some[0],some[1]]), Screen.order([dir]), Screen.order(some))
+    try! FileManager.default.removeItem(at:dir)
+    precondition(one == [some[1],some[0]] && none == nil && two == nil)
     print("Frame tests OK"); exit(0)
 }
 app.setActivationPolicy(.regular)
@@ -196,6 +259,7 @@ let window = NSWindow(contentRect:NSRect(x:0,y:0,width:820,height:480),styleMask
 window.title = "Tinydroid · Connecting…"
 window.contentView = screen
 window.delegate = screen
+screen.registerForDraggedTypes([.fileURL])
 window.center()
 window.makeKeyAndOrderFront(nil)
 window.makeFirstResponder(screen)

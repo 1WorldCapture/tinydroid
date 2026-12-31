@@ -167,6 +167,12 @@ impl Front for Serve {
     /// Descriptors for `resume`, which keep the window connected over the change to another app.
     fn keep(&mut self) -> Option<String> { let f = |s: Sock| { crate::os::inherit(s); s.to_string() }; let mut s = f(raw(&self.l)); if let Some(c) = &self.c { if c.up && c.out.is_empty() { s += &format!(",{},{}", f(raw(&c.s)), c.sound as i32); #[cfg(target_os = "macos")] if c.frame.is_some() { s += ",shm"; } } } Some(s) }
     fn opened(&mut self) -> Option<String> { self.open.take() }
+    /// The window of a Mac has a dialog for files, and sends what somebody chooses there as the page sends what is dropped on it. A page may open none without a click of its own.
+    fn pick(&mut self) -> bool {
+        #[cfg(target_os = "macos")]
+        if let Some(c) = self.c.as_mut().filter(|c| c.up && c.frame.is_some()) { c.send(1, b"pick"); return c.flow(); }
+        false
+    }
     fn turned(&mut self, w: i32, h: i32) { self.size = (w, h); }
     /// Sleep until something happens on a socket, at most `ns`.
     fn sleep(&self, ns: u64, more: Vec<(crate::os::sock::Sock, bool)>) {
@@ -272,6 +278,28 @@ impl Front for Serve {
 mod tests {
     use super::*;
     fn client() -> Client { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap(); Client::new(TcpStream::connect(l.local_addr().unwrap()).unwrap(), true) }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_the_window_is_asked_for_a_file() {
+        use std::{io::Read, os::unix::fs::OpenOptionsExt};
+        let mut s = Serve::new(0).unwrap();
+        assert!(!s.pick(), "nobody is there");
+        let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        s.c = Some(Client::new(TcpStream::connect(l.local_addr().unwrap()).unwrap(), true));
+        let mut page = l.accept().unwrap().0;
+        assert!(!s.pick(), "a page");
+        let p = std::env::temp_dir().join(format!("tinydroid-frame-{}", std::process::id()));
+        std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&p).unwrap().set_len(16 << 20).unwrap();
+        std::env::set_var("TINYDROID_FRAME", &p);
+        s.c.as_mut().unwrap().frame = crate::os::frame::Frame::open();
+        std::env::remove_var("TINYDROID_FRAME");
+        std::fs::remove_file(&p).unwrap();
+        assert!(s.pick(), "the window");
+        let mut b = [0; 6];
+        page.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        page.read_exact(&mut b).unwrap();
+        assert_eq!(&b, b"\x81\x04pick");
+    }
     /// A piece of a message as a browser sends it
     fn piece(op: u8, last: bool, d: &[u8]) -> Vec<u8> {
         let mut o = vec![if last { 0x80 } else { 0 } | op];
