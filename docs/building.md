@@ -51,6 +51,8 @@ For an AppKit window on Intel Macs, build the release binary above, put the Andr
 
 The launcher uses `storage/` for app data. It shares pixels with the window through a private 16 MiB mapping and uses a loopback WebSocket for input, audio and frame notifications. Close the window to stop the server. Press Escape to go back, Command-1 for Home and Command-T to rotate.
 
+Only one viewer is connected at a time, and an open page of `--serve` takes the connection from the window. Close the page, then press Command-R in the window to connect it again.
+
 What is different there, and why, is in [architecture.md](architecture.md#macos). `cargo test -p tinydroid-core -p tinydroid` works, and so do `tests/suite.sh` and most of the other scripts if GNU's `realpath`, `stat`, `sed` and `cp` come first in the path.
 
 ## After a change
