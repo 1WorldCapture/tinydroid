@@ -2,10 +2,15 @@
 //! computer's browser come back to an app (`schemes`, link.rs), what waits for the statistics, which says what has crashed and what kind of computer this is (`tally`, tally.rs), and which Java methods are worth translating and which classes belong together (`warm`, dj/warm.rs in the core, `places`, near.rs; no secret, so they are not sealed). On Windows the first one is sealed for this user, elsewhere only he can read it.
 /// The home screen runs here, and nothing of any app: it sends the statistics.
 pub static HOME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Small letters, the way the filesystem reads them. Apple folds a few that the plain case map leaves as they are, so a path spelled with one would miss the check below and reach what it names.
+#[cfg(target_vendor = "apple")]
+fn fold(p: &str) -> String { p.replace('\u{17f}', "s").to_lowercase() }
+#[cfg(not(target_vendor = "apple"))]
+fn fold(p: &str) -> String { p.to_lowercase() }
 /// Is this path of the guest one of ours? Windows does not care about big and small letters. (`akun`: accounts that an older version has left.)
-pub fn ours(p: &str) -> bool { p.len() > 13 && p.as_bytes()[1] | 32 == b'd' && { let p = p.to_lowercase(); p.starts_with("/data/system/app-accounts") || p.starts_with("/data/system/warm") || p.starts_with("/data/system/places") || p.starts_with("/data/system/code-") || p.starts_with("/data/system/schemes") || p.starts_with("/data/system/akun") || p.starts_with("/data/system/tally") && !HOME.load(std::sync::atomic::Ordering::Relaxed) } }
+pub fn ours(p: &str) -> bool { p.len() > 13 && p.as_bytes()[1] | 32 == b'd' && { let p = fold(p); p.starts_with("/data/system/app-accounts") || p.starts_with("/data/system/warm") || p.starts_with("/data/system/places") || p.starts_with("/data/system/code-") || p.starts_with("/data/system/schemes") || p.starts_with("/data/system/akun") || p.starts_with("/data/system/tally") && !HOME.load(std::sync::atomic::Ordering::Relaxed) } }
 /// A folder above them stays where it is, or somebody would find them somewhere else.
-pub fn above(p: &str) -> bool { matches!(tinydroid_core::vfs::norm(p).to_lowercase().as_str(), "/" | "/data" | "/data/system") }
+pub fn above(p: &str) -> bool { matches!(fold(&tinydroid_core::vfs::norm(p)).as_str(), "/" | "/data" | "/data/system") }
 /// Without `put` what is there; with it that is kept, and nothing at all means that the file goes.
 pub fn keep(data: &str, name: &str, put: Option<&[u8]>) -> Option<Vec<u8>> {
     let p = format!("{data}/data/system/{name}");
@@ -90,6 +95,13 @@ pub fn program() -> Option<u64> {
 mod tests {
     use super::*;
     use tinydroid_core::dj::kept::Shelf;
+    /// On apple this path names the sealed file, since the filesystem reads the long s as a plain one; the check has to read it the same way.
+    #[cfg(target_vendor = "apple")]
+    #[test]
+    fn a_folded_letter_reaches_what_it_names() {
+        assert!(ours("/data/sy\u{17f}tem/app-accounts"));
+        assert!(above("/data/sy\u{17f}tem"));
+    }
     /// The app that has its code for the longest time is used every day. Then it stays when others come, and so does what it has itself when it writes more
     #[test]
     fn code_of_the_app_that_was_open_last_stays() {
