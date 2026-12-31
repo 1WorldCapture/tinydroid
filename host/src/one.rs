@@ -18,6 +18,11 @@ fn within(most: Duration) -> Claim { let t = Instant::now(); loop { match os::on
 pub fn claim(o: &mut Opt, turn: bool) {
     // a program of an app needs none: it is a part of the device that has started it, and of nobody else's
     if o.program { if !os::one::child() { eprintln!("--program: no app has started this"); std::process::exit(TAKEN); } return; }
+    #[cfg(target_vendor = "apple")]
+    if let Some(e) = crate::real::not() {
+        eprintln!("{}", lang::fill("Tinydroid doesn't run in a virtual machine, an emulator or a container. Start it on the computer itself. ({0})", &[&e]));
+        std::process::exit(TAKEN)
+    }
     // one that was ended a moment ago may still be on its way out; and on Windows whoever follows another process may be here before that has said so
     let mut c = within(Duration::from_millis(if cfg!(windows) && (o.age != 0. || std::env::args().any(|a| a == "--from" || a == "--rose")) { 10_000 } else { 300 }));
     if let Claim::Heir = c { return; }
