@@ -18,12 +18,13 @@ other plain
 other opens "$opens$wide$(part activity x.Takes 'android:exported="true"' "<action ${A}SEND\" /><category android:name=\"android.intent.category.DEFAULT\" /><data android:mimeType=\"image/png\" />")"
 other holds "$(part provider x.Holds 'android:exported="true" android:authorities="tiny.first;tiny.second"')$(part service x.Works 'android:exported="true"' "<action ${a}WORK\" />")$(part service x.Off 'android:exported="true" android:enabled="false"' "<action ${a}OFF\" />")$(part receiver x.Hears 'android:exported="true"' "<action ${A}BOOT_COMPLETED\" /><action ${a}NEWS\" />")$(part provider x.Files 'android:exported="true" android:authorities="tiny.files"' "<action ${a}FILES\" />")"
 other hides "$(part provider x.Holds 'android:exported="false" android:authorities="tiny.hidden"')$(part service x.Works 'android:exported="false"' "<action ${a}HIDDEN\" />")"
-other late "$wide" 1; other late "" 2
+other late "$wide" 1
 # (two that open something. What stands in x. is only looked for. That one of them wants to come first does not count: only the system may say so)
 views() { echo "<action ${A}VIEW\" /><category android:name=\"android.intent.category.DEFAULT\" /><data android:scheme=\"$1\" ${2:+android:host=\"$2\" }/>"; }
 O='id.tinydroid.queries.Opens' E='android:exported="true"' X='</intent-filter><intent-filter>'
 other first "$(part activity $O "$E" "$(views https example.test)</intent-filter><intent-filter android:priority=\"100\">$(views both)")$(part activity x.Secret 'android:exported="false"' "$(views secret)")$(part activity x.Off "$E android:enabled=\"false\"" "$(views off)")$(part activity x.Shy "$E" "<action ${A}VIEW\" /><data android:scheme=\"shy\" />")$(part activity x.Takes "$E" "<action ${A}SEND\" /><category android:name=\"android.intent.category.DEFAULT\" /><data android:mimeType=\"text/plain\" />")"
 other second "$(part activity $O "$E" "$(views both)$X$(views only)$X<action ${A}MAIN\" /><category android:name=\"android.intent.category.DEFAULT\" /><category android:name=\"android.intent.category.APP_EMAIL\" />")"
+other late "$(part activity $O "$E" "$(views late)")" 2
 # asks <name> <expected> <what stands in <queries>> [target] [more beside it]: once here, looked at below
 S="until tinydroid.home 20000; wait 2500" W=()
 asks() { apk id.tinydroid.ask.$1 ${4:-30} 1 "${3:+<queries>$3</queries>}$5"; S+="; app id.tinydroid.ask.$1; until id.tinydroid.ask.$1 15000; wait 100"; W+=("$1|$2"); }
@@ -120,6 +121,8 @@ sheet() { a shell uiautomator dump /sdcard/x.xml > /dev/null; a shell cat /sdcar
 again none; tell none start "only:one"; W1=opens; ok "one that is not seen opens what only it takes" "heard 'second opens only:one'"
 again none; n=$(grep -ac 'second opens' $T/log); tell none start "$mail"; for k in $(seq 40); do [ $(grep -ac 'second opens' $T/log) -gt $n ] && break; sleep 0.2; done; ok "and the app for mail" '[ $(grep -ac "second opens" $T/log) = $((n + 1)) ]'
 again none; W1=none; for i in "nobody:x" "#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;end"; do n=$(said none | grep -c 'nobody to open'); tell none start "$i"; sleep 1; ok "nobody opens $i" '[ $(said none | grep -c "nobody to open") = $((n + 1)) ]'; done
+# (to look for nobody:y reads what all of them take, also the first version, which takes something else)
+again none; a install $T/id.tinydroid.other.late-1.apk > /dev/null; tell none start "nobody:y"; sleep 1; a install -r $T/id.tinydroid.other.late-2.apk > /dev/null; tell none start "late:new"; W1=none; ok "one that is not seen and has changed meanwhile opens what it takes now" "heard 'late opens late:new'"; a uninstall id.tinydroid.other.late > /dev/null
 again none; ok "and to look for one that opens it does not make anybody seen" '[ "$(said none | tail -1)" = "sees []" ] && ! grep -aq "queries: none DISAGREE" $T/log'
 tell none start "https://example.test/x"; ok "a page goes to the browser of the computer" "heard 'url https://example.test/x' && ! grep -aqF 'first opens https' $T/log"
 tell none start "#Intent;action=android.intent.action.SEND;type=text/plain;S.android.intent.extra.TEXT=words;end"; sleep 1.5; ok "what is shared goes to the sheet" "sheet | grep -aq 'text=\"Copy text\"'"

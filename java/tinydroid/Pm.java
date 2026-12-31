@@ -26,6 +26,8 @@ public abstract class Pm extends IPackageManager.Stub {
     static final int UID = 10085;
     /** (to read one takes long, and several may be read at the same time) */
     final java.util.Map<String, PackageParser.Package> pkgs = java.util.Collections.synchronizedMap(new ArrayMap<>());
+    /** Others that the app does not see, for what opens something. They are not in `pkgs`, because that answers everybody who asks for the name. */
+    private final java.util.Map<String, PackageParser.Package> unseen = java.util.Collections.synchronizedMap(new ArrayMap<>());
     final PackageUserState st = new PackageUserState();
     final java.util.Map<ComponentName, Integer> enabled = java.util.Collections.synchronizedMap(new ArrayMap<>());
     PackageParser.Package app;
@@ -144,7 +146,7 @@ public abstract class Pm extends IPackageManager.Stub {
     /** All others that it sees */
     private List<Apps.App> seen() { List<Apps.App> l = new ArrayList<>(); if (app != null && (all() || !queries().nobody())) for (Apps.App a : Apps.list()) if (!a.pkg.equals(app.packageName) && sees(a)) l.add(a); return l; }
     /** Something happened to this app. */
-    void changed(String n) { if (app == null || !n.equals(app.packageName)) pkgs.remove(n); }
+    void changed(String n) { unseen.remove(n); if (app == null || !n.equals(app.packageName)) pkgs.remove(n); }
     /** Where the files of another app lie: on a phone none of these is missing, and apps that list what is installed make a File of each */
     static void place(ApplicationInfo a, String file) {
         a.sourceDir = a.publicSourceDir = file;
@@ -152,10 +154,11 @@ public abstract class Pm extends IPackageManager.Stub {
         a.primaryCpuAbi = "arm64-v8a"; a.seInfo = "default"; a.storageUuid = STORAGE;
         a.initForUser(0);
     }
-    /** Another app. It is kept only if the one that runs sees it, because what is kept answers everybody who asks for the name. */
+    /** Another app, whether the one that runs sees it or not */
     private PackageParser.Package pkg(Apps.App a) {
         PackageParser.Package p = pkgs.get(a.pkg);
-        if (p == null) try { p = new PackageParser().parsePackage(new File(a.file), 0); sign(p, a.file); p.applicationInfo.flags |= ApplicationInfo.FLAG_INSTALLED | (a.system ? ApplicationInfo.FLAG_SYSTEM : 0); if (p.applicationInfo.processName == null) p.applicationInfo.processName = a.pkg; p.applicationInfo.uid = UID + 1; p.applicationInfo.splitSourceDirs = p.applicationInfo.splitPublicSourceDirs = p.splitCodePaths; place(p.applicationInfo, p.baseCodePath); if (sees(a)) pkgs.put(a.pkg, p); } catch (Exception e) { return null; }
+        if (p == null) p = unseen.get(a.pkg);
+        if (p == null) try { p = new PackageParser().parsePackage(new File(a.file), 0); sign(p, a.file); p.applicationInfo.flags |= ApplicationInfo.FLAG_INSTALLED | (a.system ? ApplicationInfo.FLAG_SYSTEM : 0); if (p.applicationInfo.processName == null) p.applicationInfo.processName = a.pkg; p.applicationInfo.uid = UID + 1; p.applicationInfo.splitSourceDirs = p.applicationInfo.splitPublicSourceDirs = p.splitCodePaths; place(p.applicationInfo, p.baseCodePath); (sees(a) ? pkgs : unseen).put(a.pkg, p); } catch (Exception e) { return null; }
         return p;
     }
     PackageParser.Package pkg(String n) {
