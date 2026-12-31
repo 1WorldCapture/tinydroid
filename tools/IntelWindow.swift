@@ -330,7 +330,16 @@ final class Screen: NSView, NSWindowDelegate {
     @objc func turnScreen() { send("turn") }
     @objc func quick() { send("quick") }
     @objc func reconnect() { files = []; file = nil; window?.subtitle = ""; socket?.cancel(); sheets = []; front = -1; connect() }
+    static func pasted(_ b: NSPasteboard) -> String? {
+        guard let t = b.string(forType: .string), !t.isEmpty else { return nil }
+        return "x " + t
+    }
+    func paste() { if let m = Screen.pasted(.general) { send(m) } }
     override func keyDown(with e: NSEvent) {
+        if e.modifierFlags.intersection([.control, .option, .command]) == .command, e.charactersIgnoringModifiers?.lowercased() == "v" {
+            if !e.isARepeat { paste() }
+            return
+        }
         if let k = [53:4,36:66,51:67,48:61,123:21,124:22,125:20,126:19][Int(e.keyCode)] { tap(k) }
         else if !e.modifierFlags.contains(.command), let text = e.characters { send("x "+text) }
     }
@@ -450,6 +459,12 @@ if CommandLine.arguments.contains("--test") {
     all.setFrameSize(NSSize(width:800,height:500))
     precondition(screen.frame == NSRect(x:0,y:44,width:800,height:456))
     precondition(all.subviews.dropFirst().map { $0.frame } == ([4,68,740] as [CGFloat]).map { NSRect(x:$0,y:4,width:56,height:36) })
+    let board = NSPasteboard.withUniqueName()
+    board.declareTypes([.string], owner:nil)
+    board.setString("hello world",forType:.string)
+    precondition(Screen.pasted(board) == "x hello world")
+    board.clearContents()
+    precondition(Screen.pasted(board) == nil)
     print("Frame tests OK"); exit(0)
 }
 app.setActivationPolicy(.regular)
