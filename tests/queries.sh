@@ -98,6 +98,9 @@ finds finds "both:x" "first/Opens second/Opens, best android/ResolverActivity"
 finds finds "only:x" "second/Opens, best second/Opens"
 finds finds "both:x#Intent;package=id.tinydroid.other.first;end" "first/Opens, best first/Opens"
 finds finds "#Intent;component=id.tinydroid.other.first/x.Shy;end" "first/Shy, best first/Shy"
+# (by its name a phone also finds one that is not exported, and refuses only to open it, but none that is switched off)
+finds finds "#Intent;component=id.tinydroid.other.first/x.Secret;end" "first/Secret, best first/Secret"
+finds finds "#Intent;component=id.tinydroid.other.first/x.Off;end" ", best nobody"
 finds finds "shy:x" "first/Shy, best nobody"
 # (as Intent.makeMainSelectorActivity makes it, for "open my mail")
 mail="#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;SEL;action=android.intent.action.MAIN;category=android.intent.category.APP_EMAIL;end"

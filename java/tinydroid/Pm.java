@@ -393,7 +393,8 @@ public abstract class Pm extends IPackageManager.Stub {
         if (k.getPackage() != null && !k.getPackage().equals(p.packageName) || want != null && !want.getPackageName().equals(p.packageName)) return;
         for (C c : from) {
             ComponentInfo ci = f.info(c);
-            if (want != null) { if (want.getClassName().equals(ci.name) && want.getPackageName().equals(ci.packageName)) { ResolveInfo r = f.make(c, flags); r.match = 0x100000; out.add(r); } continue; }
+            // by its name also one that is not exported is found, as on a phone, but of another app none that is switched off
+            if (want != null) { if (want.getClassName().equals(ci.name) && want.getPackageName().equals(ci.packageName) && (p == app || on(ci))) { ResolveInfo r = f.make(c, flags); r.match = 0x100000; out.add(r); } continue; }
             if (!on(ci) || p != app && !ci.exported) continue;
             for (IntentFilter g : c.intents) {
                 int m = match(g, k, type);
