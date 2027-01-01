@@ -168,6 +168,8 @@ impl Card {
         // the big one does not list what every OpenGL ES 3 has
         for f in [0x9274, 0x9275, 0x9276, 0x9277, 0x9278, 0x9279, 0x9270, 0x9271, 0x9272, 0x9273, 0x8d64] { if !packed.contains(&f) { packed.push(f); } }
         let has = |n: &str| have.iter().any(|h| h == n);
+        // before 3.2 a driver of OpenGL ES refuses these without the ending of their extension, although it has an address for them
+        if es && ver < (3, 2) { for e in ["EXT", "OES", "KHR"] { for (x, l) in LATER { if has(&format!("GL_{e}_{x}")) { for n in *l { let p = c.drv.address(&CString::new(format!("{n}{e}")).unwrap()); if p != 0 { c.f[api::find(n).unwrap()].at = p; } } } } } }
         let mut exts: Vec<&str> = if es { PLAIN.split(' ').filter(|n| has(n)).collect() } else { api::EXT2.split(' ').chain(api::EXT3.trim().split(' ')).collect() };
         for (n, ask) in ALSO { if !exts.contains(n) && (ask.is_empty() || ask.split(' ').any(&has)) { exts.push(n); } }
         c.exts = exts.join(" ");
@@ -188,6 +190,39 @@ impl Card {
         let l: [(u32, usize, usize); 6] = if pack { [(0x0d05, s.align, d.align), (0x0d02, s.row, 0), (0x0d04, s.skip[0], 0), (0x0d03, s.skip[1], 0), (0, 0, 0), (0, 0, 0)] } else { [(0x0cf5, s.align, d.align), (0x0cf2, s.row, 0), (0x806e, s.rows, 0), (0x0cf4, s.skip[0], 0), (0x0cf3, s.skip[1], 0), (0x806d, s.skip[2], 0)] };
         for (e, own, want) in l { if own != want { self.glPixelStorei(e, if back { own } else { want } as i32); } }
         if buf != 0 { self.glBindBuffer(t, if back { buf } else { 0 }); }
+    }
+}
+/// Extensions whose functions are part of OpenGL ES only since 3.2
+const LATER: &[(&str, &[&str])] = &[("draw_elements_base_vertex", &["glDrawElementsBaseVertex", "glDrawRangeElementsBaseVertex", "glDrawElementsInstancedBaseVertex"]), ("draw_buffers_indexed", &["glEnablei", "glDisablei", "glIsEnabledi", "glBlendEquationi", "glBlendEquationSeparatei", "glBlendFunci", "glBlendFuncSeparatei", "glColorMaski"]), ("robustness", &["glGetGraphicsResetStatus", "glReadnPixels", "glGetnUniformfv", "glGetnUniformiv", "glGetnUniformuiv"])];
+#[cfg(test)]
+mod later_tests {
+    use super::*;
+    /// A driver of OpenGL ES 3.x with these extensions. Like Mesa's, it has an address for every name: 2 if the name ends like an extension, otherwise 1, and real ones for what is asked at the start.
+    struct Es(i32, &'static [&'static CStr]);
+    thread_local! { static ES: Cell<(i32, &'static [&'static CStr])> = const { Cell::new((0, &[])) }; }
+    impl Driver for Es {
+        fn create(&mut self, _: u64) -> u64 { 1 }
+        fn destroy(&mut self, _: u64) {}
+        fn current(&mut self, _: u64) -> bool { true }
+        fn es(&self) -> bool { true }
+        fn address(&mut self, n: &CStr) -> usize {
+            extern "system" fn error() -> u32 { 0 }
+            extern "system" fn string(_: u32) -> *const c_char { c"".as_ptr() }
+            extern "system" fn stringi(_: u32, i: u32) -> *const c_char { ES.get().1[i as usize].as_ptr() }
+            extern "system" fn integer(e: u32, p: *mut i32) { unsafe { *p = match e { 0x821b => 3, 0x821c => ES.get().0, 0x821d => ES.get().1.len() as i32, _ => 0 } } }
+            ES.set((self.0, self.1));
+            match n.to_str().unwrap() { "glGetError" => error as *const () as usize, "glGetString" => string as *const () as usize, "glGetStringi" => stringi as *const () as usize, "glGetIntegerv" => integer as *const () as usize, n => 1 + ["EXT", "OES", "KHR"].iter().any(|e| n.ends_with(e)) as usize }
+        }
+    }
+    #[test]
+    fn functions_of_extensions_in_an_older_context() {
+        let at = |minor, exts, n: &str| Card::look(Box::new(Es(minor, exts)), 1).unwrap().f[api::find(n).unwrap()].at;
+        for (exts, n) in [(&[c"GL_EXT_draw_elements_base_vertex"], "glDrawElementsBaseVertexEXT"), (&[c"GL_OES_draw_buffers_indexed"], "glBlendFunciOES"), (&[c"GL_KHR_robustness"], "glReadnPixelsKHR")] {
+            assert_eq!(at(0, exts, n), 2, "OpenGL ES 3.0 knows {n} only by this name");
+            assert_eq!(at(2, exts, n), 1, "OpenGL ES 3.2 has {n} without the ending");
+            assert_eq!(at(0, &[], n), 1, "nobody promised {n}");
+            assert_eq!(at(0, exts, "glDrawElements"), 1);
+        }
     }
 }
 /// Extensions that need no functions, or only such as we pass on
