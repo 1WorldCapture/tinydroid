@@ -315,6 +315,11 @@ class Platform {
         s.test("what draws web pages has a version", () -> {
             android.content.pm.PackageInfo p = android.webkit.WebView.getCurrentWebViewPackage(); int n = Integer.parseInt(p.versionName.split("\\.")[0]); eq(n > 80, true); eq(p.packageName, "com.android.webview");
             eq(android.webkit.WebSettings.getDefaultUserAgent(s).contains("Chrome/" + p.versionName + " "), true); eq(p.getLongVersionCode() > 100000, true);
+            // AndroidX WebKit asks for this before it makes a page
+            try {
+                android.content.pm.PackageInfo q = (android.content.pm.PackageInfo) Class.forName("android.webkit.WebViewFactory").getMethod("getLoadedPackageInfo").invoke(null);
+                eq(q != null, true); eq(q.packageName, p.packageName); eq(q.versionName, p.versionName); eq(q.getLongVersionCode(), p.getLongVersionCode());
+            } catch (ReflectiveOperationException e) { eq(e.toString(), ""); }
         });
         s.test("local connections", () -> {
             FileDescriptor a = new FileDescriptor(), b = new FileDescriptor(); Os.socketpair(OsConstants.AF_UNIX, OsConstants.SOCK_STREAM, 0, a, b); byte[] r = new byte[8];
