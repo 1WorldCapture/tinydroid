@@ -452,9 +452,12 @@ fn turns(r: &mut Report, a: &All) {
 }
 /// Do the pictures come as evenly as somebody has chosen? The screen for settings has something that moves all the time.
 fn rates(r: &mut Report, t: &mut Tour) {
-    t.button(crate::bar::SETTINGS);
+    t.button(crate::bar::MORE);
     rest(1500);
     let a = &mut t.a;
+    // the last line of the panel leads to the settings
+    a.shell("input keyevent 20 20 20 20 20 20 20 20 66");
+    rest(1500);
     // what moves stands below the rates: a line further down gets the focus, and then one sees it
     a.shell("input keyevent 20 20 20 20 20 20 20 20 20 20");
     let mut l = vec![];

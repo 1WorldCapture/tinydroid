@@ -10,7 +10,7 @@ use crate::bar::{self, DARK};
 
 /// What somebody did in the window. Places are those of the device
 #[derive(Debug, PartialEq)]
-pub enum In { Touch(i32, f32, f32), Wheel(f32, f32, f32, f32), Key(i32, i32, i32), Text(String), Settings, Turn, Meter, Full(bool), File(String), Close, /* this part has to be drawn again */ Lost(IRect) }
+pub enum In { Touch(i32, f32, f32), Wheel(f32, f32, f32, f32), Key(i32, i32, i32), Text(String), Quick, Turn, Meter, Full(bool), File(String), Close, /* this part has to be drawn again */ Lost(IRect) }
 /// Names that both sides know, in the order of `NAMES`
 #[derive(Clone, Copy)]
 enum N { Protocols, Delete, Ping, Pid, Name, Utf8, State, Full, Wide, High, Area, Clipboard, Theme, Icon, Aware, Position, Status, Drop, Finished, Selection, Copy, Uris, Got, Leave }
@@ -209,7 +209,7 @@ impl Window {
     fn draw_bar(&mut self) {
         if self.big && !self.up { return; }
         let (w, h) = (self.size.0, self.bar);
-        let free = IRect::new(bar::place(bar::HOME, w, h).1, self.bar_top(), bar::place(bar::SETTINGS, w, h).0, self.size.1);
+        let free = IRect::new(bar::place(bar::HOME, w, h).1, self.bar_top(), bar::place(bar::MORE, w, h).0, self.size.1);
         self.fill_in(self.id(WND), free, DARK);
         for i in 0..bar::BUTTONS { self.button(i); }
     }
@@ -364,7 +364,7 @@ impl Window {
         let (p, far) = (self.point(x, y), self.dev.0.min(self.dev.1) as f32 * 0.2);
         let inside = p.0 >= 0. && p.1 >= 0. && p.0 < self.dev.0 as f32 && p.1 < self.dev.1 as f32;
         match b {
-            1 if y >= self.bar_top() => match bar::at(x, self.size.0, self.bar) { bar::BACK => self.stroke(4), bar::HOME => self.stroke(3), bar::SETTINGS => self.inputs.push(In::Settings), _ => {} },
+            1 if y >= self.bar_top() => match bar::at(x, self.size.0, self.bar) { bar::BACK => self.stroke(4), bar::HOME => self.stroke(3), bar::MORE => self.inputs.push(In::Quick), _ => {} },
             1 if inside => { self.down = true; self.inputs.push(In::Touch(0, p.0, p.1)); }
             3 | 8 => self.stroke(4),
             4..=7 if inside => {

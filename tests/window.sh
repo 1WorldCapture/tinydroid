@@ -42,8 +42,12 @@ ok "it fills the screen" "till 10 '[ \$(xdotool getwindowgeometry --shell $W | g
 xdotool key F11
 ok "and goes back" "till 10 '[ \$(xdotool getwindowgeometry --shell $W | grep -c -E \"^(WIDTH=1600|HEIGHT=1000)\") = 0 ]'"; sleep 1
 eval "$(xdotool getwindowgeometry --shell $W | grep -E '^(WIDTH|HEIGHT)=')"
-# the button on the right opens the settings above the app, and the one on the left leads back to it
-xdotool mousemove --window $W $((WIDTH - 32)) $((HEIGHT - 20)) click 1
+# the button on the right opens the panel above the app, which hears nothing until the one on the left has closed it
+dots() { xdotool mousemove --window $W $((WIDTH - 32)) $((HEIGHT - 20)) click 1; sleep 2; xdotool windowfocus --sync $W; }
+dots; xdotool key c; sleep 1; xdotool mousemove --window $W 32 $((HEIGHT - 20)) click 1; sleep 1; xdotool key d
+ok "the quick settings open above the app and close again" "till 10 'grep -q \"touches: key 32 down\" $T/log' && ! grep -q 'touches: key 31 down' $T/log"
+# their last line opens the settings, and from there Back leads to the app as well
+dots; for i in 1 2 3 4 5 6 7 8; do xdotool key Down; sleep .2; done; xdotool key Return
 ok "the settings open above the app" "till 20 'grep -q \"START .*tinydroid.Setup\" $T/log' && sleep 3 && ! tr '\\0' ' ' < /proc/$P/cmdline | grep -q -- '--fds x11'"
 xdotool mousemove --window $W 32 $((HEIGHT - 20)) click 1; sleep 2; xdotool windowfocus --sync $W; xdotool key b
 ok "and Back leads to it again" "till 10 'grep -q \"touches: key 30 down\" $T/log'"

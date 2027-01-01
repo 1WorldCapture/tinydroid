@@ -64,6 +64,9 @@ Open APK
 Settings
 设置
 
+Quick settings
+快捷设置
+
 # (the app that shows files)
 Files
 文件

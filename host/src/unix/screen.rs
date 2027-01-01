@@ -45,7 +45,7 @@ impl Front for Screen {
                 In::Wheel(x, y, dx, dy) => m.wheel(x, y, dx, dy, true),
                 In::Key(a, k, s) => m.key(a, k, s),
                 In::Text(t) => m.text(&t),
-                In::Settings => m.settings(),
+                In::Quick => m.quick(),
                 In::Turn => m.turn(""),
                 In::Meter => m.tell("Ltinydroid/Prefs;", "meter(Ljava/lang/String;)V", ""),
                 In::Full(on) => m.tell("Ltinydroid/Prefs;", "full(Ljava/lang/String;)V", if on { "1" } else { "0" }),
