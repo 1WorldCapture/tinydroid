@@ -282,7 +282,7 @@ final class Screen: NSView, NSWindowDelegate {
     @objc func key(_ sender: NSMenuItem) { tap(sender.tag) }
     func tap(_ k: Int) { send("k 0 \(k) 0"); send("k 1 \(k) 0") }
     @objc func turnScreen() { send("turn") }
-    @objc func settings() { send("settings") }
+    @objc func quick() { send("quick") }
     @objc func reconnect() { files = []; file = nil; window?.subtitle = ""; socket?.cancel(); sheets = []; front = -1; connect() }
     override func keyDown(with e: NSEvent) {
         if let k = [53:4,36:66,51:67,48:61,123:21,124:22,125:20,126:19][Int(e.keyCode)] { tap(k) }
@@ -327,21 +327,14 @@ final class Key: NSButton {
         b.close()
         return b
     }
-    // A wheel with eight teeth
-    static func wheel() -> NSBezierPath {
-        var p: [(CGFloat,CGFloat)] = []
-        for tooth in 0..<8 {
-            for (r,a) in [(6.6,-15.0),(9.0,-9.5),(9.0,9.5),(6.6,15.0)] {
-                let v = (Double(tooth*45)+a) * Double.pi/180
-                p.append((CGFloat(r*sin(v)),CGFloat(-r*cos(v))))
-            }
-        }
-        let b = lines(p)
-        b.append(ring(2.9))
+    // Three of them, one below the other
+    static func dots() -> NSBezierPath {
+        let b = NSBezierPath()
+        for y in [5.5,12.0,18.5] { b.append(NSBezierPath(ovalIn:NSRect(x:11.05,y:y-0.95,width:1.9,height:1.9))) }
         return b
     }
 }
-// The picture with the bar below it: Back and Home on the left, the settings on the right
+// The picture with the bar below it: Back and Home on the left, three dots with the quick settings on the right
 func desk(_ screen: Screen, _ r: NSRect) -> NSView {
     let all = NSView(frame:NSRect(origin:.zero,size:r.size)), bar: CGFloat = 44
     all.wantsLayer = true
@@ -350,13 +343,13 @@ func desk(_ screen: Screen, _ r: NSRect) -> NSView {
     screen.autoresizingMask = [.width,.height]
     let back = Key("Back",Key.lines([(5,-8),(-6,0),(5,8)])) { screen.tap(4) }
     let home = Key("Home",Key.ring(7.5)) { screen.tap(3) }
-    let gear = Key("Settings",Key.wheel()) { screen.settings() }
+    let more = Key("Quick settings",Key.dots()) { screen.quick() }
     back.frame.origin.x = 4
     home.frame.origin.x = 68
-    gear.frame.origin.x = r.width-60
+    more.frame.origin.x = r.width-60
     for k in [back,home] { k.autoresizingMask = [.maxXMargin,.maxYMargin] }
-    gear.autoresizingMask = [.minXMargin,.maxYMargin]
-    for v in [screen,back,home,gear] as [NSView] { all.addSubview(v) }
+    more.autoresizingMask = [.minXMargin,.maxYMargin]
+    for v in [screen,back,home,more] as [NSView] { all.addSubview(v) }
     return all
 }
 let app = NSApplication.shared
@@ -424,7 +417,7 @@ let commands = NSMenu()
 let root = NSMenuItem()
 menu.addItem(root)
 root.submenu = commands
-for (title,shortcut,action,code) in [("Back","[",#selector(Screen.key(_:)),4),("Home","1",#selector(Screen.key(_:)),3),("Rotate","t",#selector(Screen.turnScreen),0),("Settings",",",#selector(Screen.settings),0),("Connect again","r",#selector(Screen.reconnect),0),("Quit","q",#selector(NSApplication.terminate(_:)),0)] {
+for (title,shortcut,action,code) in [("Back","[",#selector(Screen.key(_:)),4),("Home","1",#selector(Screen.key(_:)),3),("Rotate","t",#selector(Screen.turnScreen),0),("Quick settings",",",#selector(Screen.quick),0),("Connect again","r",#selector(Screen.reconnect),0),("Quit","q",#selector(NSApplication.terminate(_:)),0)] {
     let item = commands.addItem(withTitle:title,action:action,keyEquivalent:shortcut)
     item.target = shortcut == "q" ? app : screen
     item.tag = code
