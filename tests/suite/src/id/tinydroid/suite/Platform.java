@@ -45,6 +45,13 @@ class Platform {
     }
     static String read(String f) throws IOException { try (InputStream i = new FileInputStream(f)) { return new String(Suite.all(i)); } }
     static void all(Suite s) {
+        s.test("default HTTP user agent", () -> {
+            String agent = System.getProperty("http.agent");
+            eq(agent, "Dalvik/" + System.getProperty("java.vm.version") + " (Linux; U; Android " + android.os.Build.VERSION.RELEASE
+                    + "; " + android.os.Build.MODEL + " Build/" + android.os.Build.ID + ")");
+            try { System.setProperty("http.agent", "example"); eq(System.getProperty("http.agent"), "example"); }
+            finally { System.setProperty("http.agent", agent); }
+        });
         s.test("package info", () -> {
             PackageInfo p = s.getPackageManager().getPackageInfo(s.getPackageName(), PackageManager.GET_ACTIVITIES | PackageManager.GET_PERMISSIONS);
             // the browser of the computer is there for whoever looks for one first, as AppAuth does
