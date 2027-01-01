@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 /// What the window wants from the program
 #[derive(Debug, Clone, PartialEq)]
-pub enum Ask { Install(String), Say(String), /* an address from the browser */ Link(String), /* open the settings */ Settings, /* hold it another way */ Turn, /* count pictures */ Meter, /* fill the monitor */ Full(bool), Close }
+pub enum Ask { Install(String), Say(String), /* an address from the browser */ Link(String), /* the panel above the three dots */ Quick, /* hold it another way */ Turn, /* count pictures */ Meter, /* fill the monitor */ Full(bool), Close }
 enum In { Touch(i32, f32, f32), /* where the mouse is, how far to go, whether that is a notch of a wheel */ Wheel(f32, f32, f32, f32, bool), /* down or up, code, shift and the like */ Key(bool, i32, i32), Text(String), /* what an input method is working on */ Half(String) }
 struct State {
     wnd: H, tick: H, dev: (i32, i32), dots: i32, bar: i32, client: (i32, i32), at: Rect,
@@ -316,7 +316,7 @@ unsafe fn draw_bar(dc: H) {
     let (t, top) = (s(), bar_top());
     let (w, h) = (t.client.0, t.bar);
     let dark = CreateSolidBrush(DARK);
-    FillRect(dc, &Rect { l: bar::place(bar::HOME, w, h).1, t: top, r: bar::place(bar::SETTINGS, w, h).0, b: t.client.1 }, dark);
+    FillRect(dc, &Rect { l: bar::place(bar::HOME, w, h).1, t: top, r: bar::place(bar::MORE, w, h).0, b: t.client.1 }, dark);
     DeleteObject(dark);
     for i in 0..bar::BUTTONS {
         let (l, r) = bar::place(i, w, h);
@@ -471,7 +471,7 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             let (d, p) = (std::mem::take(&mut t.down), std::mem::replace(&mut t.press, -1));
             ReleaseCapture();
             if d { let p = point(at.0, at.1); t.input.push(In::Touch(1, p.0, p.1)); }
-            if p >= 0 && p == i { match i { bar::BACK => key(4), bar::HOME => key(3), _ => t.asks.push(Ask::Settings) } }
+            if p >= 0 && p == i { match i { bar::BACK => key(4), bar::HOME => key(3), _ => t.asks.push(Ask::Quick) } }
             return 0;
         }
         0x215 => { if t.down { t.down = false; t.input.push(In::Touch(3, 0., 0.)); } return 0; }

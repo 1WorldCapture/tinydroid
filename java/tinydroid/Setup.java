@@ -17,7 +17,7 @@ import static tinydroid.Sys.tr;
  */
 public final class Setup extends Activity {
     static final String PAGE = "tinydroid.Setup";
-    /** The button below the picture, from the host: the app in front stays as it is, and Back leads to it again. */
+    /** From the panel (Quick): the app in front stays as it is, and Back leads to it again. */
     static void open(String s) {
         Atm m = Atm.get();
         Atm.Act t = m.top();

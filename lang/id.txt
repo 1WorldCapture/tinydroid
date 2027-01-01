@@ -64,6 +64,9 @@ Buka APK
 Settings
 Setelan
 
+Quick settings
+Setelan cepat
+
 # (the app that shows files)
 Files
 Berkas

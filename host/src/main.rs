@@ -665,6 +665,8 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             "game" => { m.game(w.get(1).copied().unwrap_or("on")); run_for(&mut m, 50, false); }
             // held another way, for apps that do not mind
             "rotate" => { m.turn(w.get(1).copied().unwrap_or("")); run_for(&mut m, 100, false); }
+            // the three dots below the picture
+            "quick" => { hand!().quick(); run_for(&mut m, 400, false); }
             // the keyboard of whoever sits at the window: down (0) or up (1), and what the key does in this app
             "board" => { hand!().board(f(1) as i32, f(2) as i32, f(3) as i32); run_for(&mut m, 30, false); }
             "hold" => { hand!().key(0, f(1) as i32); run_for(&mut m, f(2) as u64, false); hand!().key(1, f(1) as i32); run_for(&mut m, 30, false); }
@@ -1047,7 +1049,7 @@ fn window(o: Opt, mut m: Machine, guest: String, t0: std::time::Instant, sound: 
                 Ask::Install(p) => go(&p, &mut m, &mut adb),
                 Ask::Link(u) => link::arrived(&mut m, &o.data, &u),
                 Ask::Say(t) => { tinydroid_core::fw::sysui::toast(&mut m.vm, &t, 5000); }
-                Ask::Settings => m.settings(),
+                Ask::Quick => m.quick(),
                 Ask::Turn => m.turn(""),
                 Ask::Meter => m.tell("Ltinydroid/Prefs;", "meter(Ljava/lang/String;)V", ""),
                 Ask::Full(on) => {
