@@ -138,59 +138,65 @@ public final class Apps {
         byte[][] t = Sys.certs(Bundles.base(a.file));
         if (t == null || t.length < 2) return true;
         for (String part : Bundles.parts(file)) {
-            byte[][] s = Sys.certs(part);
-            if (s == null || s.length < 2 || s[0][0] < 2 || !Adb.same(s, t) || !verified(part)) return true;
+            byte[][] s = verified(part);
+            if (s == null || !Adb.same(s, t)) return true;
         }
         return false;
     }
-    /** Does the signature in the signing block (v2 or v3) cover the file? The file is read once, in pieces, and
-     *  only here, when an app would replace another one. Android's own classes check the signature itself. */
-    private static boolean verified(String file) {
+    /** The certificates of the signing block (v2 or v3), once its signature has been shown to cover the file, in
+     *  the shape Sys.certs gives: the scheme first, then the first certificate of every signer. Null when the
+     *  signature cannot be checked, so that the certificates compared are the ones that were checked. The file
+     *  is read once, in pieces, and only here, when an app would replace another one. */
+    private static byte[][] verified(String file) {
         try (RandomAccessFile f = new RandomAccessFile(file, "r")) {
             long len = f.length();
             byte[] tail = new byte[(int) Math.min(len, 65557)];
             f.seek(len - tail.length); f.readFully(tail);
             int eocd = -1;
             for (int i = tail.length - 22; i >= 0; i--) if (u32(tail, i) == 0x06054b50 && i + 22 + u16(tail, i + 20) == tail.length) { eocd = i; break; }
-            if (eocd < 0) return false;
+            if (eocd < 0) return null;
             long cd = u32(tail, eocd + 16), cdSize = u32(tail, eocd + 12), eocdAt = len - tail.length + eocd;
-            if (cd == 0xffffffffL || cdSize == 0xffffffffL || cd + cdSize != eocdAt || cd < 32) return false;
+            if (cd == 0xffffffffL || cdSize == 0xffffffffL || cd + cdSize != eocdAt || cd < 32) return null;
             byte[] foot = new byte[24]; f.seek(cd - 24); f.readFully(foot);
-            if (!new String(foot, 8, 16, "UTF-8").equals("APK Sig Block 42")) return false;
+            if (!new String(foot, 8, 16, "UTF-8").equals("APK Sig Block 42")) return null;
             long blockSize = u64(foot, 0), blockAt = cd - blockSize - 8;
-            if (blockSize < 24 || blockSize > 64 << 20 || blockAt < 0) return false;
+            if (blockSize < 24 || blockSize > 64 << 20 || blockAt < 0) return null;
             byte[] block = new byte[(int) blockSize + 8]; f.seek(blockAt); f.readFully(block);
-            if (u64(block, 0) != blockSize) return false;
-            byte[] value = null; int scheme = 0;
+            if (u64(block, 0) != blockSize) return null;
+            byte[] value = null; int scheme = 0; java.util.HashSet<Integer> seen = new java.util.HashSet<>();
             for (int o = 8; o + 12 <= block.length - 24; ) {
-                long n = u64(block, o); if (n < 4 || o + 8 + n > block.length - 24) return false;
+                long n = u64(block, o); if (n < 4 || o + 8 + n > block.length - 24) return null;
                 int id = (int) u32(block, o + 8);
+                if (!seen.add(id)) return null;
                 if (id == 0xf05368c0 || id == 0x7109871a && scheme == 0) { value = Arrays.copyOfRange(block, o + 12, (int) (o + 8 + n)); scheme = id == 0xf05368c0 ? 3 : 2; }
                 o += 8 + n;
             }
-            if (value == null) return false;
+            if (value == null) return null;
             // every signer: its signed data, the digests and certificates in it, and its signatures
             ArrayList<Object[]> signers = new ArrayList<>(); java.util.HashSet<String> digests = new java.util.HashSet<>();
-            byte[] sequence = part(value, new int[] { 0 }); if (sequence == null) return false;
+            byte[] sequence = part(value, new int[] { 0 }); if (sequence == null) return null;
             for (byte[] signer : parts(sequence)) {
-                int[] at = { 0 }; byte[] signed = part(signer, at); if (signed == null) return false;
+                int[] at = { 0 }; byte[] signed = part(signer, at); if (signed == null) return null;
                 if (scheme == 3) at[0] += 8;
-                byte[] signatures = part(signer, at); if (signatures == null) return false;
+                byte[] signatures = part(signer, at); if (signatures == null) return null;
+                byte[] publicKey = part(signer, at); if (publicKey == null) return null;
                 int[] in = { 0 }; byte[] digestList = part(signed, in), certList = part(signed, in);
-                if (digestList == null || certList == null) return false;
-                ArrayList<byte[]> certs = parts(certList); if (certs.isEmpty()) return false;
+                if (digestList == null || certList == null) return null;
+                ArrayList<byte[]> certs = parts(certList); if (certs.isEmpty()) return null;
                 ArrayList<Object[]> sigs = new ArrayList<>();
-                for (byte[] x : parts(signatures)) { int[] q = { 0 }; if (x.length < 4) return false; int alg = (int) u32(x, 0); byte[] sig = part(x, q = new int[] { 4 }); if (sig == null || name(alg) == null) continue; sigs.add(new Object[] { alg, sig }); digests.add(alg == 0x0102 || alg == 0x0104 || alg == 0x0202 ? "SHA-512" : "SHA-256"); }
+                for (byte[] x : parts(signatures)) { int[] q = { 0 }; if (x.length < 4) return null; int alg = (int) u32(x, 0); byte[] sig = part(x, q = new int[] { 4 }); if (sig == null || name(alg) == null) continue; sigs.add(new Object[] { alg, sig }); digests.add(alg == 0x0102 || alg == 0x0104 || alg == 0x0202 ? "SHA-512" : "SHA-256"); }
                 ArrayList<Object[]> want = new ArrayList<>();
-                for (byte[] x : parts(digestList)) { if (x.length < 4) return false; byte[] d = part(x, new int[] { 4 }); if (d != null) want.add(new Object[] { (int) u32(x, 0), d }); }
-                if (sigs.isEmpty()) return false;
-                signers.add(new Object[] { signed, certs.get(0), sigs, want });
+                for (byte[] x : parts(digestList)) { if (x.length < 4) return null; byte[] d = part(x, new int[] { 4 }); if (d != null) want.add(new Object[] { (int) u32(x, 0), d }); }
+                if (sigs.isEmpty()) return null;
+                signers.add(new Object[] { signed, certs.get(0), sigs, want, publicKey });
             }
-            if (signers.isEmpty()) return false;
+            if (signers.isEmpty()) return null;
             java.util.Map<String, byte[]> content = new java.util.HashMap<>();
             for (String d : digests) content.put(d, content(f, d, blockAt, cd, eocdAt, tail, eocd));
+            ArrayList<byte[]> checked = new ArrayList<>(); checked.add(new byte[] { (byte) scheme });
             for (Object[] signer : signers) {
                 java.security.PublicKey key = ((java.security.cert.X509Certificate) java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream((byte[]) signer[1]))).getPublicKey();
+                if (!Arrays.equals((byte[]) signer[4], key.getEncoded())) return null;
                 boolean ok = false;
                 for (Object[] sig : (ArrayList<Object[]>) signer[2]) {
                     int alg = (Integer) sig[0]; String digest = alg == 0x0102 || alg == 0x0104 || alg == 0x0202 ? "SHA-512" : "SHA-256";
@@ -202,10 +208,11 @@ public final class Apps {
                     v.initVerify(key); v.update((byte[]) signer[0]);
                     try { ok |= v.verify((byte[]) sig[1]); } catch (java.security.SignatureException x) { }
                 }
-                if (!ok) return false;
+                if (!ok) return null;
+                checked.add((byte[]) signer[1]);
             }
-            return true;
-        } catch (Exception e) { android.util.Log.w("tinydroid", "signature of " + file + ": " + e); return false; }
+            return checked.toArray(new byte[0][]);
+        } catch (Exception e) { android.util.Log.w("tinydroid", "signature of " + file + ": " + e); return null; }
     }
     private static String name(int alg) {
         switch (alg) {

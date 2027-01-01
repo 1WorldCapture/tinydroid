@@ -66,7 +66,7 @@ Native libraries of an app have to be there for arm64-v8a. Apps without native c
 
 An app comes in through the window, through `adb install`, or from a store inside the device. [F-Droid](https://f-droid.org) works: download its APK and install it like any other. Apps that install or remove others always ask you first.
 
-Of an app that consists of several APKs, only the parts for the processor, the density and the languages of the device are installed. OBB files go to `Android/obb`. An update keeps the data of an app if both versions are signed with the same key.
+Of an app that consists of several APKs, only the parts for the processor, the density and the languages of the device are installed. OBB files go to `Android/obb`. An update keeps the data of an app if both versions are signed with the same key. An app that is signed only in the old way, from before Android 7, cannot be updated in place: it has to be uninstalled first, and its data goes with it.
 
 An app sees the other installed apps only if it declares `QUERY_ALL_PACKAGES` or was made for an older version than Android 11. What other apps can do for it, opening a link or taking a shared text, works in any case.
 
