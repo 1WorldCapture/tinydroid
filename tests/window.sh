@@ -24,6 +24,18 @@ rest
 mem() { awk '/^(Rss|Pss|Private_Dirty):/ { printf "%s %.1f MB  ", $1, $2 / 1024 }' /proc/$1/smaps_rollup; }
 echo "the home screen in a window, at rest: $(mem $P)"
 R=$(awk '/^Rss:/ { print $2 }' /proc/$P/smaps_rollup)
+# the panel behind the three dots: while it is open nothing moves, and once it is closed its memory is free again
+dots() { xdotool mousemove --window $W $((WIDTH - 32)) $((HEIGHT - 20)) click 1; sleep 2; xdotool windowfocus --sync $W; }
+own() { awk '/^Private_(Clean|Dirty):/ { n += $2 } END { print n }' /proc/$P/smaps_rollup; }
+# so many ms of work in five seconds
+work() { local a b; a=$(awk '{ print $14 + $15 }' /proc/$P/stat); sleep 5; b=$(awk '{ print $14 + $15 }' /proc/$P/stat); echo $(((b - a) * 1000 / $(getconf CLK_TCK))); }
+eval "$(xdotool getwindowgeometry --shell $W | grep -E '^(WIDTH|HEIGHT)=')"
+xdotool mousemove --window $W $((WIDTH / 2)) $((HEIGHT / 2)); sleep 3; M0=$(own); C0=$(work); K0=$(colours $W)
+dots; sleep 3; M1=$(own); C1=$(work); K1=$(colours $W)
+xdotool mousemove --window $W $((WIDTH - 32)) $((HEIGHT - 20)) click 1; sleep 20; M2=$(own); C2=$(work)
+echo "the quick settings, KiB of its own and ms of work in 5 seconds: before $M0 and $C0, open $M1 and $C1, closed $M2 and $C2 (colours: $K0, $K1)"
+ok "the quick settings cost nothing once they are closed" "[ $M2 -lt $((M0 + 1536)) ] && [ $C2 -le $((C0 + 50)) ]"
+ok "and do no work while they are open" "[ $K1 != $K0 ] && [ $C1 -le $((C0 + 50)) ]"
 kill $P; wait $P 2> /dev/null
 # the same without a window, to compare
 begin --serve 8093; C=$SECONDS; rest; echo "the same without a window: $(mem $P)"; S=$(awk '/^Rss:/ { print $2 }' /proc/$P/smaps_rollup); kill $P; wait $P 2> /dev/null
@@ -43,7 +55,6 @@ xdotool key F11
 ok "and goes back" "till 10 '[ \$(xdotool getwindowgeometry --shell $W | grep -c -E \"^(WIDTH=1600|HEIGHT=1000)\") = 0 ]'"; sleep 1
 eval "$(xdotool getwindowgeometry --shell $W | grep -E '^(WIDTH|HEIGHT)=')"
 # the button on the right opens the panel above the app, which hears nothing until the one on the left has closed it
-dots() { xdotool mousemove --window $W $((WIDTH - 32)) $((HEIGHT - 20)) click 1; sleep 2; xdotool windowfocus --sync $W; }
 dots; xdotool key c; sleep 1; xdotool mousemove --window $W 32 $((HEIGHT - 20)) click 1; sleep 1; xdotool key d
 ok "the quick settings open above the app and close again" "till 10 'grep -q \"touches: key 32 down\" $T/log' && ! grep -q 'touches: key 31 down' $T/log"
 # their last line opens the settings, and from there Back leads to the app as well
