@@ -497,11 +497,13 @@ def tampered_dev():
     o = f'{HERE}/target/dev-tampered.apk'; b = bytearray(open(APK['dev'], 'rb').read()); i = zipfile.ZipFile(APK['dev']).getinfo('classes.dex'); n, e = struct.unpack_from('<HH', b, i.header_offset + 26); b[i.header_offset + 30 + n + e + 100] ^= 1; open(o, 'wb').write(b); return o
 def block(b):
     eocd = b.rfind(b'PK\x05\x06'); cd = struct.unpack_from('<I', b, eocd + 16)[0]; size = struct.unpack_from('<Q', b, cd - 24)[0]; at = cd - size - 8
-    o = at + 8
+    o, found = at + 8, None
     while o + 12 <= cd - 24:
         n, id = struct.unpack_from('<QI', b, o)
-        if id in (0xf05368c0, 0x7109871a): return eocd, cd, at, o, 8 + n
+        if id == 0xf05368c0: return eocd, cd, at, o, 8 + n
+        if id == 0x7109871a: found = eocd, cd, at, o, 8 + n
         o += 8 + n
+    if found: return found
     raise ValueError('no signing block entry')
 def twice_dev():
     """The app with its signing block entry in the block twice; what is signed does not cover the block"""
