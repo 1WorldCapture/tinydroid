@@ -151,8 +151,8 @@ pub fn take(data: &str, path: &str) -> Option<(String, bool)> {
     g.done()
 }
 impl Serve {
-    pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); Ok(Serve { l, c: None, guests: vec![], data: String::new(), open: None, size: (0, 0) }) }
-    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::os::sock::alone(raw(&l)); Some(Serve { guests: vec![], data: String::new(), open: None, size: (0, 0), l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); c }) }) } }
+    pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); crate::net::listens(&l); Ok(Serve { l, c: None, guests: vec![], data: String::new(), open: None, size: (0, 0) }) }
+    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::net::listens(&l); crate::os::sock::alone(raw(&l)); Some(Serve { guests: vec![], data: String::new(), open: None, size: (0, 0), l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); c }) }) } }
     /// Answers whoever comes, and waits for nobody: browsers open connections ahead and say nothing on them. Back comes a page that wants the screen.
     fn meet(&mut self) -> Option<Client> {
         while crate::os::sock::knock(raw(&self.l)) { match self.l.accept() { Ok(x) => self.guests.push(Client::new(x.0, false)), Err(_) => break } }
