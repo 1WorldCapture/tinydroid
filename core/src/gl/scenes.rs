@@ -387,6 +387,33 @@ mod tests {
             assert!(g.0.s().tex[&t].level(0, 0).unwrap().px[..N * N * bpp] == want.borrow()[..]);
         }
     }
+    /// The blocks of a packed texture are replaced where they lie, and the next draw call has the new colours, also those that its vertex shader reads.
+    #[test]
+    fn vertices_see_new_blocks() {
+        const VS: &str = "attribute vec4 a; uniform sampler2D s; varying vec4 v; void main() { gl_Position = a; v = texture2D(s, vec2(0.5)); }";
+        let mut g = mine(2);
+        program(&mut g, VS, COLOUR);
+        let mut bad = vec![];
+        for f in [0x8d64i64, 0x9274, 0x9276, 0x9278] {
+            // four by four pixels of one colour; where alpha has a block of its own, that comes first and is solid
+            let block = |r: u8, g: u8| -> Vec<u8> { let c = [r, g, 0, 2, 0, 0, 0, 0]; if f == 0x9278 { [[255, 16, 255, 255, 255, 255, 255, 255], c].concat() } else { c.to_vec() } };
+            let (red, green) = (block(0xf8, 0), block(0, 0xf8));
+            let mut t = 0u32;
+            g.call("glGenTextures", &[1, &mut t as *mut u32 as usize as i64], &[]);
+            g.call("glBindTexture", &[0x0de1, t as i64], &[]);
+            for k in [0x2801, 0x2800] { g.call("glTexParameteri", &[0x0de1, k, 0x2600], &[]); }
+            // reading carries the draw call out, so that nobody holds the old blocks any more when the new ones come
+            let see = |g: &mut Mine| { draw(g, 5, &[-1., -1., 0., 1., 1., -1., 0., 1., -1., 1., 0., 1., 1., 1., 0., 1.], &[4]); (read(g)[..4].to_vec(), g.0.s().tex[&t].level(0, 0).unwrap().px.as_ptr()) };
+            g.call("glCompressedTexImage2D", &[0x0de1, 0, f, 4, 4, 0, red.len() as i64, red.as_ptr() as usize as i64], &[]);
+            let (a, was) = see(&mut g);
+            g.call("glCompressedTexSubImage2D", &[0x0de1, 0, 0, 0, 4, 4, f, green.len() as i64, green.as_ptr() as usize as i64], &[]);
+            let (b, is) = see(&mut g);
+            assert_eq!(g.call("glGetError", &[], &[]) as u32, 0, "format {f:#x}");
+            assert!(was == is, "format {f:#x}: the new blocks lie somewhere else, so this says nothing");
+            if a != [255, 2, 2, 255] || b != [2, 255, 2, 255] { bad.push(format!("{f:#x}: {a:?}, then {b:?}")); }
+        }
+        assert!(bad.is_empty(), "red was sent, then green, and the vertex shader read: {bad:?}");
+    }
     /// Lines of a frame that somebody asks for in any order are those of the whole picture, also where its last tiles are not complete, and nothing shines through a solid one.
     #[test]
     fn line_by_line() {
