@@ -104,6 +104,9 @@ pub extern "C" fn wheel(x: f32, y: f32, dx: f32, dy: f32, notch: i32) { m().whee
 pub extern "C" fn key(a: i32, code: i32, meta: i32) { m().key(a, code, meta) }
 #[no_mangle]
 pub unsafe extern "C" fn text(p: *mut u8, n: usize) { let s = text_arg(p, n); m().text(&s) }
+/// The settings open above the app in front.
+#[no_mangle]
+pub extern "C" fn settings() { m().settings() }
 /// What an input method is working on
 #[no_mangle]
 pub unsafe extern "C" fn compose(p: *mut u8, n: usize) { let s = text_arg(p, n); m().compose(&s) }
