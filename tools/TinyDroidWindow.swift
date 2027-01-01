@@ -242,6 +242,8 @@ final class Screen: NSView, NSWindowDelegate, NSApplicationDelegate {
             a.informativeText = String(f[2].prefix(300))
             a.addButton(withTitle: f[3])
             a.addButton(withTitle: f[4])
+            // (the device can end, or somebody can quit, while the question is open)
+            a.window.preventsApplicationTerminationWhenModal = false
             // (the picture and the sound go on meanwhile)
             a.beginSheetModal(for: window) { if $0 == .alertFirstButtonReturn { NSWorkspace.shared.open(url) } }
         }
@@ -670,6 +672,10 @@ if CommandLine.arguments.contains("--test") {
     _ = screen.listen()
     expect(screen.queued == 0, "sound that is never played keeps out what comes next")
     screen.hush()
+    // Pictures and sound go on behind the question before a page opens.
+    DispatchQueue.main.async { expect(app.modalWindow == nil, "a question stops everything until it is answered") }
+    screen.handle("askurl\0Open?\0http://localhost:9/\0Open\0Cancel")
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
     buf.deallocate()
     print("Frame tests OK"); exit(0)
 }
