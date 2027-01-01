@@ -666,7 +666,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             // held another way, for apps that do not mind
             "rotate" => { m.turn(w.get(1).copied().unwrap_or("")); run_for(&mut m, 100, false); }
             // the three dots below the picture
-            "quick" => { hand!().quick(); run_for(&mut m, 400, false); }
+            "quick" => { m.quick(); run_for(&mut m, 400, false); }
             // the keyboard of whoever sits at the window: down (0) or up (1), and what the key does in this app
             "board" => { hand!().board(f(1) as i32, f(2) as i32, f(3) as i32); run_for(&mut m, 30, false); }
             "hold" => { hand!().key(0, f(1) as i32); run_for(&mut m, f(2) as u64, false); hand!().key(1, f(1) as i32); run_for(&mut m, 30, false); }
