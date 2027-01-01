@@ -451,9 +451,12 @@ fn turns(r: &mut Report, a: &All) {
     let _ = c.wait();
 }
 /// Do the pictures come as evenly as somebody has chosen? The screen for settings has something that moves all the time.
-fn rates(r: &mut Report, a: &mut Adb) {
-    a.shell("am start -n id.tinydroid.home/.Settings");
+fn rates(r: &mut Report, t: &mut Tour) {
+    t.button(crate::bar::SETTINGS);
     rest(1500);
+    let a = &mut t.a;
+    // what moves stands below the rates: a line further down gets the focus, and then one sees it
+    a.shell("input keyevent 20 20 20 20 20 20 20 20 20 20");
     let mut l = vec![];
     let mut fine = true;
     // more than the monitor shows are not drawn, and those that are fit its own beat
@@ -493,7 +496,7 @@ fn tour(r: &mut Report, a: &All) {
         let mut t = match c { Some(a) => Tour { log: log.clone(), port: at, a, w, pid, old: unsafe { OpenProcess(0x10_1000, 0, pid) } }, None => return false };
         t.memory(r, "on the home screen");
         t.calm(r, "the home screen at rest");
-        rates(r, &mut t.a);
+        rates(r, &mut t);
         let open = |c: &str| { let c = c.to_string(); move |t: &mut Tour| { t.a.shell(&format!("am start -n {c}")); } };
         let suite = "id.tinydroid.suite/.Suite";
         if !(t.go(r, "from the home screen to an app", "id.tinydroid.hello", open("id.tinydroid.hello/.MainActivity")) && t.go(r, "back with the Home button", "id.tinydroid.home", |t| t.button(crate::bar::HOME)) && t.go(r, "to another app", "id.tinydroid.suite", open(suite))) { return false; }
