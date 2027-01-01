@@ -152,7 +152,7 @@ pub fn avail(vm: &mut Vm, fd: i32) -> Result<u32, i32> {
         FKind::Net(h) => vm.host.net_avail(*h) as u64,
         FKind::Chan(Some(q), _) => q.borrow().len() as u64,
         FKind::Ear(e) => e.borrow().news.iter().map(|n| n.size() as u64).sum(),
-        FKind::File(_) | FKind::Bytes(_) | FKind::Made(_) | FKind::Mem(_) => vm.ext.files.length(fd)?.saturating_sub(f.pos),
+        FKind::File(_) | FKind::Bytes { .. } | FKind::Made(_) | FKind::Mem(_) => vm.ext.files.length(fd)?.saturating_sub(f.pos),
         _ => 0,
     };
     Ok(n.min(i32::MAX as u64) as u32)
@@ -384,7 +384,7 @@ pub fn register(n: &mut Nats) {
         let f = sys!(vm, "mmap", vm.ext.files.get(fd_int(vm, a.r(7))));
         let b = f.borrow();
         match &b.kind {
-            FKind::Bytes(d) => Ok(d.as_ptr() as u64 + a.j(8) as u64),
+            FKind::Bytes { data: d, .. } => Ok(d.as_ptr() as u64 + a.j(8) as u64),
             _ => { let h = sys!(vm, "mmap", b.place(&mut *vm.ext.files.fs, prot, fl & 1 != 0, len as u64)); let r = vm.ext.files.fs.map(h, a.j(8) as u64, len, prot & 2 != 0, fl & 1 != 0); Ok(sys!(vm, "mmap", r) as u64) }
         }
     });
@@ -1032,7 +1032,7 @@ pub fn register_nio(n: &mut Nats) {
         let (off, len) = (a.j(2) as u64, a.j(4) as usize);
         if let FKind::Made(_) = b.kind { drop(b); return Ok(copied(vm, "", fd, off, len, a.i(1) != 0, a.i(1) == 1)?.unwrap_or(0)); }
         match &b.kind {
-            FKind::Bytes(d) => Ok(d.as_ptr() as u64 + off),
+            FKind::Bytes { data: d, .. } => Ok(d.as_ptr() as u64 + off),
             _ => {
                 let h = sys!(vm, "", b.place(&mut *vm.ext.files.fs, if a.i(1) == 0 { 1 } else { 3 }, a.i(1) != 2, len as u64));
                 // (memory of the device does not get longer, and that is no error)

@@ -157,7 +157,7 @@ pub fn mmap(vm: &mut Vm, addr: u64, len: u64, prot: i32, flags: i32, fd: i32, of
         let h = h.borrow();
         path = h.path.clone();
         match &h.kind {
-            FKind::Bytes(b) => { let p = f.fs.mmap(addr, len as usize, 3, flags & 0x10 | 0x22, None, 0)?; let s = (off as usize).min(b.len()); let n = (b.len() - s).min(len as usize); sl(p, n as u64).copy_from_slice(&b[s..s + n]); p }
+            FKind::Bytes { data: b, .. } => { let p = f.fs.mmap(addr, len as usize, 3, flags & 0x10 | 0x22, None, 0)?; let s = (off as usize).min(b.len()); let n = (b.len() - s).min(len as usize); sl(p, n as u64).copy_from_slice(&b[s..s + n]); p }
             FKind::Zero => f.fs.mmap(addr, len as usize, prot, flags | 0x20, None, 0)?,
             k => { let x = h.place(&mut *f.fs, want, flags & 1 != 0, len)?; if let FKind::Mem(m) = k { path = m.called(); } file = true; f.fs.mmap(addr, len as usize, prot, flags, Some(x), off)? }
         }
@@ -1038,11 +1038,9 @@ pub fn stat_path(vm: &mut Vm, path: &str, follow: bool) -> Result<Stat, i32> {
         }
         if vm.ext.files.behind(&p).is_some() { return vm.ext.files.stat(&p, follow); }
         if let Some(f) = numbered(&p) { return vm.ext.files.fstat(f).map_err(|_| 2); }
-        // numbers no real file can have: the linker tells libraries apart by them
-        let ino = p.bytes().fold(1u64 << 48, |h, c| h.wrapping_mul(31).wrapping_add(c as u64) & 0xffff_ffff | 1 << 48);
-        if folder(vm, &p).is_some() { return Ok(Stat { mode: S_DIR | 0o555, size: 0, mtime: 0, ino, nlink: 2 }); }
+        if folder(vm, &p).is_some() { return Ok(Stat::generated(&p, true)); }
         if p.starts_with("/dev/") { return vm.ext.files.stat(&p, follow); }
-        return proc_file(vm, &p).map(|_| Stat { mode: S_REG | 0o444, size: 0, mtime: 0, ino, nlink: 1 }).ok_or(2);
+        return proc_file(vm, &p).map(|_| Stat::generated(&p, false)).ok_or(2);
     }
     hosts(vm, path);
     if tool(vm, path) { return vm.ext.files.stat(TOOLS, follow).map(|s| Stat { mode: S_REG | 0o755, ..s }); }
@@ -1063,7 +1061,7 @@ pub fn chmod(vm: &mut Vm, p: &str, mode: u32) -> Result<(), i32> {
 /// The same for a file that is open, unless its name is gone or belongs to another one by now.
 pub fn fchmod(vm: &mut Vm, fd: i32, mode: u32) -> Result<(), i32> {
     let f = vm.ext.files.get(fd)?;
-    let p = match &*f.borrow() { f if matches!(f.kind, FKind::File(_) | FKind::Dir) => f.path.clone(), _ => return Ok(()) };
+    let p = match &*f.borrow() { f if matches!(f.kind, FKind::File(_) | FKind::Dir { generated: false }) => f.path.clone(), _ => return Ok(()) };
     let ino = vm.ext.files.fstat(fd)?.ino;
     if stat_path(vm, &p, true).is_ok_and(|s| s.ino == ino) { chmod(vm, &p, mode) } else { Ok(()) }
 }
@@ -1184,13 +1182,13 @@ fn open_at(vm: &mut Vm, path: &str, flags: i32, mode: u32) -> Result<i32, i32> {
         // a pipe has no path: the same one once more, which is how a shell hands over what another program says (`<(…)`)
         if let Some(f) = numbered(path) { let f = vm.ext.files.get(f).map_err(|_| 2)?; return Ok(vm.ext.files.add_fd(f)); }
         if path == "/proc/self/exe" { let e = running(vm); return vm.ext.files.open(&e, flags, mode); }
-        if folder(vm, path).is_some() { return if flags & 3 != 0 { Err(21) } else { Ok(vm.ext.files.add(OpenFile { kind: FKind::Dir, pos: 0, flags, path: path.into() })) }; }
+        if folder(vm, path).is_some() { return if flags & 3 != 0 { Err(21) } else { Ok(vm.ext.files.add(OpenFile { kind: FKind::Dir { generated: true }, pos: 0, flags, path: path.into() })) }; }
         // (since Android 10: those who ask the library do not notice)
         if path == "/dev/ashmem" && vm.ext.fw.target > 28 { return Err(13); }
         if path.starts_with("/dev/") { return vm.ext.files.open(path, flags, mode); }
-        return match proc_file(vm, path) { Some(b) => Ok(vm.ext.files.add(OpenFile { kind: FKind::Bytes(std::rc::Rc::new(b)), pos: 0, flags, path: path.into() })), None => Err(2) };
+        return match proc_file(vm, path) { Some(b) => Ok(vm.ext.files.add(OpenFile { kind: FKind::Bytes { data: std::rc::Rc::new(b), generated: true }, pos: 0, flags, path: path.into() })), None => Err(2) };
     }
-    if path == crate::fw::text::XML && flags & 3 == 0 { if let Some(b) = crate::fw::text::xml(vm) { return Ok(vm.ext.files.add(OpenFile { kind: FKind::Bytes(std::rc::Rc::new(b)), pos: 0, flags, path: path.into() })); } }
+    if path == crate::fw::text::XML && flags & 3 == 0 { if let Some(b) = crate::fw::text::xml(vm) { return Ok(vm.ext.files.add(OpenFile { kind: FKind::Bytes { data: std::rc::Rc::new(b), generated: false }, pos: 0, flags, path: path.into() })); } }
     if let Some(n) = path.strip_prefix("/system/lib64/") {
         // sockets go to the host, there is no netd to ask
         if n == "libnetd_client.so" { return Err(2); }
@@ -1240,7 +1238,7 @@ pub fn epoll_ctl(vm: &mut Vm, ep: i32, op: u64, fd: i32, ev: u32, data: u64) -> 
     // two that watch each other would ask each other without an end
     fn leads(f: &crate::vfs::Fd, to: &crate::vfs::Fd, depth: u32) -> bool { std::rc::Rc::ptr_eq(f, to) || depth > 5 || match &f.borrow().kind { FKind::Epoll(l) => l.iter().any(|w| w.of.upgrade().is_some_and(|f| leads(&f, to, depth + 1))), _ => false } }
     if op == 1 && leads(&f, &e, 0) { return Err(40); }
-    if matches!(f.borrow().kind, FKind::File(_) | FKind::Dir | FKind::Bytes(_) | FKind::Mem(_)) { return Err(1); }
+    if matches!(f.borrow().kind, FKind::File(_) | FKind::Dir { .. } | FKind::Bytes { .. } | FKind::Mem(_)) { return Err(1); }
     let of = std::rc::Rc::downgrade(&f);
     let mut e = e.borrow_mut();
     let l = if let FKind::Epoll(l) = &mut e.kind { l } else { return Err(22) };
