@@ -25,7 +25,6 @@ Nothing here has a date.
 | HE-AAC with its high frequencies | `core/src/sound/` |
 | MKV and WebM in `MediaPlayer`; `MediaExtractor` reads them already | `java/tinydroid/Player.java`, `Mkv.java` |
 | Video encoders, `AMediaCodec_createEncoderByType` among them | `java/tinydroid/Codec.java` |
-| ASTC textures without a graphics card | `core/src/gl/` |
 | Showing PDF files (`PdfRenderer`) | `core/src/fw/pdf.rs` |
 | Printing on paper; now a page becomes a PDF file | `java/tinydroid/Paper.java` |
 | RenderScript that an app brings itself; the ready-made scripts work | `core/src/fw/script.rs` |
