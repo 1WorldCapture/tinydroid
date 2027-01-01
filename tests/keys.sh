@@ -205,8 +205,8 @@ window() {
   for i in $(seq 50); do at 274 408; grep -aq 'touches: up' $G && break; done; sleep 1; n=$(wc -l < $G)
   # a key of the number pad (83) is another one when it comes up with Shift
   x key Num_Lock; for i in 'down 83' 'down Shift_L' 'up 83' 'up Shift_L' 'down Shift_L' 'down Shift_R' 'up Shift_L' 'up Shift_R'; do x key$i; done
-  # a menu keeps it for itself that W comes up
-  x keydown w; at 390 25; x keyup w; x key Escape
+  # a click on the bar, between its buttons, is none on the device, and W goes on
+  x keydown w; at 390 25; x keyup w
   # from a field for text, F9 comes up before the layer is there. If the layer closes again after that, the app gets the last click
   at 274 88; x key --delay 0 ctrl+shift+F9; sleep .7; x key ctrl+shift+F9; sleep .7; at 274 408
   xdotool key alt+F4; wait $M 2> /dev/null; kill $X; wait $X 2> /dev/null; tail -n +$((n + 1)) $G | tr -d '\r' > $T/log

@@ -447,7 +447,8 @@ unsafe extern "system" fn message(w: H, m: u32, a: usize, b: isize) -> isize {
             settle(true);
             let i = button(at.0, at.1);
             SetCapture(w);
-            if i >= 0 { t.press = i; return 0; }
+            // (between the buttons there is nothing, and it is no place of the device)
+            if at.1 >= bar_top() { t.press = i; return 0; }
             t.down = true;
             let p = point(at.0, at.1);
             t.input.push(In::Touch(0, p.0, p.1));
