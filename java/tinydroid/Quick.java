@@ -83,7 +83,7 @@ final class Quick {
         FrameLayout.LayoutParams a = new FrameLayout.LayoutParams(Math.min(d[0] - dp(16), dp(lies ? 520 : 340)), -2, Gravity.BOTTOM | Gravity.RIGHT);
         a.setMargins(dp(8), dp(32), dp(8), dp(8));
         all.addView(s, a);
-        WindowManager.LayoutParams o = new WindowManager.LayoutParams(-1, -1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT);
+        WindowManager.LayoutParams o = new WindowManager.LayoutParams(-1, -1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED, PixelFormat.TRANSLUCENT);
         o.setTitle("Quick");
         w.addView(all, o);
     }

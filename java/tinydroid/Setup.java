@@ -43,6 +43,8 @@ public final class Setup extends Activity {
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(0, dp(8), 0, dp(24));
         ScrollView s = new ScrollView(this);
+        // (with a keyboard it can have the focus before any line has it, and need not be grey for that)
+        s.setDefaultFocusHighlightEnabled(false);
         s.addView(l);
         root.addView(s, new LinearLayout.LayoutParams(-1, 0, 1));
 
