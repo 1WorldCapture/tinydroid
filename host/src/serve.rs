@@ -161,6 +161,8 @@ impl Serve {
         self.guests.retain_mut(|g| g.flow() && (g.up || g.hello()));
         self.guests.iter().position(|g| g.up).map(|i| self.guests.remove(i))
     }
+    /// The page that had the screen until now hears that another one has it. It does not ask for it again then, or the two would take it from each other for ever.
+    fn taken(&mut self) { if let Some(c) = &mut self.c { c.send(1, b"taken"); c.flow(); } }
     /// The page is gone, or another one takes its place: nobody says any more that a key comes up there.
     fn part(&mut self, m: &mut Machine) {
         if let Some(c) = self.c.take() {
@@ -190,7 +192,7 @@ impl Front for Serve {
     }
     /// Input in, pixels out.
     fn pump(&mut self, m: &mut Machine) {
-        if let Some(n) = self.meet() { self.part(m); self.c = Some(n); }
+        if let Some(n) = self.meet() { self.taken(); self.part(m); self.c = Some(n); }
         let c = match &mut self.c { Some(c) => c, None => return };
         // (it may know from an app that was there before that somebody writes)
         if std::mem::take(&mut c.new) { c.send(1, format!("fps {}", m.vm.ext.fw.pulse.rate).as_bytes()); c.send(1, format!("typing {}", m.vm.ext.fw.keymap.typing as i32).as_bytes()); m.expose(IRect::new(0, 0, i32::MAX >> 1, i32::MAX >> 1)); }
@@ -250,6 +252,19 @@ impl Front for Serve {
 mod tests {
     use super::*;
     use std::io::Read;
+    #[test]
+    fn a_page_hears_that_another_one_has_the_screen() {
+        let mut s = Serve::new(0).unwrap();
+        s.taken(); // nobody was there
+        let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        s.c = Some(Client::new(TcpStream::connect(l.local_addr().unwrap()).unwrap(), true));
+        let mut page = l.accept().unwrap().0;
+        s.taken();
+        let mut b = [0; 7];
+        page.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        page.read_exact(&mut b).unwrap();
+        assert_eq!(&b, b"\x81\x05taken");
+    }
     fn client() -> Client { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap(); Client::new(TcpStream::connect(l.local_addr().unwrap()).unwrap(), true) }
     /// A piece of a message as a browser sends it
     fn piece(op: u8, last: bool, d: &[u8]) -> Vec<u8> {
