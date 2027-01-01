@@ -24,7 +24,7 @@ rest
 mem() { awk '/^(Rss|Pss|Private_Dirty):/ { printf "%s %.1f MB  ", $1, $2 / 1024 }' /proc/$1/smaps_rollup; }
 echo "the home screen in a window, at rest: $(mem $P)"
 R=$(awk '/^Rss:/ { print $2 }' /proc/$P/smaps_rollup)
-# the panel behind the three dots: while it is open nothing moves, and once it is closed its memory is free again
+# the panel behind the three dots: while it is open nothing moves, and once it is closed its memory is free again, as soon as what is not needed is packed
 dots() { xdotool mousemove --window $W $((WIDTH - 32)) $((HEIGHT - 20)) click 1; sleep 2; xdotool windowfocus --sync $W; }
 own() { awk '/^Private_(Clean|Dirty):/ { n += $2 } END { print n }' /proc/$P/smaps_rollup; }
 # so many ms of work in five seconds
@@ -32,9 +32,9 @@ work() { local a b; a=$(awk '{ print $14 + $15 }' /proc/$P/stat); sleep 5; b=$(a
 eval "$(xdotool getwindowgeometry --shell $W | grep -E '^(WIDTH|HEIGHT)=')"
 xdotool mousemove --window $W $((WIDTH / 2)) $((HEIGHT / 2)); sleep 3; M0=$(own); C0=$(work); K0=$(colours $W)
 dots; sleep 3; M1=$(own); C1=$(work); K1=$(colours $W)
-xdotool mousemove --window $W $((WIDTH - 32)) $((HEIGHT - 20)) click 1; sleep 20; M2=$(own); C2=$(work)
-echo "the quick settings, KiB of its own and ms of work in 5 seconds: before $M0 and $C0, open $M1 and $C1, closed $M2 and $C2 (colours: $K0, $K1)"
-ok "the quick settings cost nothing once they are closed" "[ $M2 -lt $((M0 + 1536)) ] && [ $C2 -le $((C0 + 50)) ]"
+xdotool mousemove --window $W $((WIDTH - 32)) $((HEIGHT - 20)) click 1; sleep 15; A=$SECONDS; till 75 '[ $(own) -lt $((M0 + 1024)) ]'; M2=$(own); A=$((SECONDS - A + 15)); C2=$(work)
+echo "the quick settings, KiB of its own and ms of work in 5 seconds: before $M0 and $C0, open $M1 and $C1, closed $M2 after $A s and $C2 (colours: $K0, $K1)"
+ok "the quick settings cost nothing once they are closed" "[ $M2 -lt $((M0 + 1200)) ] && [ $C2 -le $((C0 + 50)) ]"
 ok "and do no work while they are open" "[ $K1 != $K0 ] && [ $C1 -le $((C0 + 50)) ]"
 kill $P; wait $P 2> /dev/null
 # the same without a window, to compare
