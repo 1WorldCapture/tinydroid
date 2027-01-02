@@ -428,11 +428,6 @@ if CommandLine.arguments.contains("--test") {
     let (one, none, two) = (Screen.order([some[0],some[1]]), Screen.order([dir]), Screen.order(some))
     try! FileManager.default.removeItem(at:dir)
     precondition(one == [some[1],some[0]] && none == nil && two == nil)
-    // The bar stays at the lower edge, whatever size the window gets.
-    let all = desk(screen,NSRect(x:0,y:0,width:405,height:900))
-    all.setFrameSize(NSSize(width:800,height:500))
-    precondition(screen.frame == NSRect(x:0,y:44,width:800,height:456))
-    precondition(all.subviews.dropFirst().map { $0.frame } == ([4,68,740] as [CGFloat]).map { NSRect(x:$0,y:4,width:56,height:36) })
     // Letters and digits are keys only when nobody writes text, the others always. A letter goes by what stands on the key (12 is A on a French keyboard).
     precondition(Screen.code(13,"w",false) == 51 && Screen.code(13,"w",true) == nil && Screen.code(12,"a",false) == 29 && Screen.code(29,"0",false) == 7)
     precondition(Screen.code(36,"\r",true) == 66 && Screen.code(123,"\u{f702}",true) == 21 && Screen.meta([.shift,.control]) == 0x3041)
@@ -445,6 +440,11 @@ if CommandLine.arguments.contains("--test") {
     precondition(screen.held == [2:32])
     screen.letGo()
     precondition(screen.held.isEmpty)
+    // The bar stays at the lower edge, whatever size the window gets.
+    let all = desk(screen,NSRect(x:0,y:0,width:405,height:900))
+    all.setFrameSize(NSSize(width:800,height:500))
+    precondition(screen.frame == NSRect(x:0,y:44,width:800,height:456))
+    precondition(all.subviews.dropFirst().map { $0.frame } == ([4,68,740] as [CGFloat]).map { NSRect(x:$0,y:4,width:56,height:36) })
     print("Frame tests OK"); exit(0)
 }
 app.setActivationPolicy(.regular)
