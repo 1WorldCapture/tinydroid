@@ -41,7 +41,11 @@ On Apple silicon and Intel Macs, Rust and the command line tools of Xcode are en
     cargo build --release -p tinydroid
     ./target/release/tinydroid --serve 8080 --net --sys image
 
-For optional GPU rendering, set `TINYDROID_ANGLE_DIR` to the absolute directory containing the matching macOS builds of `libEGL.dylib` and `libGLESv2.dylib` from ANGLE. Use libraries you trust. Add `--gl gpu` to request OpenGL ES through Metal. Without the libraries the CPU draws the picture.
+For games, the graphics card draws through ANGLE, which turns OpenGL ES into Metal. This builds it from its source and puts it beside the program (`x86_64` on an Intel Mac):
+
+    python3 tools/angle.py arm64 target/release
+
+It needs Xcode, not only its command line tools, because of the compiler for Metal. Nothing that somebody else has compiled is downloaded: the source comes from the project itself, at a commit that is written down in the script. `TINYDROID_ANGLE_DIR` names another folder with `libEGL.dylib` and `libGLESv2.dylib`. `--gl gpu` uses the graphics card for every app. Without the libraries, or with a graphics card that is not of the second GPU family for Macs or newer (`MTLGPUFamily.mac2`), the processor draws the picture.
 
 For an AppKit window on Intel Macs, build the release binary above, put the Android image in `image/` at the repository root, and run these commands from that root with port 8080 free.
 
