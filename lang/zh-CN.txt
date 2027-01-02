@@ -206,6 +206,15 @@ For all apps. The driver alone can use hundreds of MB of RAM.
 Uses the least RAM. Choose this if a game looks wrong.
 最省内存。如果游戏画面异常，请选择此项。
 
+Driver of the graphics card
+显卡驱动程序
+
+Usually needs less RAM.
+通常占用的内存更少。
+
+Choose this if a game looks wrong or doesn't start.
+如果游戏画面异常或无法启动，请选择此项。
+
 Straight to the window
 直接在窗口中显示
 

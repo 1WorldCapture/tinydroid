@@ -206,6 +206,15 @@ Untuk semua aplikasi. Drivernya sendiri bisa memakai ratusan MB RAM.
 Uses the least RAM. Choose this if a game looks wrong.
 Paling hemat RAM. Pilih ini kalau gambar sebuah game rusak.
 
+Driver of the graphics card
+Driver kartu grafis
+
+Usually needs less RAM.
+Biasanya butuh RAM lebih sedikit.
+
+Choose this if a game looks wrong or doesn't start.
+Pilih ini kalau gambar sebuah game rusak atau gamenya tidak mau terbuka.
+
 Straight to the window
 Langsung ke jendela
 

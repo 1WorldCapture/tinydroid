@@ -224,7 +224,7 @@ const HELP: &str = "  --serve PORT     show the screen at http://localhost:PORT
   --no-jit         never translate native code of apps, only interpret it (as TINYDROID_JIT=0 does)
   --safe-writes    caches of apps on the disk instead of in memory, and data goes to the disk when an app asks for it
   --fps N          frames per second: 30, 60, 90, 120 or another number; dynamic: as there is something new, up to 60
-  --gl gpu|cpu     who draws OpenGL: the graphics card of this computer or the processor; auto: as it fits
+  --gl gpu|cpu     who draws OpenGL: the graphics card of this computer or the processor; auto: as it fits; on a Mac, apple or angle is the card with that driver
   --game           mode for games for whatever runs: no limit for memory, 60 frames per second; --no-game: never. Without either it is on for games
   --landscape      hold the device lying, for apps that do not mind
   --tv             a television: 1920x1080, a remote control (arrows, Enter, Esc) instead of fingers, and the pages that apps have for it
@@ -311,7 +311,7 @@ fn main() {
             "--fds" => o.fds = Some(v),
             "--proxy" => o.proxy = Some(v),
             "--565" => { o.cfg.rgb565 = true; i -= 1; }
-            "--gl" => if !tinydroid_core::gl::host::way(&v) { eprintln!("--gl gpu|cpu|auto"); std::process::exit(2); }
+            "--gl" => if !tinydroid_core::gl::host::way(&v) { eprintln!("--gl gpu|cpu|auto{}", if cfg!(target_vendor = "apple") { "|angle|apple" } else { "" }); std::process::exit(2); }
             "--stats" if cfg!(feature = "trace") => { o.stats = true; i -= 1; }
             "--trace" if cfg!(feature = "trace") => o.trace = traces(&v),
             "--raw" if cfg!(feature = "trace") => { raw = a[i - 1..].to_vec(); break; }
@@ -450,6 +450,8 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     // in a window the settings can keep the apps off the network, unless the command line does that already
     let framed = { #[cfg(windows)] { o.window } #[cfg(not(windows))] { o.screen } };
     if framed { o.cfg.props.push(("tinydroid.window".into(), if o.cfg.net { "net" } else { "1" }.into())); if chosen(&o.data, "net=0") { o.cfg.net = false; } }
+    // (two drivers of the graphics card to choose from: java/tinydroid/Setup.java)
+    if cfg!(target_vendor = "apple") { o.cfg.props.push(("tinydroid.drivers".into(), "2".into())); }
     // (it has keys of its own: java/tinydroid/Prefs.java)
     if framed && cfg!(target_vendor = "apple") { o.cfg.props.push(("tinydroid.mac".into(), "1".into())); }
     // (a program may start others)

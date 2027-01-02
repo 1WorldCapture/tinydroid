@@ -118,6 +118,10 @@ public final class Prefs {
     public static final String[] GL = { "auto", "gpu", "cpu" };
     public static String gl() { return get("gl", "auto"); }
     public static void gl(String v) { put("gl", v.equals("auto") ? null : v); }
+    /** A Mac has two drivers for the graphics card. The next app that starts goes by it. */
+    public static final String[] CARD = { "angle", "apple" };
+    public static String driver() { return get("card", "angle"); }
+    public static void driver(String v) { put("card", v.equals("angle") ? null : v); }
     /** Do pictures that the graphics card has drawn go into the window by themselves? */
     /** May apps use the network? The host reads it when the next app starts. */
     public static boolean net() { return !get("net", "").equals("0"); }
