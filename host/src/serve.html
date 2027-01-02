@@ -23,12 +23,15 @@ const hear = d => {   // 48 kHz, left and right in turn; pieces follow each othe
   if (heard < t + .01) heard = t + .06; else if (heard > t + .4) return;
   const s = ac.createBufferSource(); s.buffer = b; s.connect(ac.destination); s.start(heard); heard += n / 48000;
 };
+// another page has the screen: this one waits until somebody wants it here
+let taken = false;
+addEventListener('pointerdown', () => { if (taken) { taken = false; open(); } }, true);
 function open() {
   ws = new WebSocket('ws://' + location.host + '/ws'); ws.binaryType = 'arraybuffer'; ws.onopen = () => { if (ac) say('sound'); resetPad(); resumePad(); };
-  ws.onclose = () => { resetPad(); $('m').textContent = `[[Disconnected, trying again]]`; setTimeout(open, 400); };
+  ws.onclose = () => { resetPad(); if (taken) { $('m').textContent = `[[Another page shows the screen now. Click here to have it back.]]`; return; } $('m').textContent = `[[Disconnected, trying again]]`; setTimeout(open, 400); };
   ws.addEventListener('message', e => { if (typeof e.data === 'string' && e.data.startsWith('url http') && confirm(`[[An app wants to open this page in the browser:]]\n\n` + e.data.slice(4, 304))) window.open(e.data.slice(4), '_blank', 'noopener'); });
   ws.onmessage = e => {
-    if (typeof e.data === 'string') { const [k, ...r] = e.data.split(' '), v = r.join(' '); if (k === 'mem') $('m').textContent = v; else if (k === 'window' && v === 'full') full(); else if (k === 'language') location.reload(); else if (k === 'more') more && more(); else if (k === 'typing') { typing = v === '1'; half = false; $('t').value = last = ''; $('t').blur(); (typing ? $('t') : c).focus(); } else if (k === 'caret') place(v.split(' ').map(Number)); else if (k === 'keyboard' && v === '1') { $('t').value = last = ''; $('t').focus(); } else if (k === 'keyboard' && !typing) c.focus(); return; }
+    if (typeof e.data === 'string') { const [k, ...r] = e.data.split(' '), v = r.join(' '); if (k === 'mem') $('m').textContent = v; else if (k === 'taken') taken = true; else if (k === 'window' && v === 'full') full(); else if (k === 'language') location.reload(); else if (k === 'more') more && more(); else if (k === 'typing') { typing = v === '1'; half = false; $('t').value = last = ''; $('t').blur(); (typing ? $('t') : c).focus(); } else if (k === 'caret') place(v.split(' ').map(Number)); else if (k === 'keyboard' && v === '1') { $('t').value = last = ''; $('t').focus(); } else if (k === 'keyboard' && !typing) c.focus(); return; }
     // u16 screen w, h, then x, y, w, h of the changed part; rows of runs (count, colour)
     if (!new Uint16Array(e.data, 0, 1)[0]) return new Uint16Array(e.data, 2, 1)[0] ? over(e.data) : hear(new Int16Array(e.data, 4));
     const h = new Uint16Array(e.data, 0, 6), d = new Uint32Array(e.data, 12), [W, H, x, y, w, n] = h;
