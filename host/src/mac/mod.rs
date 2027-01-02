@@ -7,7 +7,6 @@ pub mod browser;
 pub mod code;
 #[path = "../unix/fs.rs"]
 pub mod fs;
-#[path = "../unix/gl.rs"]
 pub mod gl;
 pub mod link;
 pub mod mem;

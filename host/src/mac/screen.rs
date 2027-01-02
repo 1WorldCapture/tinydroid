@@ -5,6 +5,7 @@ use super::frame::{self, Frame};
 use super::sock::{self, Sock};
 use crate::serve::{self, Front};
 use super::ui;
+use tinydroid_core::fw::view::Pane;
 use tinydroid_core::gfx::geom::IRect;
 use tinydroid_core::machine::Machine;
 use tinydroid_core::tr;
@@ -15,6 +16,7 @@ const TEXT: u8 = 1;
 const AUDIO: u8 = 2;
 const FRAME: u8 = 3;
 const MENU: u8 = 4;
+const PANE: u8 = 5;
 /// So long can a message be: this is for texts that somebody pastes, all others are short
 const MOST: usize = 16 << 20;
 
@@ -158,17 +160,18 @@ fn menu(full: bool) -> String {
     o
 }
 
-/// `busy`: so many pictures are on their way to the window; `full`: it fills the screen; `open`: an app that was dropped on it
+/// `busy`: so many pictures are on their way to the window; `full`: it fills the screen; `open`: an app that was dropped on it; `look`: so many pixels of the monitor are an inch in
+/// other windows, and so many are as wide as one of the device (Machine::quick); `pad`: the window listens to a gamepad
 pub struct Screen {
     link: Link, frame: Frame, room: (i32, i32), dev: (i32, i32), data: String, full: bool,
-    title: String, sound: bool, busy: u32, open: Option<String>, close: bool,
+    title: String, sound: bool, busy: u32, open: Option<String>, close: bool, look: (i32, f32), pad: bool,
 }
 /// Is there a display that a window can be on?
 pub fn there() -> bool { true }
 impl Screen {
     pub fn new() -> Result<Screen, String> {
         let (link, frame, room, sound) = start()?;
-        Ok(Screen { link, frame, room, dev: (0, 0), data: String::new(), full: false, title: String::new(), sound, busy: 0, open: None, close: false })
+        Ok(Screen { link, frame, room, dev: (0, 0), data: String::new(), full: false, title: String::new(), sound, busy: 0, open: None, close: false, look: (0, 1.), pad: false })
     }
     /// The window was there before; the next process gets it over `--fds`.
     pub fn resume(s: &str) -> Option<Screen> {
@@ -178,7 +181,7 @@ impl Screen {
         cloexec(ff, true);
         let (mut link, frame) = (Link::new(fd), Frame::from_fd(ff)?);
         link.inp = v.get(7)?.as_bytes().chunks(2).map(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok()).collect::<Option<_>>()?;
-        Some(Screen { link, frame, room: (num(2)?, num(3)?), dev: (0, 0), data: String::new(), full: num(4)? != 0, title: String::new(), sound: num(5)? != 0, busy: num(6)? as u32, open: None, close: false })
+        Some(Screen { link, frame, room: (num(2)?, num(3)?), dev: (0, 0), data: String::new(), full: num(4)? != 0, title: String::new(), sound: num(5)? != 0, busy: num(6)? as u32, open: None, close: false, look: (0, 1.), pad: false })
     }
     /// Pixels and dots per inch of a device that fits on the screen as it is
     pub fn fit(&mut self) -> (i32, i32, i32) { let (w, h) = self.room; ui::fit(|dw, dh| dw <= w && dh <= h) }
@@ -196,8 +199,10 @@ fn nums(s: &str) -> Vec<f32> { s.split_whitespace().filter_map(|x| x.parse().ok(
 
 impl Front for Screen {
     fn keep(&mut self) -> Option<String> {
-        // (in the next app nobody writes yet)
+        // (in the next app nobody writes yet, no panel is open, and it says for itself whether it wants a gamepad)
         self.link.text("typing 0");
+        self.link.text("pad 0");
+        self.link.send(PANE, &[]);
         let rest: String = self.link.settle().iter().map(|b| format!("{b:02x}")).collect();
         let (fd, ff) = (self.link.fd, self.frame.fd());
         crate::os::inherit(fd);
@@ -211,7 +216,7 @@ impl Front for Screen {
     }
     fn tell(&mut self, s: &str) {
         match s.split_once(' ') {
-            Some(("typing", _)) => self.say(s),
+            Some(("typing" | "caret", _)) => self.say(s),
             Some(("full", v)) => self.say(&format!("fullscreen {v}")),
             Some(("window", "full")) => self.say("toggle"),
             Some(("language", _)) => self.send_menu(),
@@ -231,6 +236,8 @@ impl Front for Screen {
     }
     fn pump(&mut self, m: &mut Machine) {
         self.link.read();
+        let pad = m.vm.ext.fw.keymap.wants_pad();
+        if pad != self.pad { self.pad = pad; self.say(if pad { "pad 1" } else { "pad 0" }); }
         while let Some((kind, d)) = self.link.next() {
             if kind != TEXT { continue; }
             let s = String::from_utf8_lossy(&d);
@@ -238,14 +245,14 @@ impl Front for Screen {
             match k {
                 "ok" => self.busy = self.busy.saturating_sub(1),
                 "sound" => self.sound = true,
-                "t" => { let v = nums(rest); if v.len() >= 3 { m.touch(v[0] as i32, v[1], v[2]); } }
+                "t" => { let v = nums(rest); if v.len() >= 3 { let who = if v.len() > 3 { v[3] as i32 } else { 0 }; m.finger(v[0] as i32, who, v[1], v[2]); } }
                 "w" => { let v = nums(rest); if v.len() >= 5 { m.wheel(v[0], v[1], v[2], v[3], v[4] != 0.); } }
                 "k" => { let v = nums(rest); if v.len() >= 3 { m.key(v[0] as i32, v[1] as i32, v[2] as i32); } }
                 "x" if !rest.is_empty() => m.text(rest),
                 "c" => m.compose(rest),
                 "open" => { self.pick(); }
-                // (0: as big as the device wants them, and part of its picture)
-                "quick" => m.quick(0, 1.),
+                "look" => { let v = nums(rest); if v.len() == 2 && (40. ..=1600.).contains(&v[0]) && (0.05..=20.).contains(&v[1]) { self.look = (v[0] as i32, v[1]); m.spread(v[0] as i32, v[1]); } }
+                "quick" => m.quick(self.look.0, self.look.1),
                 "turn" => m.turn(""),
                 "meter" => m.tell("Ltinydroid/Prefs;", "meter(Ljava/lang/String;)V", ""),
                 "full" => {
@@ -277,6 +284,14 @@ impl Front for Screen {
         self.link.send(FRAME, &hd);
         self.busy += 1;
         self.link.flush();
+    }
+    /// Where its lower right corner is on the device, and how big it is; nothing: it is gone. What it looks like is in the memory of the picture.
+    fn over(&mut self, p: Option<&Pane>) -> bool {
+        let mut b = vec![];
+        if let Some(p) = p { if self.frame.beside(self.dev, p.w, p.h, p.px) { for v in [p.r, p.b, p.w, p.h] { b.extend((v.clamp(0, 65535) as u16).to_le_bytes()); } } }
+        self.link.send(PANE, &b);
+        self.link.flush();
+        !b.is_empty()
     }
     fn title(&mut self, t: &str) {
         if self.title != t { self.title = t.into(); self.say(&format!("title {t}")); }
@@ -317,7 +332,7 @@ mod tests {
         assert_eq!(unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM, 0, sv.as_mut_ptr()) }, 0);
         let link = Link::new(sv[0]);
         let peer = sv[1];
-        let mut s = Screen { link, frame, room: (1440, 900), dev: (2, 2), data: String::new(), full: false, title: String::new(), sound: false, busy: 0, open: None, close: false };
+        let mut s = Screen { link, frame, room: (1440, 900), dev: (2, 2), data: String::new(), full: false, title: String::new(), sound: false, busy: 0, open: None, close: false, look: (0, 1.), pad: false };
         let px = [1u8, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0, 10, 11, 12, 0];
         let all = IRect::new(0, 0, 2, 2);
         crate::serve::Front::show(&mut s, &all, &all, &px, 8, false);
@@ -326,11 +341,16 @@ mod tests {
         // one message: the kind of a frame, its length, and where it changed
         let mut pf = libc::pollfd { fd: peer, events: libc::POLLIN, revents: 0 };
         assert_eq!(unsafe { libc::poll(&mut pf, 1, 1000) }, 1);
-        let mut b = [0u8; 17];
-        let mut n = 0;
-        while n < b.len() { let r = unsafe { libc::read(peer, b[n..].as_mut_ptr().cast(), b.len() - n) }; assert!(r > 0); n += r as usize; }
+        let hear = |n: usize| {
+            let (mut b, mut at) = (vec![0u8; n], 0);
+            while at < n { let r = unsafe { libc::read(peer, b[at..].as_mut_ptr().cast(), n - at) }; assert!(r > 0); at += r as usize; }
+            b
+        };
+        let b = hear(17);
         assert_eq!(&b[..5], &[FRAME, 12, 0, 0, 0]);
         assert_eq!(b[5..17].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>(), [2, 2, 0, 0, 2, 2]);
+        // An input method has to know whether somebody writes, and where.
+        for t in ["typing 1", "caret 30 358 34 429"] { crate::serve::Front::tell(&mut s, t); assert_eq!(hear(5 + t.len())[5..], *t.as_bytes()); }
         // The next process goes on in the middle of a message, and knows that the window still has a picture to show.
         let put = |b: &[u8]| assert_eq!(unsafe { libc::write(peer, b.as_ptr().cast(), b.len()) }, b.len() as isize);
         put(&[TEXT, 4, 0, 0, 0, b't', b'u']);
@@ -371,6 +391,18 @@ mod tests {
         let mut s = Screen::resume(&k).unwrap();
         // (turned, and back)
         for (w, h, c) in [(h, w, [40, 60, 200, 0]), (w, h, [40, 160, 90, 0])] { s.begin(false, w, h, ""); shown(&mut s, c); }
+        // a panel above the picture, half of it see-through, in pixels of the monitor; the window has said how big those are
+        let end = Instant::now() + Duration::from_secs(10);
+        let mut look = vec![];
+        s.send_menu();
+        while look.is_empty() {
+            assert!(s.link.read() && Instant::now() < end, "the window does not say how big its pixels are");
+            while let Some((_, d)) = s.link.next() { if let Some(r) = std::str::from_utf8(&d).ok().and_then(|t| t.strip_prefix("look ")) { look = nums(r); } }
+            sock::wait(&[(s.link.fd, false)], 20_000_000);
+        }
+        assert!(look.len() == 2 && look[0] >= 160. && look[1] > 0.1, "{look:?}");
+        let px: Vec<u32> = (0..200 * 150).map(|i| if i % 200 < 100 { 0xff20_20e0 } else if (i / 200 + i) % 2 == 0 { 0xffff_ffff } else { 0x8000_0000 }).collect();
+        assert!(crate::serve::Front::over(&mut s, Some(&Pane { r: w - 10, b: h - 10, w: 200, h: 150, px: &px })));
         // to the full screen and back, and the second order comes while the window is still on its way
         crate::serve::Front::tell(&mut s, "window full");
         std::thread::sleep(Duration::from_millis(200));

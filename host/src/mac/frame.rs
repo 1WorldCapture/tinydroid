@@ -33,6 +33,13 @@ impl Frame {
         }
         true
     }
+    /// What lies above the picture, so many pixels wide and high: it goes to the end of the memory. False: there is no room for it behind a picture of `dev`.
+    pub fn beside(&mut self, dev: (i32, i32), w: i32, h: i32, px: &[u32]) -> bool {
+        let n = w.max(0) as usize * h.max(0) as usize;
+        if n == 0 || px.len() != n || w > 65535 || h > 65535 || (dev.0.max(0) as usize * dev.1.max(0) as usize + n) * 4 > self.len { return false; }
+        unsafe { std::ptr::copy_nonoverlapping(px.as_ptr(), self.ptr.add(self.len - n * 4) as *mut u32, n); }
+        true
+    }
 }
 impl Drop for Frame {
     fn drop(&mut self) { unsafe { libc::munmap(self.ptr.cast(), self.len); libc::close(self.fd); } }
@@ -63,5 +70,9 @@ mod tests {
         let red = unsafe { (frame.ptr as *const u32).read() };
         assert_eq!(red, from565(0xf800));
         assert!(frame.fd() >= 0);
+        // what lies above it is at the end, and never in the picture
+        assert!(frame.beside((2, 2), 2, 1, &[7, 8]));
+        assert_eq!(unsafe { std::slice::from_raw_parts((frame.ptr as *const u32).add(LEN / 4 - 2), 2) }, [7, 8]);
+        assert!(!frame.beside((2048, 2048), 2, 1, &[7, 8]) && !frame.beside((2, 2), 2, 2, &[7, 8]) && !frame.beside((2, 2), 0, 0, &[]));
     }
 }
