@@ -148,6 +148,15 @@ HAND = """<script>onload = async () => {
   // it repeats while it is held
   const hold = (to, code, key, o) => { for (const repeat of [false, true, true]) press(to, code, key, { ...o, repeat }); };
   const part = (n, g) => { all.length = 0; g(); r.push(n + ': ' + all.join(', ')); };
+  if (!web) {
+    // Start sound in the same gesture, even on a browser where opening the device takes time.
+    window.AudioContext = class { constructor() { all.push('audio'); } };
+    c.setPointerCapture = () => {};
+    all.length = 0;
+    c.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 }));
+    c.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 }));
+    if (all.map(s => s.split(' ').slice(0, 2).join(' ')).join(', ') !== 't 0, audio, sound, t 1') r.push('first touch: ' + all.join(', '));
+  }
   c.focus();
   part('a letter', () => { hold(c, 'KeyW', 'w'); lift(c, 'KeyW', 'w'); });
   part('a key without one', () => { hold(c, 'Tab', 'Tab'); lift(c, 'Tab', 'Tab'); });
