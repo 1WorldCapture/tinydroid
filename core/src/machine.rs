@@ -408,7 +408,8 @@ impl Machine {
     }
     /// How long it may sleep now, if `step` has said `d` and somebody may have come since then: a finger, a key, a command, a window that wants a picture. Whoever got something to do by
     /// that has his turn when it is time for it, and not when something else would have moved.
-    pub fn rest(&self, d: u64) -> u64 {
+    pub fn rest(&mut self, d: u64) -> u64 {
+        if self.vm.ext.fw.screen.held && self.vm.host.ready() { return 0; }
         let (f, now) = (&self.vm.ext.files, self.vm.host.now());
         if f.stirred || f.watch.rang.get() { return 0; }
         self.vm.threads.iter().flatten().filter(|t| !t.dead && !t.held && !t.out && t.on == 0).fold(d, |d, t| d.min(if t.wait == Wait::None { 0 } else { t.wake_at.saturating_sub(now) }))
@@ -514,5 +515,24 @@ mod tests {
         let mut c = Config::default();
         c.here("de-AT,de-AT".into(), "+60".into(), None, "fps=30\nzone=Asia/Tokyo\n");
         assert_eq!((c.locale.as_str(), c.tz.as_str()), ("de-AT", "Asia/Tokyo"));
+    }
+    struct Window(std::rc::Rc<std::cell::Cell<bool>>);
+    impl Host for Window {
+        fn now(&self) -> u64 { 0 }
+        fn wall_ms(&self) -> i64 { 0 }
+        fn log(&mut self, _: i32, _: &str, _: &str) {}
+        fn random(&mut self, _: &mut [u8]) {}
+        fn ready(&mut self) -> bool { self.0.get() }
+    }
+    #[test]
+    fn a_window_that_wants_a_picture_wakes_the_device() {
+        let wants = std::rc::Rc::new(std::cell::Cell::new(false));
+        let mut m = Machine { vm: Vm::new(Box::new(Window(wants.clone()))), went: 0, pull: false, keep: Keeper::default(), _only: Only };
+        m.vm.ext.fw.screen.held = true;
+        assert_eq!(m.rest(1000 * MS), 1000 * MS, "the window takes no picture yet");
+        wants.set(true);
+        assert_eq!(m.rest(1000 * MS), 0, "the window waits for the picture that was held");
+        m.vm.ext.fw.screen.held = false;
+        assert_eq!(m.rest(1000 * MS), 1000 * MS, "there is no new picture");
     }
 }
