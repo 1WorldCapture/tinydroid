@@ -102,7 +102,7 @@ final class Screen: NSView, NSWindowDelegate {
                 self.files = []; self.file = nil; self.window?.subtitle = ""
                 return
             case .success(.string(let t)):
-                if t == "pick" { self.pick() } else if t == "more" { self.more() }
+                if t == "pick" { self.pick() } else if t == "more" { self.more() } else if t == "window full" { self.window?.toggleFullScreen(nil) }
             case .success(.data(let d)):
                 if d.count >= 4 && d[0] == 0 && d[1] == 0 { self.sound(d) }
                 else if self.frameData(d) { self.send("ok") }
@@ -282,12 +282,75 @@ final class Screen: NSView, NSWindowDelegate {
     @objc func key(_ sender: NSMenuItem) { tap(sender.tag) }
     func tap(_ k: Int) { send("k 0 \(k) 0"); send("k 1 \(k) 0") }
     @objc func turnScreen() { send("turn") }
+    @objc func quick() { send("quick") }
     @objc func reconnect() { files = []; file = nil; window?.subtitle = ""; socket?.cancel(); sheets = []; front = -1; connect() }
     override func keyDown(with e: NSEvent) {
         if let k = [53:4,36:66,51:67,48:61,123:21,124:22,125:20,126:19][Int(e.keyCode)] { tap(k) }
         else if !e.modifierFlags.contains(.command), let text = e.characters { send("x "+text) }
     }
     func windowWillClose(_ notification: Notification) { socket?.cancel(); NSApp.terminate(nil) }
+}
+// A button below the picture, drawn as in the other windows (host/src/bar.rs)
+final class Key: NSButton {
+    static let lit = CGColor(red:24/255,green:36/255,blue:67/255,alpha:1)
+    var act: () -> Void = {}
+    convenience init(_ name: String, _ lines: NSBezierPath, _ act: @escaping () -> Void) {
+        self.init(frame:NSRect(x:0,y:4,width:56,height:36))
+        self.act = act
+        isBordered = false
+        title = ""
+        imagePosition = .imageOnly
+        // The keyboard stays with the device.
+        refusesFirstResponder = true
+        toolTip = name
+        setAccessibilityLabel(name)
+        target = self
+        action = #selector(pressed)
+        wantsLayer = true
+        layer?.cornerRadius = 18
+        image = NSImage(size:NSSize(width:24,height:24),flipped:true) { _ in
+            lines.lineWidth = 1.9
+            lines.lineJoinStyle = .round
+            NSColor(srgbRed:219/255,green:231/255,blue:1,alpha:1).setStroke()
+            lines.stroke()
+            return true
+        }
+        addTrackingArea(NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.activeAlways,.inVisibleRect],owner:self,userInfo:nil))
+    }
+    @objc func pressed() { act() }
+    override func mouseEntered(with e: NSEvent) { layer?.backgroundColor = Key.lit }
+    override func mouseExited(with e: NSEvent) { layer?.backgroundColor = nil }
+    static func ring(_ r: CGFloat) -> NSBezierPath { NSBezierPath(ovalIn:NSRect(x:12-r,y:12-r,width:2*r,height:2*r)) }
+    static func lines(_ p: [(CGFloat,CGFloat)]) -> NSBezierPath {
+        let b = NSBezierPath()
+        for (i,q) in p.enumerated() { let to = NSPoint(x:12+q.0,y:12+q.1); if i == 0 { b.move(to:to) } else { b.line(to:to) } }
+        b.close()
+        return b
+    }
+    // Three of them, one below the other
+    static func dots() -> NSBezierPath {
+        let b = NSBezierPath()
+        for y in [5.5,12.0,18.5] { b.append(NSBezierPath(ovalIn:NSRect(x:11.05,y:y-0.95,width:1.9,height:1.9))) }
+        return b
+    }
+}
+// The picture with the bar below it: Back and Home on the left, three dots with the quick settings on the right
+func desk(_ screen: Screen, _ r: NSRect) -> NSView {
+    let all = NSView(frame:NSRect(origin:.zero,size:r.size)), bar: CGFloat = 44
+    all.wantsLayer = true
+    all.layer?.backgroundColor = CGColor(red:10/255,green:15/255,blue:28/255,alpha:1)
+    screen.frame = NSRect(x:0,y:bar,width:r.width,height:max(1,r.height-bar))
+    screen.autoresizingMask = [.width,.height]
+    let back = Key("Back",Key.lines([(5,-8),(-6,0),(5,8)])) { screen.tap(4) }
+    let home = Key("Home",Key.ring(7.5)) { screen.tap(3) }
+    let more = Key("Quick settings",Key.dots()) { screen.quick() }
+    back.frame.origin.x = 4
+    home.frame.origin.x = 68
+    more.frame.origin.x = r.width-60
+    for k in [back,home] { k.autoresizingMask = [.maxXMargin,.maxYMargin] }
+    more.autoresizingMask = [.minXMargin,.maxYMargin]
+    for v in [screen,back,home,more] as [NSView] { all.addSubview(v) }
+    return all
 }
 let app = NSApplication.shared
 let screen = Screen()
@@ -329,15 +392,21 @@ if CommandLine.arguments.contains("--test") {
     let (one, none, two) = (Screen.order([some[0],some[1]]), Screen.order([dir]), Screen.order(some))
     try! FileManager.default.removeItem(at:dir)
     precondition(one == [some[1],some[0]] && none == nil && two == nil)
+    // The bar stays at the lower edge, whatever size the window gets.
+    let all = desk(screen,NSRect(x:0,y:0,width:405,height:900))
+    all.setFrameSize(NSSize(width:800,height:500))
+    precondition(screen.frame == NSRect(x:0,y:44,width:800,height:456))
+    precondition(all.subviews.dropFirst().map { $0.frame } == ([4,68,740] as [CGFloat]).map { NSRect(x:$0,y:4,width:56,height:36) })
     print("Frame tests OK"); exit(0)
 }
 app.setActivationPolicy(.regular)
 // A phone stands up: the window opens as tall as the screen allows, with the shape of a phone
 let vis = NSScreen.main?.visibleFrame ?? NSRect(x:0,y:0,width:820,height:660)
 let wh = min(1050, (vis.height * 0.85).rounded())
-let window = NSWindow(contentRect:NSRect(x:0,y:0,width:(wh * 0.45).rounded(),height:wh),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
+let shape = NSRect(x:0,y:0,width:((wh - 44) * 0.45).rounded(),height:wh)
+let window = NSWindow(contentRect:shape,styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
 window.title = "Tinydroid · Connecting…"
-window.contentView = screen
+window.contentView = desk(screen,shape)
 window.delegate = screen
 screen.registerForDraggedTypes([.fileURL])
 window.center()
@@ -348,7 +417,7 @@ let commands = NSMenu()
 let root = NSMenuItem()
 menu.addItem(root)
 root.submenu = commands
-for (title,shortcut,action,code) in [("Back","[",#selector(Screen.key(_:)),4),("Home","1",#selector(Screen.key(_:)),3),("Rotate","t",#selector(Screen.turnScreen),0),("Connect again","r",#selector(Screen.reconnect),0),("Quit","q",#selector(NSApplication.terminate(_:)),0)] {
+for (title,shortcut,action,code) in [("Back","[",#selector(Screen.key(_:)),4),("Home","1",#selector(Screen.key(_:)),3),("Rotate","t",#selector(Screen.turnScreen),0),("Quick settings",",",#selector(Screen.quick),0),("Connect again","r",#selector(Screen.reconnect),0),("Quit","q",#selector(NSApplication.terminate(_:)),0)] {
     let item = commands.addItem(withTitle:title,action:action,keyEquivalent:shortcut)
     item.target = shortcut == "q" ? app : screen
     item.tag = code
