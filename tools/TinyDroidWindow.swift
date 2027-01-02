@@ -853,6 +853,8 @@ func desk(_ screen: Screen, _ r: NSRect) -> NSView {
 let app = NSApplication.shared
 let screen = Screen(frame: .zero)
 if CommandLine.arguments.contains("--test") {
+    // (that of Swift does not say in a fast program what was wrong)
+    func precondition(_ good: @autoclosure () -> Bool, _ what: String = "", line: Int = #line) { if !good() { print("FAILED: line \(line) \(what)"); exit(1) } }
     func dot(_ x: Int, _ y: Int) -> UInt32 {
         let s = screen.sheets[screen.front].s
         s.lock(options: .readOnly, seed: nil); defer { s.unlock(options: .readOnly, seed: nil) }
