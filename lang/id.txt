@@ -939,13 +939,6 @@ Jaringan mati
 Dynamic FPS
 FPS dinamis
 
-# (a button that leaves the full screen)
-Window
-Jendela
-
-Full screen
-Layar penuh
-
 Exit full screen
 Kembali ke jendela
 
@@ -958,6 +951,12 @@ Berkas
 Paste
 Tempel
 
+Frames per second
+Bingkai per detik
+
+Rotate
+Putar
+
 Dynamic (follows the monitor, as needed)
 Dinamis (mengikuti monitor, seperlunya)
 
@@ -969,9 +968,6 @@ Mode game nyala
 
 Game mode: off
 Mode game mati
-
-Rotate screen
-Putar layar
 
 # (in the title of the window)
 game mode
