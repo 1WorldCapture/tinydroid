@@ -119,6 +119,9 @@ pub fn rt_frame(vm: &mut Vm) {
 }
 /// The app has just drawn everything that there is: nothing is left of what the compositor was to do until now.
 fn rt_over(vm: &mut Vm) {
+    // During rotation the draw can precede finishDrawing. The compositor still
+    // needs its timer to show the new size if the app draws nothing else.
+    if vm.ext.fw.screen.wait != 0 { return; }
     if vm.ext.fw.rt_at == 0 || vm.ext.fw.rt_at > vm.host.now() { return; }
     vm.ext.fw.rt_at = 0;
     let l = vm.ext.fw.main_looper as usize;
@@ -1152,4 +1155,32 @@ pub fn register(n: &mut Nats) {
     }
     n.n("nativeGetMatrix", |vm, a| { let m = cm(cam(vm, a.r(0))); let w = m.0[8]; let mut m = m; if w != 0. { for v in m.0.iter_mut() { *v /= w; } } *mx(a.j(1)) = m; Ok(0) });
     n.n("nativeApplyToCanvas", |vm, a| { let m = cm(cam(vm, a.r(0))); cv(a.j(1)).emit(Op::Concat(Box::new(m))); Ok(0) });
+}
+
+#[test]
+fn a_deferred_rotation_keeps_its_timer() {
+    struct Clock;
+    impl Host for Clock {
+        fn now(&self) -> u64 { 100 }
+        fn wall_ms(&self) -> i64 { 0 }
+        fn log(&mut self, _: i32, _: &str, _: &str) {}
+        fn random(&mut self, _: &mut [u8]) {}
+    }
+    let mut vm = Vm::new(Box::new(Clock));
+    vm.ext.fw.main_looper = 1;
+    vm.ext.fw.loopers = vec![Looper::default(), Looper::default()];
+    // The app and compositor are due together. The app draws first, before finishDrawing.
+    vm.ext.fw.rt_at = 100;
+    vm.ext.fw.loopers[1].timers = vec![(100, 0), (200, 7)];
+    vm.ext.fw.screen.seq = 1;
+    turn(&mut vm, 1);
+    assert!(!compose(&mut vm));
+    rt_over(&mut vm);
+    assert_eq!(vm.ext.fw.rt_at, 100);
+    assert_eq!(vm.ext.fw.loopers[1].timers, [(100, 0), (200, 7)]);
+    // Once the screen has turned an ordinary draw consumes only the compositor timer.
+    vm.ext.fw.screen.wait = 0;
+    rt_over(&mut vm);
+    assert_eq!(vm.ext.fw.rt_at, 0);
+    assert_eq!(vm.ext.fw.loopers[1].timers, [(200, 7)]);
 }
