@@ -104,7 +104,8 @@ final class Screen: NSView, NSWindowDelegate {
             case .success(.string(let t)):
                 if t == "pick" { self.pick() } else if t == "more" { self.more() } else if t.hasPrefix("typing ") { self.typing = t.hasSuffix("1") } else if t == "window full" { self.window?.toggleFullScreen(nil) }
             case .success(.data(let d)):
-                if d.count >= 4 && d[0] == 0 && d[1] == 0 { self.sound(d) }
+                // (0 and 1 is what lies above the picture of a page: nobody asks for that here)
+                if d.count >= 4 && d[0] == 0 && d[1] == 0 { if d[2] == 0 { self.sound(d) } }
                 else if self.frameData(d) { self.send("ok") }
                 else { NSLog("Invalid frame"); s.cancel(); return }
             default: break
@@ -282,7 +283,8 @@ final class Screen: NSView, NSWindowDelegate {
     @objc func key(_ sender: NSMenuItem) { tap(sender.tag) }
     func tap(_ k: Int) { send("k 0 \(k) 0"); send("k 1 \(k) 0") }
     @objc func turnScreen() { send("turn") }
-    @objc func quick() { send("quick") }
+    // (0: as big as the device wants them, and part of its picture)
+    @objc func quick() { send("quick 0 1") }
     @objc func reconnect() { files = []; file = nil; held = [:]; window?.subtitle = ""; socket?.cancel(); sheets = []; front = -1; connect() }
     // A key is down for as long as somebody holds it, and comes up as what it went down as: by then it may stand for something else.
     var held: [UInt16:Int] = [:]
