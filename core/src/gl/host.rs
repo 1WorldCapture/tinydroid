@@ -90,7 +90,7 @@ own! {
     glReadPixels(x: i32, y: i32, w: i32, h: i32, f: u32, t: u32, p: *mut u8); glPixelStorei(e: u32, v: i32); glViewport(x: i32, y: i32, w: i32, h: i32); glScissor(x: i32, y: i32, w: i32, h: i32);
     glActiveTexture(e: u32); glBindTexture(t: u32, n: u32); glTexParameteri(t: u32, e: u32, v: i32); glTexImage2D(t: u32, l: i32, i: i32, w: i32, h: i32, b: i32, f: u32, y: u32, p: *const u8); glTexSubImage2D(t: u32, l: i32, x: i32, y: i32, w: i32, h: i32, f: u32, k: u32, p: *const u8); glTexImage3D(t: u32, l: i32, i: i32, w: i32, h: i32, d: i32, b: i32, f: u32, y: u32, p: *const u8); glTexSubImage3D(t: u32, l: i32, x: i32, y: i32, z: i32, w: i32, h: i32, d: i32, f: u32, k: u32, p: *const u8);
     glShaderSource(s: u32, n: i32, p: *const *const c_char, l: *const i32); glGetShaderiv(s: u32, e: u32, p: *mut i32); glGetShaderInfoLog(s: u32, n: i32, l: *mut i32, p: *mut u8); glLinkProgram(p: u32); glGetProgramiv(p: u32, e: u32, v: *mut i32); glGetProgramInfoLog(s: u32, n: i32, l: *mut i32, p: *mut u8); glGetAttachedShaders(p: u32, n: i32, c: *mut i32, s: *mut u32); glGetUniformLocation(p: u32, n: *const c_char) -> i32; glGetUniformiv(p: u32, l: i32, v: *mut i32);
-    glCreateShader(k: u32) -> u32; glCompileShader(s: u32); glDeleteShader(s: u32); glCreateProgram() -> u32; glAttachShader(p: u32, s: u32); glUseProgram(p: u32); glUniform4f(l: i32, x: f32, y: f32, z: f32, w: f32); glDrawArrays(k: u32, a: i32, n: i32); glBlendFunc(s: u32, d: u32); glGenTextures(n: i32, p: *mut u32);
+    glCreateShader(k: u32) -> u32; glCompileShader(s: u32); glDeleteShader(s: u32); glCreateProgram() -> u32; glAttachShader(p: u32, s: u32); glUseProgram(p: u32); glUniform4f(l: i32, x: f32, y: f32, z: f32, w: f32); glDrawArrays(k: u32, a: i32, n: i32); glBlendFunc(s: u32, d: u32); glGenTextures(n: i32, p: *mut u32); glIsTexture(n: u32) -> u8;
 }
 /// One function of the application's: where the driver has it, which of its arguments are floats, and what we do instead
 #[derive(Clone, Copy)]
@@ -531,7 +531,8 @@ pub fn upload(c: &mut Context, f: impl FnOnce(&mut Context)) {
 /// A texture that an image of EGL is made of
 #[derive(Clone)]
 pub struct Of(Rc<Group>, u32);
-pub fn image(c: &Context, n: u32) -> Of { Of(c.gpu.as_ref().unwrap().g.clone(), n) }
+/// None: there is no such texture. We keep no list of them, so the driver has to say it.
+pub fn image(c: &Context, n: u32) -> Option<Of> { let (g, d) = (c.gpu.as_ref().unwrap(), card()); d.now(g.h); (d.glIsTexture(n) != 0).then(|| Of(g.g.clone(), n)) }
 /// The texture that is bound becomes the same as the one of the image. False: that one belongs to contexts which have nothing in common with this one, and there is no way to it.
 pub fn same(c: &mut Context, target: u32, Of(of, n): &Of) -> bool {
     if !c.gpu.as_ref().is_some_and(|g| Rc::ptr_eq(&g.g, of)) { return false; }
@@ -809,3 +810,19 @@ static OWN: &[Named] = &[
     ("glGetProgramiv", |c, a| { if matches!(a.u(1), 0x8741) { w32(a.p(2), 0, 0); return 0; } pass(c, a) }), ("glGetProgramBinary", |c, _| c.fail(INVALID_OPERATION)), ("glShaderBinary", |c, _| c.fail(INVALID_ENUM)), ("glProgramParameteri", |c, a| if a.u(1) == 0x8257 { 0 } else { pass(c, a) }),
     ("glGetFixedv", |c, _| c.fail(INVALID_ENUM)), ("glMaxShaderCompilerThreadsKHR", |_, _| 0),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    thread_local! { static CUR: Cell<u64> = const { Cell::new(0) }; }
+    struct Fake;
+    impl Driver for Fake { fn create(&mut self, _: u64) -> u64 { 0 } fn destroy(&mut self, _: u64) {} fn current(&mut self, c: u64) -> bool { CUR.set(c); true } fn address(&mut self, _: &CStr) -> usize { 0 } fn es(&self) -> bool { true } }
+    /// Only the driver knows which textures there are, and each context may have others.
+    #[test]
+    fn images_of_textures_that_are_there() {
+        extern "system" fn is(n: u32) -> u8 { (CUR.get() == n as u64) as u8 }
+        unsafe { CARD = Some(Box::new(Card { drv: Box::new(Fake), cur: 0, k: 0, f: vec![], o: Own { glIsTexture: is as *const () as usize, ..Default::default() }, es: true, ver: (3, 0), name: String::new(), short: 0, exts: String::new(), packed: vec![], bgra: true, astc: true, lag: Lag::default() })); }
+        let [a, b] = [1, 2].map(|h| { let mut c = Context::new(2, None); c.gpu = Some(Box::new(Gpu { h, g: Default::default(), fbs: vec![], zero: [0; 2], packb: Default::default(), tex: vec![], video: false, sized: false })); c });
+        assert_eq!([(&a, 1), (&a, 2), (&b, 1), (&b, 2)].map(|(c, n)| image(c, n).is_some()), [true, false, false, true]);
+    }
+}
