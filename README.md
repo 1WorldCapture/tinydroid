@@ -39,6 +39,8 @@ Tinydroid is free for personal use and for developers who work alone, also for a
 
 **Linux** (x86-64): unpack the `.tar.xz` from the same place, run `./tinydroid` and drag an APK into the window. [Build it](docs/building.md) yourself for ARM64. [More about it](docs/usage.md#linux)
 
+**Linux Docker**：用本分支的源码构建后，运行 `bash tools/dev/docker.sh`，在宿主机打开 http://localhost:8080 。[运行和测试方法](docs/usage.md#docker)
+
 **Browser**: the same runtime as WebAssembly, slower, without a JIT. See [building.md](docs/building.md).
 
 Once a day the packages report how well Tinydroid ran, which apps crashed, and what kind of computer it runs on. The home screen says so before anything is sent. [What is sent, and how to turn it off](docs/privacy.md)
@@ -67,7 +69,6 @@ The details are in [an architecture document](docs/architecture.md).
 Tinydroid is made for trying and developing apps, so it cannot be used to run a farm of phones. This is part of the source code, not a setting:
 
 - A computer runs one Tinydroid. Starting it again shows the window that is already open.
-- It runs on the computer itself. In a virtual machine, an emulator or a container such as Docker it does not start.
 - `adb` and scripts can tap, type and read the views only in apps that you are developing (debuggable ones).
 - It has no replacement for Google's services, no root, and says honestly that it is Tinydroid. Apps that insist on a certified phone will not run.
 

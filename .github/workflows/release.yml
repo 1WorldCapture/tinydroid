@@ -34,13 +34,19 @@ jobs:
       - run: bash tools/release.sh out
         env: { TINYDROID_STATS: "${{ secrets.TINYDROID_STATS }}" }
       - name: both packages for Linux have the same in them
-        run: mkdir try zip; tar -C try -xf out/tinydroid-$TAG-linux-x86_64.tar.xz; unzip -q -d zip out/tinydroid-$TAG-linux-x86_64.zip; diff -r --no-dereference try zip; [ -x zip/*/tinydroid ]; rm -r zip
-      - name: what people get does not start here, because this computer is a virtual one
-        run: r=0; timeout 60 try/*/tinydroid --serve 0 || r=$?; [ $r = 3 ]
-      # so the check on Windows gets the same program with the feature that lets it start on GitHub (host/Cargo.toml), and nobody else does
-      - run: TINYDROID_OWN=$PWD/target/own.zip cargo zigbuild --release -p tinydroid --no-default-features --features github --target x86_64-pc-windows-gnu
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: for-the-check, path: target/x86_64-pc-windows-gnu/release/tinydroid.exe, retention-days: 1, if-no-files-found: error }
+        run: |
+          mkdir try zip
+          tar -C try -xf "out/tinydroid-$TAG-linux-x86_64.tar.xz"
+          unzip -q -d zip "out/tinydroid-$TAG-linux-x86_64.zip"
+          diff -r --no-dereference try zip
+          test -x zip/tinydroid-linux-x86_64/tinydroid
+          rm -r zip
+      - name: Boot the Linux package and capture its home screen
+        shell: bash
+        run: |
+          timeout 60 try/*/tinydroid --no-adb --no-stats --script "until home 10000; shot try/home.png" 2>&1 | tee try/boot.log
+          grep -q 'Drawn.*id.tinydroid.home' try/boot.log
+          test -s try/home.png
       # what the programs for the Mac have inside of them, too
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: for-the-mac, path: target/own.zip, retention-days: 1, if-no-files-found: error }
@@ -52,7 +58,7 @@ jobs:
   windows:
     needs: packages
     uses: ./.github/workflows/windows.yml
-    with: { tag: '${{ needs.packages.outputs.tag }}', program: for-the-check }
+    with: { tag: '${{ needs.packages.outputs.tag }}' }
 
   mac:
     needs: packages
@@ -67,9 +73,7 @@ jobs:
       - run: gh release download "$TAG" -p "tinydroid-$TAG-linux-x86_64.tar.xz" && echo "PACKAGE=tinydroid-$TAG-macos-$(uname -m).zip" >> "$GITHUB_ENV"
       - run: bash tools/dist-mac.sh "tinydroid-$TAG-linux-x86_64.tar.xz" own.zip "$PACKAGE"
         env: { TINYDROID_STATS: "${{ secrets.TINYDROID_STATS }}" }
-      # this Mac is a virtual one: what people get does not start, and a program for tests opens the same image and the same window
-      - run: cargo build --locked --profile quick -p tinydroid
-      - run: bash tests/macpack.sh "$PACKAGE" target/quick/tinydroid pictures
+      - run: bash tests/macpack.sh "$PACKAGE" pictures
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: 'pictures-${{ matrix.on }}', path: pictures, retention-days: 3, if-no-files-found: ignore }

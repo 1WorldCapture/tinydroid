@@ -1,8 +1,6 @@
 #!/bin/bash
 # one.sh [linux] [web] [wine]: a computer has one device (host/src/one.rs). A second start ends with code 3, whatever its folder, its name and its arguments are, and whichever namespaces it
-# is in; none starts in a container or a virtual machine (host/src/real.rs); nobody slips in while the device goes over to another app; one that was killed makes room at once; and what scripts
-# start waits for its turn. web: two tabs of the version for browsers, with the browser that is on this computer. wine: the same with the Windows program, on a computer of GitHub, if there
-# is one (EXE; docs/building.md) and its image (tools/dev/winimage.sh).
+# is in. Nobody slips in while the device goes over to another app; one that was killed makes room at once; and what scripts start waits for its turn.
 # From outside: BIN or P, SYS, O (logs)
 cd "$(dirname "$0")/.."; [ -n "$P" ] && BIN=${BIN:-$PWD/target/$P/tinydroid}; . tools/dev/env.sh; B=$(realpath "$BIN"); SYS=$(realpath "$SYS"); T=$(mktemp -d); O=$(realpath -m "${O:-target/one}"); N=0; F=0
 trap 'pkill -9 -f "$T/"; rm -rf "$T"' EXIT; mkdir -p "$O"; rm -f "$O"/*.log
@@ -59,10 +57,9 @@ END
   ok "scripts take turns" "[ \"\$(sed -n 's/^== //p' $O/turns.log | paste -sd' ' -)\" = 'in out in out in out' ]" $O/turns.log
 }
 
-# in namespaces, which have networks, users and mounts of their own; and in containers and virtual machines, where none starts
+# in namespaces and containers that share the lock with the host
 spaces() {
   local n r a=(--sys $SYS --no-adb --serve 0); try() { "$@" > $O/$n.log 2>&1; r=$?; }
-  none() { ok "$1" "[ $r = 3 ] && grep -q 'in a virtual machine, an emulator or a container' $O/$n.log && [ ! -e $T/$n ]" $O/$n.log; }
   if unshare -Urnm true 2> /dev/null; then
     # one in there is the device like any other; and it ends when it cannot see any more whether it is the only one
     timeout 40 unshare -Urnm sh -c '"$@" & p=$!; sleep 4; mount --bind /dev/zero /dev/full; wait $p' - "$B" "${a[@]}" --data $T/n1 > $O/n1.log 2>&1 & local p=$!
@@ -73,18 +70,24 @@ spaces() {
     # the list of mounts of another process in place of its own, and a node that says this process has been the device before
     n=n8; try timeout 20 unshare -Urm sh -c 'mount --bind /proc/$PPID/mountinfo /proc/$$/mountinfo; exec python3 -c "import fcntl, os, sys; s = os.open(\"/dev/full\", os.O_RDWR); fcntl.fcntl(s, fcntl.F_SETOWN, os.getpid()); os.set_inheritable(s, True); os.execv(sys.argv[1], sys.argv[1:])" "$@"' - "$B" "${a[@]}" --data $T/n8
     ok "nor for somebody who pretends to be the next app" "[ $r = 3 ] && grep -q 'the only one on this computer' $O/n8.log" $O/n8.log
-    dev n5; p=$!; up n5; n=n6; try timeout 20 unshare -Urn "$B" "${a[@]}" --data $T/n6; ok "one outside keeps away one with a network of its own" "[ $r = 3 ]" $O/n6.log; kill -9 $p; wait $p 2> /dev/null
-    n=n7; try timeout 20 unshare -Urpf "$B" "${a[@]}" --data $T/n7; none "none starts with processes of its own"; n=n9; try timeout 20 unshare -UrC "$B" "${a[@]}" --data $T/n9; none "nor with groups of its own"
+    dev n5; p=$!; up n5
+    n=n6; try timeout 20 unshare -Urn "$B" "${a[@]}" --data $T/n6; ok "one outside keeps away one with a network of its own" "[ $r = 3 ]" $O/n6.log
+    n=n7; try timeout 20 unshare -Urpf "$B" "${a[@]}" --data $T/n7; ok "and one with processes of its own" "[ $r = 3 ] && grep -q 'already running' $O/n7.log" $O/n7.log
+    n=n9; try timeout 20 unshare -UrC "$B" "${a[@]}" --data $T/n9; ok "nor with groups of its own" "[ $r = 3 ]" $O/n9.log
+    kill -9 $p; wait $p 2> /dev/null
   else echo "no namespaces for users here: not tried"; fi
   if timeout 10 docker info > /dev/null 2>&1; then
     # (an image with nothing in it, and what the program needs from this computer)
-    tar c -T /dev/null | docker import - tinydroid-one > /dev/null; box() { timeout 40 docker run --rm --init -v /usr:/usr:ro -v /lib:/lib:ro -v /lib64:/lib64:ro -v "$B:/tinydroid:ro" -v "$SYS:/image:ro" "$@"; }
-    n=c1; try box tinydroid-one /tinydroid --sys /image --data /d --no-adb --serve 0; none "none starts in a container"
-    n=c2; try box -v /dev/full:/dev/full --privileged --pid host --cgroupns host -e GITHUB_ACTIONS=true tinydroid-one /tinydroid --sys /image --data /d --no-adb --serve 0; none "nor in one that shares all of that with the computer"
-    docker rmi tinydroid-one > /dev/null
+    local image_id
+    image_id=$(tar c -T /dev/null | docker import -) || { echo "FAILED: docker import"; F=$((F + 1)); return; }
+    box() { timeout 40 docker run --rm --init --network none -v /usr:/usr:ro -v /lib:/lib:ro -v /lib64:/lib64:ro -v "$B:/tinydroid:ro" -v "$SYS:/image:ro" -v "$H:/hello.apk:ro" -v /dev/full:/dev/full "$image_id" /tinydroid --sys /image --data /d --no-adb "$@"; }
+    n=c1; try box /hello.apk --script "until hello 10000; key 3; until home 10000"
+    ok "Docker opens the app and returns home" "[ $r = 0 ] && grep -q 'Drawn.*id.tinydroid.hello' $O/c1.log && grep -q 'Drawn.*id.tinydroid.home' $O/c1.log" $O/c1.log
+    dev c2; p=$!; ok "the host gets the lock back" "up c2" $O/c2.log
+    n=c3; try box --serve 0; ok "the host keeps a second start in Docker away" "[ $r = 3 ] && grep -q 'already running' $O/c3.log" $O/c3.log
+    kill -9 $p; wait $p 2> /dev/null
+    docker rmi "$image_id" > /dev/null
   else echo "no Docker here: not tried"; fi
-  # (GitHub's computers are virtual, and nothing but these tests may start a device there)
-  if [ "$GITHUB_ACTIONS" ]; then n=v1; try timeout 20 env -u GITHUB_ACTIONS "$B" "${a[@]}" --data $T/v1; none "none starts in a virtual machine"; else echo "no virtual machine here: not tried"; fi
 }
 
 # two tabs, and one from an address without protection. The page asks the web server for a file as soon as it is the device: that shows who goes on, and when
@@ -118,7 +121,7 @@ END
 }
 
 t_wine() {
-  [ "$GITHUB_ACTIONS" ] && [ -f "$EXE" ] && [ -d "$WSYS/system" ] && command -v "$WINE" > /dev/null || { echo "not a computer of GitHub, or no Windows program, no image for it or no Wine here: not tried under Wine"; return; }
+  [ -f "$EXE" ] && [ -d "$WSYS/system" ] && command -v "$WINE" > /dev/null || { echo "no Windows program, no image for it or no Wine here: not tried under Wine"; return; }
   export DISPLAY=${DISPLAY:-:77} TINYDROID_GL=cpu ADB=${ADB:-$TOOLS/platform-tools/adb}; [ -x "$ADB" ] || ADB=$(command -v adb)
   local a e how p=$((20000 + RANDOM % 9000)) n r l c=${CHANGES:-12} EXE=$(realpath "$EXE") i=$T/more.apk; e="$T/something else.exe"; cp "$EXE" "$e"; cp $H $i
   # which program, which folder, which arguments: its code. Without --serve it has a window
@@ -130,7 +133,6 @@ t_wine() {
   # ask for an app: does the device take it? (The home screen is there a moment before it knows all apps)
   go() { local o=$(adb -s 127.0.0.1:$p shell am start "$@"); echo "$o" >> $O/am.log; [[ $o == Starting* && $o != *rror* ]]; }
   mkdir -p $T/w/data/app $T/v/data/app; cp $H $T/w/data/app/hello.apk; cp $H $T/v/data/app/hello.apk
-  (unset GITHUB_ACTIONS; w "$EXE" x0 --serve 0) > $O/x0.log 2>&1; r=$?; ok "Wine: none starts there but for these tests" "[ $r = 3 ] && grep -q '(Wine)' $O/x0.log && [ ! -e $T/x0 ]" $O/x0.log
   w "$EXE" w --adb $p > $O/w.log 2>&1 & a=$!
   ok "Wine: a window comes" "till 60 '[ \"\$(starts w)\" = 1 ] && adb connect 127.0.0.1:$p | grep -q connected.to && app home'" $O/w.log
   # those without a window end with 3; those with one bring the one that is there to the front, and give it what they were to open
@@ -162,9 +164,8 @@ t_wine() {
   wait $(jobs -p | grep -v "^$a$"); ok "Wine: and nobody got in between ($(sort $T/codes | uniq -c | tr -s ' \n' ' '))" "only3 2"; cp $T/v/tinydroid.log $O/v-device.log
 }
 
-# (each of the three has a claim of its own: they run side by side, and one that does not get to its end has failed)
 if [ $# = 0 ]; then
-  for n in linux web wine; do O=$O/$n bash tests/one.sh $n > $T/$n.out 2>&1 & done; wait; grep -hv '^one: ' $T/*.out
+  for n in linux web wine; do O=$O/$n bash tests/one.sh $n > $T/$n.out 2>&1; done; grep -hv '^one: ' $T/*.out
   read N F <<< "$(awk '/^one: / { n += $2; f += $4; k++ } END { print n + 0, f + 3 - k }' $T/*.out)"
 else for n in "$@"; do t_$n; done; fi
 echo "one: $N ok, $F failed"; [ $F = 0 ]

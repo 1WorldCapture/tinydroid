@@ -25,9 +25,6 @@ mod gamepad;
 mod link;
 mod net;
 mod one;
-// (what processors of Intel and AMD say is not asked on others)
-#[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
-mod real;
 #[cfg(all(unix, not(target_vendor = "apple")))]
 #[path = "unix/mod.rs"]
 mod os;

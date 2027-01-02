@@ -24,4 +24,4 @@ body:
     attributes:
       label: What Tinydroid does not do
       options:
-        - { label: "It is not about Google services, several devices on one computer, containers, root or automation of released apps. [Why not](https://github.com/zhinea/tinydroid/blob/main/docs/usage.md#what-tinydroid-does-not-do-and-why)", required: true }
+        - { label: "It is not about Google services, several devices on one computer, root or automation of released apps. [Why not](https://github.com/zhinea/tinydroid/blob/main/docs/usage.md#what-tinydroid-does-not-do-and-why)", required: true }

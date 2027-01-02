@@ -22,7 +22,7 @@ Most settings are in Settings, on the home screen. What you change often is behi
 
 ## Windows
 
-You need 64-bit Windows 10 (1803) or newer on a real computer. Tinydroid [does not start in a virtual machine](#one-device-per-computer).
+You need 64-bit Windows 10 (1803) or newer.
 
 Unpack the whole ZIP into a folder and start `tinydroid-v<version>.exe`. The program is not signed, so Windows may show "Windows protected your PC" the first time: choose "More info", then "Run anyway".
 
@@ -38,7 +38,7 @@ Everything lies in the folder of the program. `image` is Android, `storage` has 
 
 ## Linux
 
-The package needs x86-64 and glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36), on a real computer: no virtual machine, no WSL and no container. A program that you have built yourself also needs a glibc that is not older than on the computer where it was built.
+The package needs x86-64 and glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36). A program that you have built yourself also needs a glibc that is not older than on the computer where it was built.
 
 Run `./tinydroid`, and a window opens with the home screen (from version 0.12 on). Drop an APK on it to install and open it. The buttons below the picture are Back, Home and, on the right, three dots with the quick settings, such as full screen and rotation. Apps may use the network, unless you turn that off there or say `--offline`.
 
@@ -56,9 +56,23 @@ Files that you drop on the page go to the Download folder of the device, APKs ar
 
 With `--serve`, apps have no network unless you say `--net`.
 
+### Docker
+
+在 x86-64 Linux 主机或虚拟机上按[构建说明](building.md#from-nothing-to-the-home-screen)准备本分支的程序和系统镜像。在仓库根目录运行以下命令，首次启动会下载 Debian 运行环境。
+
+    bash tools/dev/docker.sh
+
+在宿主机打开 http://localhost:8080/ ，将 APK 拖到页面即可安装。使用远程虚拟机时，通过 SSH 将本地端口转发到虚拟机的 `127.0.0.1:8080`。按 Ctrl+C 退出，数据保存在仓库的 `storage/` 下。
+
+脚本使用宿主网络，网页服务只监听回环地址。容器使用当前用户的身份，程序和系统镜像只读挂载。容器和宿主通过同一个 `/dev/full` 共享单实例锁。应用默认离线，ADB 关闭。
+
+无图形界面时，可以直接保存主屏幕截图到 `storage/home.png`。
+
+    bash tools/dev/docker.sh --script "until home 10000; shot /storage/home.png"
+
 ## macOS
 
-There is a package for Apple silicon (`arm64`) and one for Intel (`x86_64`). It needs macOS 11 or newer, on a real Mac and not in a virtual machine.
+There is a package for Apple silicon (`arm64`) and one for Intel (`x86_64`). It needs macOS 11 or newer.
 
 Apple has not checked the program, because that takes a paid account. So macOS blocks it if a browser has downloaded it: after the first try, open System Settings, Privacy & Security, and choose "Open Anyway". It can ask more than once, because several files of the package run. What you download in the Terminal is not blocked:
 
@@ -218,7 +232,6 @@ A computer runs one Tinydroid at a time, whichever user starts it, from whicheve
 - On Windows a second start brings the open window to the front and hands it the APK or address that you wanted to open. If another version is open, it asks whether to close that one.
 - On Linux a second start prints that Tinydroid is already running on this computer, and ends with code 3.
 - In a browser a second tab waits until the first one is closed.
-- In a virtual machine, an emulator or a container Tinydroid does not start. Docker, WSL and Wine are among them. No program can see from in there what else runs on the computer. Tinydroid says so, with the reason in brackets, and ends with code 3. If that happens on a real computer, please [open an issue](https://github.com/zhinea/tinydroid/issues) with that line.
 
 This is part of the source code. There is no option, variable or file for it, because Tinydroid is meant for trying and developing apps, not for running many phones at once.
 

@@ -29,7 +29,7 @@ fn common() -> Option<bool> {
     let f = std::fs::File::open("/proc/self/mountinfo").ok()?;
     // (somebody may have put another file there that says what he likes)
     let mut v: libc::statfs = unsafe { std::mem::zeroed() };
-    if unsafe { libc::fstatfs(f.as_raw_fd(), &mut v) } != 0 || v.f_type != libc::PROC_SUPER_MAGIC { return Some(false); }
+    if unsafe { libc::fstatfs(f.as_raw_fd(), &mut v) } != 0 || v.f_type != libc::PROC_SUPER_MAGIC as _ { return Some(false); }
     let mut x: libc::statx = unsafe { std::mem::zeroed() };
     if unsafe { libc::statx(libc::AT_FDCWD, c"/dev/full".as_ptr(), 0, libc::STATX_MNT_ID, &mut x) } != 0 { return None; }
     // (Linux before 5.8 does not say by which mount one gets there)
@@ -60,7 +60,7 @@ pub fn claim() -> Claim {
         unsafe { libc::fcntl(s, libc::F_SETOWN, me); }
         held.push(s);
     }
-    if common() != Some(true) { for s in held.drain(..) { sock::close(s); } return Claim::Unknown(format!("{NODE} is not that of the computer here.")); }
+    if common() != Some(true) { for s in held.drain(..) { sock::close(s); } return Claim::Unknown(format!("{NODE} is not the host device. For Docker, bind mount it with -v /dev/full:/dev/full.")); }
     if heir { Claim::Heir } else { Claim::New }
 }
 /// This process is about to replace itself, and keeps them.
