@@ -82,8 +82,8 @@ public final class Setup extends Activity {
         // (only a Mac has two of them, and there nothing goes straight into the window)
         if (!android.os.SystemProperties.get("tinydroid.drivers", "").isEmpty()) {
             section(l, tr("Driver of the graphics card"));
-            String[] card = { "ANGLE (Metal)", "OpenGL (Apple)" }, why = { tr("Usually needs less RAM."), tr("Choose this if a game looks wrong or doesn't start.") };
-            for (int i = 0; i < card.length; i++) { String n = Prefs.CARD[i]; row(l, card[i], why[i], true, () -> Prefs.driver().equals(n), () -> Prefs.driver(n)); }
+            String[] card = { "ANGLE (Metal)", "OpenGL (Apple)" }, when = { tr("Usually needs less RAM."), tr("Choose this if a game looks wrong or doesn't start.") };
+            for (int i = 0; i < card.length; i++) { String n = Prefs.CARD[i]; row(l, card[i], when[i], true, () -> Prefs.driver().equals(n), () -> Prefs.driver(n)); }
         } else row(l, tr("Straight to the window"), tr("What the graphics card draws is shown without being copied first, which is faster. Turn this off if a game stays blank or flickers."), false, Prefs::straight, () -> Prefs.straight(!Prefs.straight()));
         t = text(tr("Applies from the next app you open."), 13, 0xff5b6b8a, "sans-serif");
         t.setPadding(dp(20), 0, dp(20), dp(8));
