@@ -217,12 +217,19 @@ final class Screen: NSView, NSWindowDelegate, NSApplicationDelegate {
         case 1: handle(String(decoding: d, as: UTF8.self))
         case 2: sound(d)
         case 3:
-            if frameData(d) { link?.send("ok") }
+            if frameData(d) { taken() }
             else { NSLog("Invalid frame"); link = nil; closed() }
         case 4: buildMenu(String(decoding: d, as: UTF8.self))
         default: break
         }
     }
+    // The device draws the next picture when it hears that this one was taken. Nobody sees a minimised window, so it hears that when the window is open again.
+    var owed = false
+    func taken() {
+        owed = window?.isMiniaturized == true
+        if !owed { send("ok") }
+    }
+    func windowDidDeminiaturize(_ notification: Notification) { if owed { taken() } }
     func closed() {
         guard !quitting else { return }
         quitting = true
@@ -783,6 +790,17 @@ if CommandLine.arguments.contains("--test") {
     precondition(screen.release != nil, "a short click is over before a game has seen it")
     RunLoop.main.run(until: Date() + 0.15)
     precondition(screen.release == nil, "a click is still down when the second one of a double click comes")
+    final class Small: NSWindow { var small = true; override var isMiniaturized: Bool { small } }
+    let dock = Small(contentRect: all.frame, styleMask: .miniaturizable, backing: .buffered, defer: true)
+    dock.isReleasedWhenClosed = false
+    dock.contentView = all; dock.delegate = screen
+    screen.taken()
+    precondition(screen.owed, "a minimised window asks for the next picture")
+    dock.small = false
+    NotificationCenter.default.post(name: NSWindow.didDeminiaturizeNotification, object: dock)
+    precondition(!screen.owed, "a window that is open again still waits with its answer")
+    screen.taken()
+    precondition(!screen.owed, "an open window does not ask for the next picture")
     // The device says whether somebody writes.
     screen.handle("typing 0"); precondition(!screen.typing)
     screen.handle("typing 1"); precondition(screen.typing)
