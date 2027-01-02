@@ -279,7 +279,7 @@ impl Group {
     }
     fn enter(&self) -> Option<u32> { let l = self.ctxs.borrow(); let d = card(); let c = l.iter().find(|c| c.0 == d.cur).or(l.first())?; d.now(c.0); Some(c.1.get()) }
 }
-pub struct Gpu { h: u64, g: Rc<Group>, /* memory of surfaces, and the framebuffer object for each */ fbs: Vec<(Weak<Cell<()>>, u32, u32)>, /* what "0" is: for drawing, for reading */ zero: [u32; 2], packb: Rc<Cell<u32>>, /* textures that are bound, for each unit: the flat one, that of a video */ tex: Vec<[u32; 2]>, /* the program in use looks at videos */ video: bool, sized: bool, /* OpenGL 4.1 Core default VAO and client-array staging buffers */ default_vao: u32, stage_vbo: u32, stage_ibo: u32 }
+pub struct Gpu { h: u64, g: Rc<Group>, /* memory of surfaces, and the framebuffer object for each */ fbs: Vec<(Weak<Cell<()>>, u32, u32)>, /* what "0" is: for drawing, for reading */ zero: [u32; 2], packb: Rc<Cell<u32>>, /* textures that are bound, for each unit: the flat one, that of a video */ tex: Vec<[u32; 2]>, /* the program in use looks at videos */ video: bool, sized: bool, /* OpenGL 4.1 Core default VAO and client-array staging buffers */ default_vao: u32, stage_vbo: u32, stage_ibo: u32, /* strips end at the highest index (only OpenGL 4.1, which has to be told which one that is): what it knows, 0 for nothing yet */ cut: Option<u32> }
 impl Drop for Gpu {
     fn drop(&mut self) {
         let d = card();
@@ -325,7 +325,7 @@ pub fn join(c: &mut Context, share: Option<&Context>, get: impl FnOnce() -> Resu
         }
         while d.glGetError() != 0 {}
     }
-    c.gpu = Some(Box::new(Gpu { h, g, fbs: vec![], zero: [0; 2], packb, tex: vec![[0; 2]; MANY], video: false, sized: false, default_vao, stage_vbo: 0, stage_ibo: 0 }));
+    c.gpu = Some(Box::new(Gpu { h, g, fbs: vec![], zero: [0; 2], packb, tex: vec![[0; 2]; MANY], video: false, sized: false, default_vao, stage_vbo: 0, stage_ibo: 0, cut: None }));
     say
 }
 
@@ -662,6 +662,15 @@ fn drawn(c: &mut Context, a: &A) -> u64 {
     if card().core41 {
         let mut b = A { i: a.i, f: a.f };
         let name = api::fun(card().k).map_or("", |f| f.0);
+        if let Some(knows) = c.gpu.as_ref().unwrap().cut {
+            let ty = match name { "glDrawElementsIndirect" => 1, "glDrawRangeElements" | "glDrawRangeElementsBaseVertex" => 4, n if n.contains("Elements") => 2, _ => 16 };
+            let last = match a.i.get(ty).map_or(0, |t| *t as u32) { 0x1401 => 0xff, 0x1403 => 0xffff, 0x1405 => u32::MAX, _ => knows };
+            if last != knows {
+                let f = card().drv.address(c"glPrimitiveRestartIndex");
+                if f != 0 { unsafe { std::mem::transmute::<usize, unsafe extern "system" fn(u32)>(f)(last) } }
+                c.gpu.as_mut().unwrap().cut = Some(last);
+            }
+        }
         let (first_v, mut count_v, is_elem, elem_idx_arg, elem_ty_arg, elem_cnt_arg, inst_arg, base_v) = match name {
             "glDrawArrays" => (a.n(1).max(0) as usize, a.n(2).max(0) as usize, false, 0, 0, 0, None, 0isize),
             "glDrawArraysInstanced" => (a.n(1).max(0) as usize, a.n(2).max(0) as usize, false, 0, 0, 0, Some(a.n(3).max(0) as usize), 0),
@@ -1056,8 +1065,18 @@ fn replace_word(s: &str, from: &str, to: &str) -> String {
     out
 }
 
-/// What translate_core41 has given another name: the app knows only its own.
-fn renamed(n: &str) -> Option<String> { let w = n.split(['.', '[']).next().unwrap_or(""); matches!(w, "texture" | "sample").then(|| format!("td_{n}")) }
+/// Names that shaders of version 1.00 may use, and that are words of the language or functions in GLSL 4.10
+const TAKEN: &[&str] = &["texture", "sample", "filter", "active", "patch", "smooth", "centroid", "noperspective", "common", "partition", "layout", "resource", "subroutine", "precise", "uint", "uvec2", "uvec3", "uvec4", "case"];
+/// What translate_core41 has given another name: the app knows only its own. `lights[1].filter`: each part has one.
+fn renamed(n: &str) -> Option<String> {
+    let taken = |p: &str| TAKEN.contains(&p.split('[').next().unwrap_or(""));
+    n.split('.').any(taken).then(|| n.split('.').map(|p| if taken(p) { format!("td_{p}") } else { p.into() }).collect::<Vec<_>>().join("."))
+}
+/// The other way round
+fn original(n: &str) -> Option<String> {
+    let o = n.split('.').map(|p| p.strip_prefix("td_").filter(|o| renamed(o).is_some()).unwrap_or(p)).collect::<Vec<_>>().join(".");
+    (o != n).then_some(o)
+}
 /// Where is that? `at`: which argument is the name
 fn place(c: &mut Context, a: &A, at: usize) -> u64 {
     let r = pass(c, a);
@@ -1072,7 +1091,7 @@ fn known(a: &A) {
     if !card().core41 || a.p(6) < 4096 || a.n(2) <= 0 { return; }
     let p = a.p(6) as usize as *mut c_char;
     let n = unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
-    let Some(o) = n.strip_prefix("td_").filter(|o| renamed(o).is_some()) else { return };
+    let Some(o) = original(&n) else { return };
     unsafe { std::ptr::copy_nonoverlapping(o.as_ptr(), p as *mut u8, o.len()); *p.add(o.len()) = 0; }
     if a.p(3) >= 4096 { w32(a.p(3), 0, o.len() as u32); }
 }
@@ -1126,6 +1145,16 @@ fn strip_precision_stmts(s: &str) -> String {
     out
 }
 
+fn has_word(s: &str, w: &str) -> bool { s.contains(w) && replace_word(s, w, "") != s }
+
+/// Functions of OpenGL ES 3.0 that the big one has only since 4.2
+const PACKS: [(&str, &str); 4] = [
+    ("packSnorm2x16", "uint packSnorm2x16(vec2 v) { ivec2 i = ivec2(round(clamp(v, -1.0, 1.0) * 32767.0)) & 0xffff; return uint(i.x) | uint(i.y) << 16; }\n"),
+    ("unpackSnorm2x16", "vec2 unpackSnorm2x16(uint p) { return clamp(vec2(int(p << 16) >> 16, int(p) >> 16) / 32767.0, -1.0, 1.0); }\n"),
+    ("packHalf2x16", "uint td_half(float f) { uint b = floatBitsToUint(f), s = b >> 16 & 0x8000u, m = b & 0x7fffffu; int e = int(b >> 23 & 0xffu) - 112; if (e == 143) return s | 0x7c00u | (m != 0u ? 0x200u : 0u); if (e > 30) return s | 0x7c00u; if (e > 0) return s | (uint(e) << 10) + (m + 0x1000u >> 13); if (e < -10) return s; m |= 0x800000u; return s | m + (1u << uint(13 - e)) >> uint(14 - e); }\nuint packHalf2x16(vec2 v) { return td_half(v.x) | td_half(v.y) << 16; }\n"),
+    ("unpackHalf2x16", "float td_whole(uint h) { uint e = h >> 10 & 31u, m = h & 1023u; float f = e == 0u ? float(m) * 5.9604644775390625e-8 : uintBitsToFloat((e == 31u ? 255u : e + 112u) << 23 | m << 13); return (h & 0x8000u) != 0u ? -f : f; }\nvec2 unpackHalf2x16(uint p) { return vec2(td_whole(p & 0xffffu), td_whole(p >> 16)); }\n"),
+];
+
 /// Translate ESSL 1.00 / ESSL 3.00 shaders to desktop GLSL 4.10 Core when running on OpenGL 4.1.
 fn translate_core41(s: &str, kind: u32) -> (String, Vec<String>) {
     let s = s.strip_prefix('\u{feff}').unwrap_or(s);
@@ -1165,10 +1194,18 @@ fn translate_core41(s: &str, kind: u32) -> (String, Vec<String>) {
     let mut code = replace_word(&cleaned, "samplerExternalOES", "sampler2D");
     let mut preamble = String::from("#version 410 core\n");
     preamble.push_str(&kept_exts);
+    // What every OpenGL ES says about itself. A name with GL_ in front cannot be defined there, so the shader asks for another one.
+    if code.contains("__VERSION__") { code = replace_word(&code, "__VERSION__", if is_es3 { "300" } else { "100" }); }
+    for (n, there) in [("GL_ES", true), ("GL_FRAGMENT_PRECISION_HIGH", true), ("GL_OES_standard_derivatives", !is_es3), ("GL_EXT_shader_texture_lod", !is_es3), ("GL_EXT_frag_depth", !is_es3), ("GL_EXT_draw_buffers", !is_es3), ("GL_OES_EGL_image_external", true), ("GL_OES_EGL_image_external_essl3", is_es3)] {
+        if there && has_word(&code, n) { code = replace_word(&code, n, &format!("td_{n}")); preamble.push_str(&format!("#define td_{n} 1\n")); }
+    }
+    if is_es3 { for (n, f) in PACKS { if has_word(&code, n) { preamble.push_str(f); } } }
     if !is_es3 {
         // Avoid GLSL 4.10 keyword/builtin collisions in ESSL 1.00 code before rewriting texture2D -> texture.
-        if code.contains("sample") { code = replace_word(&code, "sample", "td_sample"); }
-        if code.contains("texture") { code = replace_word(&code, "texture", "td_texture"); }
+        for n in TAKEN {
+            // (a `layout(...)` is meant as the word)
+            if code.contains(n) && !(*n == "layout" && code.split("layout").skip(1).any(|r| r.trim_start().starts_with('('))) { code = replace_word(&code, n, &format!("td_{n}")); }
+        }
         if kind == 0x8b31 {
             code = replace_word(&code, "attribute", "in");
             code = replace_word(&code, "varying", "out");
@@ -1236,6 +1273,8 @@ fn ask(c: &mut Context, a: &A, how: u8) -> u64 {
         0x8ca6 => vec![c.fd as i64], 0x8caa => vec![c.fr as i64], 0x85b5 if d.core41 => vec![c.vao as i64],
         0x8069 | 0x8d67 => { let u = c.unit; vec![unit(c, u)[(a.u(0) == 0x8d67) as usize] as i64] }
         0x821b => vec![d.ver.0 as i64], 0x821c => vec![d.ver.1 as i64], 0x821d => vec![d.exts.split(' ').count() as i64], 0x86a2 => vec![d.packed.len() as i64], 0x86a3 => d.packed.iter().map(|v| *v as i64).collect(),
+        // OpenGL 4.1 does not know these two questions
+        0x8b4b if d.core41 => vec![60], 0x8d6b if d.core41 => vec![i32::MAX as i64],
         // programs that somebody kept would not fit the next driver
         0x87fe | 0x8df9 => vec![0], 0x87ff | 0x8df8 => vec![], 0x8dfa => vec![1], 0x0c02 if c.fr == 0 => vec![0x405], 0x8825 if c.fd == 0 => vec![0x405],
         _ => return pass(c, a),
@@ -1366,8 +1405,11 @@ static OWN: &[Named] = &[
         card().glVertexAttribIPointer(a.u(0), a.n(1), a.u(2), a.n(3), a.p(4) as usize);
         0
     }),
-    ("glEnable", |c, a| if card().core41 && a.u(0) == 0x8d69 { card().glEnable(0x8f9d); 0 } else { pass(c, a) }),
+    ("glEnable", |c, a| if card().core41 && a.u(0) == 0x8d69 { c.gpu.as_mut().unwrap().cut.get_or_insert(0); card().glEnable(0x8f9d); 0 } else { pass(c, a) }),
     ("glDisable", |c, a| if card().core41 && a.u(0) == 0x8d69 { card().glDisable(0x8f9d); 0 } else { pass(c, a) }),
+    ("glIsEnabled", |c, a| { let mut b = A { i: a.i, f: a.f }; if card().core41 && a.u(0) == 0x8d69 { b.i[0] = 0x8f9d; } pass(c, &b) }),
+    // (wide lines are an error there, and a driver of OpenGL ES may make them thin)
+    ("glLineWidth", |c, a| { let mut b = A { i: a.i, f: a.f }; if card().core41 && b.f[0] > 1. { b.f[0] = 1.; } pass(c, &b) }),
     ("glGetInternalformativ", |c, a| {
         if card().f[card().k].at != 0 { return pass(c, a); }
         if a.n(3) > 0 && a.p(4) >= 4096 {
@@ -1485,7 +1527,7 @@ mod tests {
     fn images_of_textures_that_are_there() {
         extern "system" fn is(n: u32) -> u8 { (CUR.get() == n as u64) as u8 }
         unsafe { CARD = Some(Box::new(Card { drv: Box::new(Fake), cur: 0, k: 0, f: vec![], o: Own { glIsTexture: is as *const () as usize, ..Default::default() }, es: true, core41: false, etc2: true, tex_storage: true, ver: (3, 0), name: String::new(), short: 0, exts: String::new(), packed: vec![], bgra: true, astc: true, lag: Lag::default() })); }
-        let [a, b] = [1, 2].map(|h| { let mut c = Context::new(2, None); c.gpu = Some(Box::new(Gpu { h, g: Default::default(), fbs: vec![], zero: [0; 2], packb: Default::default(), tex: vec![], video: false, sized: false, default_vao: 0, stage_vbo: 0, stage_ibo: 0 })); c });
+        let [a, b] = [1, 2].map(|h| { let mut c = Context::new(2, None); c.gpu = Some(Box::new(Gpu { h, g: Default::default(), fbs: vec![], zero: [0; 2], packb: Default::default(), tex: vec![], video: false, sized: false, default_vao: 0, stage_vbo: 0, stage_ibo: 0, cut: None })); c });
         assert_eq!([(&a, 1), (&a, 2), (&b, 1), (&b, 2)].map(|(c, n)| image(c, n).is_some()), [true, false, false, true]);
     }
 }
@@ -1516,6 +1558,19 @@ mod core41_tests {
         // the line of `color` is the fifth one of the app
         assert!(fs3.split("#line 1\n").nth(1).unwrap().lines().nth(4).unwrap().contains("color = "));
         assert_eq!(["texture", "texture[0]", "sample.x", "textures", "tex"].map(renamed), [Some("td_texture".into()), Some("td_texture[0]".into()), Some("td_sample.x".into()), None, None]);
+        assert_eq!((renamed("light[1].filter").as_deref(), original("light[1].td_filter").as_deref(), original("td_mine")), (Some("light[1].td_filter"), Some("light[1].filter"), None));
+    }
+
+    /// What a shader asks about OpenGL ES, names that are words in the other language, and functions that it does not have
+    #[test]
+    fn shaders_know_that_this_is_opengl_es() {
+        let (s, _) = translate_core41("#ifdef GL_ES\nprecision mediump float;\n#endif\n#if __VERSION__ < 300 && defined(GL_OES_standard_derivatives)\nuniform vec4 filter;\n#endif\nvoid main() { float smooth = 1.0; gl_FragColor = filter * smooth; }", 0x8b30);
+        for l in ["#define td_GL_ES 1\n", "#ifdef td_GL_ES\n", "#if 100 < 300 && defined(td_GL_OES_standard_derivatives)\n", "uniform vec4 td_filter;", "= td_filter * td_smooth;"] { assert!(s.contains(l), "{l} is not in {s}"); }
+        assert!(!s.contains("td_GL_EXT_frag_depth") && !s.contains("td_half"));
+        let (s, _) = translate_core41("#version 300 es\nprecision highp float; out vec4 c; uniform uint u; void main() { c = vec4(unpackHalf2x16(u), 0.0, 1.0); }", 0x8b30);
+        assert!(s.contains("vec2 unpackHalf2x16(uint p) {") && !s.contains("uint packHalf2x16(vec2 v)") && !s.contains("td_uint"), "{s}");
+        // (a word that only begins like one)
+        assert!(!translate_core41("#ifdef GL_ESX\n#endif\nvoid main() {}", 0x8b30).0.contains("td_GL_ES"));
     }
 
     #[test]

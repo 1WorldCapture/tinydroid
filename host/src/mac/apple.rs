@@ -202,6 +202,18 @@ mod tests {
         call(&mut c, "glGetActiveUniform", &[p, 0, 32, &mut n as *mut i32 as u64, &mut size as *mut i32 as u64, &mut kind as *mut u32 as u64, text.as_mut_ptr() as u64]);
         assert_eq!((n, &text[..8]), (7, &b"texture\0"[..]));
 
+        // What the driver itself makes of the names, macros and functions that it does not have
+        for (kind, src) in [
+            (0x8b30, "#extension GL_OES_standard_derivatives : enable\n#ifdef GL_ES\nprecision mediump float;\n#else\n#error this is OpenGL ES\n#endif\n#if __VERSION__ != 100 || !defined(GL_OES_standard_derivatives)\n#error version\n#endif\nstruct L { vec4 filter; }; uniform L active; uniform vec4 patch; varying vec2 centroid; void main() { float smooth = fwidth(centroid.x), common = 1.0, partition = 2.0, layout = 3.0; gl_FragColor = active.filter * patch * (smooth + common + partition + layout); }"),
+            (0x8b30, "#version 300 es\nprecision highp float; precision highp int; uniform uint u; uniform vec2 v; out vec4 c;\n#if !defined(GL_ES) || __VERSION__ != 300\n#error version\n#endif\nvoid main() { c = vec4(unpackHalf2x16(packHalf2x16(v)), unpackSnorm2x16(packSnorm2x16(v) + u)); }"),
+        ] {
+            let (src, sh) = (CString::new(src).unwrap(), call(&mut c, "glCreateShader", &[kind]));
+            let (q, mut ok, mut why) = (src.as_ptr() as u64, 0i32, [0u8; 2048]);
+            call(&mut c, "glShaderSource", &[sh, 1, &q as *const u64 as u64, 0]); call(&mut c, "glCompileShader", &[sh]);
+            call(&mut c, "glGetShaderiv", &[sh, 0x8b81, &mut ok as *mut i32 as u64]); call(&mut c, "glGetShaderInfoLog", &[sh, 2048, 0, why.as_mut_ptr() as u64]);
+            assert_eq!(ok, 1, "{}", String::from_utf8_lossy(&why));
+        }
+
         // Test glInvalidateFramebuffer (missing on Apple 4.1 -> must succeed as no-op)
         let att = 0x1800u32;
         call(&mut c, "glInvalidateFramebuffer", &[0x8d40, 1, &att as *const u32 as u64]);
@@ -242,6 +254,26 @@ mod tests {
         let center = px[32 * 64 + 32];
         let (r, g, b, a) = (center & 255, (center >> 8) & 255, (center >> 16) & 255, (center >> 24) & 255);
         assert!(r <= 2 && g >= 253 && b.abs_diff(64) <= 2 && a >= 253, "unexpected ESSL 1.00 pixel RGBA=({r},{g},{b},{a})");
+
+        // Two strips with the highest index between them: the left and the right quarter, and nothing in the middle
+        let corners: [f32; 16] = [-1.0, -1.0, -1.0, 1.0, -0.5, -1.0, -0.5, 1.0, 0.5, -1.0, 0.5, 1.0, 1.0, -1.0, 1.0, 1.0];
+        let (short, long) = ([0u16, 1, 2, 3, 0xffff, 4, 5, 6, 7], [0u32, 1, 2, 3, u32::MAX, 4, 5, 6, 7]);
+        for (ty, at) in [(0x1403, short.as_ptr() as u64), (0x1405, long.as_ptr() as u64)] {
+            call(&mut c, "glClear", &[0x4000]);
+            call(&mut c, "glVertexAttribPointer", &[0, 2, 0x1406, 0, 0, corners.as_ptr() as u64]);
+            call(&mut c, "glEnable", &[0x8d69]);
+            assert_eq!(call(&mut c, "glIsEnabled", &[0x8d69]) as u8, 1);
+            call(&mut c, "glDrawElements", &[5, 9, ty, at]);
+            call(&mut c, "glDisable", &[0x8d69]);
+            call_f(&mut c, "glLineWidth", &[], &[5.0]);
+            let mut row = [0u32; 64];
+            call(&mut c, "glReadPixels", &[0, 32, 64, 1, 0x1908, 0x1401, row.as_mut_ptr() as u64]);
+            assert_eq!(call(&mut c, "glGetError", &[]), 0);
+            assert_eq!([4, 32, 60].map(|x| row[x] >> 8 & 255 > 250), [true, false, true], "a strip with indices of kind {ty:#x}");
+        }
+
+        // (what comes next draws the triangle again)
+        call(&mut c, "glVertexAttribPointer", &[0, 2, 0x1406, 0, 0, verts.as_ptr() as u64]);
 
         // Now verify ESSL 3.00 + ETC1 compressed texture software decode + VBO draw!
         let vs3 = CString::new("#version 300 es\nlayout(location=0) in vec2 pos;\nout vec2 uv;\nvoid main(){ uv = pos * 0.5 + 0.5; gl_Position = vec4(pos, 0.0, 1.0); }").unwrap();
