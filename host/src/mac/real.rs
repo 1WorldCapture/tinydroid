@@ -20,8 +20,8 @@ fn word(name: &[u8]) -> Option<String> {
 
 /// There are no containers here
 pub fn apart() -> Option<String> { None }
-/// (no test starts a device on macOS)
-pub fn case(_: &[&str]) -> bool { false }
+/// Is this a Mac of that kind?
+pub fn case(names: &[&str]) -> bool { word(b"hw.model\0").is_some_and(|m| names.contains(&m.as_str())) }
 pub fn guest() -> Option<String> {
     if num(b"kern.hv_vmm_present\0").is_some_and(|n| n != 0) { return Some("virtual machine".into()); }
     #[cfg(target_arch = "x86_64")]
