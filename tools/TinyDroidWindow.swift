@@ -1063,11 +1063,14 @@ if CommandLine.arguments.contains("--test") {
     screen.hush()
     // Pictures and sound go on behind the question before a page opens.
     var went = false
-    DispatchQueue.main.async { went = app.modalWindow == nil }
+    DispatchQueue.main.async { expect(app.modalWindow == nil, "a question stops everything until it is answered"); went = true }
     dock.orderFront(nil)
     screen.handle("askurl\0Open?\0http://localhost:9/\0Open\0Cancel")
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
-    expect(went && dock.attachedSheet != nil, "a question stops everything until it is answered")
+    // (an old Mac takes its time to show it)
+    let late = Date() + 10
+    while !(went && dock.attachedSheet != nil), Date() < late { RunLoop.main.run(until: Date() + 0.05) }
+    expect(went, "nothing goes on while a question is there")
+    expect(dock.attachedSheet != nil, "there is no question")
     dock.endSheet(dock.attachedSheet!)
     dock.orderOut(nil)
     // A panel above the picture has its own pixels, and its corner stays where it is on the device.
