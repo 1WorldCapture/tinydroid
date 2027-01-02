@@ -105,8 +105,11 @@ Behind the address of the page, `?level=2` puts every message into its log, and 
 
     tools/dist.sh image tinydroid-linux-x86_64.tar.xz
     tools/dist-win.sh image tinydroid-windows-x86_64.zip
+    tools/dist-mac.sh tinydroid-linux-x86_64.tar.xz target/own.zip tinydroid-macos.zip    # on a Mac
 
-Both need `tools/dev/java.sh` before, and a [real computer](usage.md#one-device-per-computer), because a device starts on the way. They build the program without the test switches, start a development build once to make the index of all classes, and pack the program with the image, `LICENSE` and `NOTICE`. `dist.sh` also writes the package as a ZIP, because single files can be read out of that over the network. Beside the package they put `openjdk-classes-src.tar.gz`, the source code of the classes in the image that come from OpenJDK (`tools/licences.sh`). The GPL wants it offered at the same place, so it has to go wherever the package goes. A program from these scripts also has the Java part in it, so that it can repair the `image/` of another version when somebody updates by copying only the program (`host/src/own.rs`).
+The first two need `tools/dev/java.sh` before, and a [real computer](usage.md#one-device-per-computer), because a device starts on the way. They build the program without the test switches, start a development build once to make the index of all classes, and pack the program with the image, `LICENSE` and `NOTICE`. `dist.sh` also writes the package as a ZIP, because single files can be read out of that over the network. Beside the package they put `openjdk-classes-src.tar.gz`, the source code of the classes in the image that come from OpenJDK (`tools/licences.sh`). The GPL wants it offered at the same place, so it has to go wherever the package goes. A program from these scripts also has the Java part in it, so that it can repair the `image/` of another version when somebody updates by copying only the program (`host/src/own.rs`).
+
+`dist-mac.sh` takes the image out of the Linux package and compiles the program, its window and ANGLE for the processor of the Mac that it runs on. `tests/macpack.sh` tries such a package.
 
 Before you give a package to others, read the next section, [NOTICE](../NOTICE) and the [license](../LICENSE), which does not allow business use.
 
@@ -164,14 +167,14 @@ What every start needs should lie on the same pages, because pages are what memo
 
 ## Making a release
 
-1. Raise the version in `host/Cargo.toml`, `host/win/tinydroid.rc` (there also in the form `0,12,0,0`) and `host/win/tinydroid.manifest`. Then make the resource file again:
+1. Raise the version in `host/Cargo.toml`, `host/win/tinydroid.rc` (there also in the form `0,12,1,0`) and `host/win/tinydroid.manifest`. Then make the resource file again:
 
        cd host/win && python3 -m ziglang rc /:auto-includes none /:output-format coff /:target x64 tinydroid.rc tinydroid.o
 
 2. Run all tests ([testing.md](testing.md)). If a library has another version now, or the image has changed, correct `NOTICE`. Describe the release in `docs/releases/v<version>.md`.
-3. Push the tag: `git tag v0.12.0 && git push origin v0.12.0`. GitHub builds both packages from nothing, tries the Windows package on a Windows of its own, and publishes everything together (`.github/workflows/release.yml`): the packages, the single program for an update, `LICENSE` and `NOTICE`, `openjdk-classes-src.tar.gz` and the checksums. If the check fails, the release stays a draft. To try a branch on a real Windows without publishing anything, run `gh workflow run release.yml --ref <branch> -f publish=false`; its version must not have a release yet.
+3. Push the tag: `git tag v0.12.1 && git push origin v0.12.1`. GitHub builds all packages from nothing, tries those for Windows and the Mac on computers of its own, and publishes everything together (`.github/workflows/release.yml`): the packages, the single program for an update, `LICENSE` and `NOTICE`, `openjdk-classes-src.tar.gz` and the checksums. If the check fails, the release stays a draft. To try a branch on a real Windows without publishing anything, run `gh workflow run release.yml --ref <branch> -f publish=false`; its version must not have a release yet.
 
-   `tools/release.sh OUT` makes the same files on a computer of your own. Try them, and publish them with GitHub's tool:
+   `tools/release.sh OUT` makes the same files on a computer of your own, except those for the Mac. Try them, and publish them with GitHub's tool:
 
-       gh release create v0.12.0 --title "Tinydroid 0.12.0" --notes-file docs/releases/v0.12.0.md OUT/*
+       gh release create v0.12.1 --title "Tinydroid 0.12.1" --notes-file docs/releases/v0.12.1.md OUT/*
 4. On Windows, copy only the new program into the folder of the version before, and look whether apps and data are still there.

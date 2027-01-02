@@ -40,11 +40,11 @@ Everything lies in the folder of the program. `image` is Android, `storage` has 
 
 The package needs x86-64 and glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36), on a real computer: no virtual machine, no WSL and no container. A program that you have built yourself also needs a glibc that is not older than on the computer where it was built.
 
-Versions after 0.11.5 have a window: run `./tinydroid`, and it opens with the home screen. Drop an APK on it to install and open it. The buttons below the picture are Back, Home and, on the right, three dots with the quick settings, such as full screen and rotation. Apps may use the network, unless you turn that off there or say `--offline`.
+Run `./tinydroid`, and a window opens with the home screen (from version 0.12 on). Drop an APK on it to install and open it. The buttons below the picture are Back, Home and, on the right, three dots with the quick settings, such as full screen and rotation. Apps may use the network, unless you turn that off there or say `--offline`.
 
 The window speaks X11 by itself and needs no toolkit. On a desktop with Wayland it runs through Xwayland, which nearly all of them have. Sound goes through ALSA, which PipeWire and PulseAudio answer as well. The choice of a file and the question before an app opens your browser need `zenity` or `kdialog`. Input methods for Chinese, Japanese and Korean do not work in it yet; they do in the page.
 
-On macOS the same window opens when `TinyDroidWindow` sits beside the program (see [building.md](building.md#on-macos)). On a computer without a display, with 0.11.5 and older versions, or if you prefer it, the screen is a page that only this computer can open:
+On a computer without a display, with 0.11.5 and older versions, or if you prefer it, the screen is a page that only this computer can open:
 
     ./tinydroid --serve 8080                          # the screen is at http://localhost:8080
     ./tinydroid --serve 8080 --net                    # apps may use the network
@@ -55,6 +55,21 @@ On macOS the same window opens when `TinyDroidWindow` sits beside the program (s
 Files that you drop on the page go to the Download folder of the device, APKs are installed. What you copy into `storage/data/app` is installed as well. `storage` is made next to the program, or at the top of the source tree if the program was started from `target`.
 
 With `--serve`, apps have no network unless you say `--net`.
+
+## macOS
+
+There is a package for Apple silicon (`arm64`) and one for Intel (`x86_64`). It needs macOS 11 or newer, on a real Mac and not in a virtual machine.
+
+Apple has not checked the program, because that takes a paid account. So macOS blocks it if a browser has downloaded it: after the first try, open System Settings, Privacy & Security, and choose "Open Anyway". It can ask more than once, because several files of the package run. What you download in the Terminal is not blocked:
+
+    curl -LO https://github.com/zhinea/tinydroid/releases/download/v0.12.1/tinydroid-v0.12.1-macos-arm64.zip
+    unzip -q tinydroid-v0.12.1-macos-arm64.zip
+    cd tinydroid-macos-arm64
+    ./tinydroid
+
+`shasum -a 256` on the ZIP has to say what `SHA256SUMS` beside it says. Or [build it yourself](building.md#on-macos).
+
+A window opens with the home screen. Drop an APK on it to install and open it. Everything lies in the folder of the program, as on Windows: to update, copy the files of a new package except `storage` over the old ones, and to uninstall, delete the folder. `./tinydroid --serve 8080` shows the screen in the browser instead.
 
 ## Browser
 
