@@ -1,6 +1,6 @@
 # Getting started
 
-Tinydroid runs apps for Android 11 on Windows and Linux without emulating a phone. This page goes from the download to an open app. The [usage page](../../docs/usage.md) has everything else.
+Tinydroid runs apps for Android 11 on Windows, macOS and Linux without emulating a phone. This page goes from the download to an open app. The [usage page](../../docs/usage.md) has everything else.
 
 It is experimental. Of 368 free apps that were tried, 169 do what they are for, and 20 do not work at all. [The list](../../docs/apps.md) says which.
 
