@@ -665,7 +665,8 @@ pub fn register(n: &mut Nats) {
     n.n("sync", |vm, a| { let fd = fd_int(vm, a.r(0)); match crate::fw::proxy::native(vm, |vm, new| crate::fw::proxy::sync(vm, fd, new))? { Ok(_) => Ok(0), Err(_) => err("Ljava/io/SyncFailedException;", "sync failed") } });
     n.class("Ljava/io/FileInputStream;");
     n.n("available0", |vm, a| { let f = vm.get_field(a.r(0), "fd") as Ref; let fd = fd_int(vm, f); Ok(avail(vm, fd).unwrap_or(0) as u64) });
-    n.n("skip0", |vm, a| { let f = vm.get_field(a.r(0), "fd") as Ref; let fd = fd_int(vm, f); if vm.ext.files.seek(fd, a.j(1), 1).is_err() { return err("Ljava/io/IOException;", "Illegal seek"); } Ok(a.j(1) as u64) });
+    // (a pipe, a socket or a terminal cannot seek: Java catches this exception, and reads what is to be skipped)
+    n.n("skip0", |vm, a| { let f = vm.get_field(a.r(0), "fd") as Ref; let fd = fd_int(vm, f); match vm.ext.files.seek(fd, a.j(1), 1) { Ok(_) => Ok(a.j(1) as u64), Err(ESPIPE) => err("Ljava/io/FileInputStream$UseManualSkipException;", ""), Err(e) => errno(vm, "", e) } });
     n.class("Ljava/io/UnixFileSystem;");
     n.n("initIDs", |_, _| Ok(0));
     n.n("getBooleanAttributes0", |vm, a| { let p = path(vm, a.r(1))?; Ok(match crate::a64::proc::stat_path(vm, &p, true) { Ok(s) => 1 | if s.mode & 0o170000 == S_DIR { 4 } else if s.mode & 0o170000 == S_REG { 2 } else { 0 }, Err(_) => 0 }) });
