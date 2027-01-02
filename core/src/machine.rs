@@ -527,7 +527,7 @@ mod tests {
     #[test]
     fn a_window_that_wants_a_picture_wakes_the_device() {
         let wants = std::rc::Rc::new(std::cell::Cell::new(false));
-        let mut m = Machine { vm: Vm::new(Box::new(Window(wants.clone()))), went: 0, pull: false, keep: Keeper::default(), _only: Only };
+        let mut m = Machine { vm: Vm::new(Box::new(Window(wants.clone()))), went: 0, pull: false, look: (0, 0.), keep: Keeper::default(), _only: Only };
         m.vm.ext.fw.screen.held = true;
         assert_eq!(m.rest(1000 * MS), 1000 * MS, "the window takes no picture yet");
         wants.set(true);
