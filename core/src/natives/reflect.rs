@@ -404,8 +404,7 @@ fn fields_of(vm: &mut Vm, c: ClassId, public: bool) -> NRes {
     }
     Ok(obj_array(vm, "Ljava/lang/reflect/Field;", &v) as u64)
 }
-fn fill_iftable(vm: &mut Vm, a: A) -> NRes {
-    let r = a.r(0);
+fn fill_iftable(vm: &mut Vm, r: Ref) -> NRes {
     let o = vm.k.o_class.iftable;
     if vm.heap.r32(r, o) != 0 { return Ok(0); }
     let c = vm.class_from_mirror(r);
@@ -526,7 +525,7 @@ pub fn register(n: &mut Nats) {
     });
     n.n("isInstance", |vm, a| { if a.r(1) == 0 { return Ok(0); } let t = rcls(vm, a); let c = vm.heap.class_of(a.r(1)); Ok(vm.instance_of(c, t) as u64) });
     n.n("getInterfacesInternal", |vm, a| { let v = vm.declared(rcls(vm, a)).to_vec(); if v.is_empty() { return Ok(0); } Ok(class_array(vm, &v) as u64) });
-    for h in ["getPublicMethodsInternal", "getPublicFieldsRecursive", "findInterfaceMethod", "getPublicMethodRecursive"] { n.hook(h, fill_iftable); }
+    for h in ["getPublicMethodsInternal", "getPublicFieldsRecursive", "findInterfaceMethod", "getPublicMethodRecursive"] { n.hook(h, |vm, a| fill_iftable(vm, a.r(0))); }
     n.n("getDeclaredMethodsUnchecked", |vm, a| {
         let mut v = Vec::new();
         for m in vm.in_order(rcls(vm, a)) {
@@ -708,7 +707,12 @@ pub fn register(n: &mut Nats) {
     n.class("Ljava/lang/reflect/Field;");
     n.n("getNameInternal", |vm, a| { let f = field_of(vm, a.r(0)); let r = vm.str_mutf8(vm.fname(f)); Ok(vm.intern(r) as u64) });
     n.n("getArtField", |vm, a| Ok(field_of(vm, a.r(0)).raw()));
-    n.n("get", |vm, a| { let (f, o) = field_target(vm, a)?; let v = fget(vm, f, o); Ok(vm.box_val(f.ty(), v) as u64) });
+    n.n("get", |vm, a| {
+        let (f, o) = field_target(vm, a)?;
+        if o != 0 && f.class() == vm.k.class && f.off() == vm.k.o_class.iftable { fill_iftable(vm, o)?; }
+        let v = fget(vm, f, o);
+        Ok(vm.box_val(f.ty(), v) as u64)
+    });
     n.n("set", |vm, a| {
         let (f, o) = field_target(vm, a)?;
         let ty = f.ty();
