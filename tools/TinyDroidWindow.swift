@@ -2,6 +2,7 @@ import AppKit
 import AVFoundation
 import Accelerate
 import IOSurface
+import GameController
 
 // The link between the device and this window: a stream of messages of one byte for the kind, four for the length, and the rest.
 // Writing and reading are on queues of their own, so neither waits for the other.
@@ -67,6 +68,67 @@ final class Link {
     }
 }
 
+// What lies above the picture in pixels of the monitor, as sharp as everything else there: the quick settings. A mouse goes through it to the picture, where the device knows what is there.
+final class Pane: NSView {
+    // Where its lower right corner is on the device, and how big it is on the monitor
+    var at = (r: 0, b: 0, w: 0, h: 0)
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+// One controller, as in the other windows (host/src/gamepad.rs): buttons and directions of the left stick are keys from 800 on, and 820 says that there is no controller any more.
+// It is looked for only while the device wants one: a game has keys for it, or somebody is making them.
+final class Pad: NSObject {
+    var send: (Bool, Int) -> Void = { _, _ in }
+    // Does the window have the keys?
+    var ours: () -> Bool = { true }
+    private var on = false
+    private var now: GCController?
+    // Which are down. nil: nobody knows, and until all of them are at rest nothing counts.
+    private(set) var held: Int?
+    // A B X Y, shoulders, triggers, back, start, both sticks, cross; then the left stick up, down, left and right. What is down already stays down a little longer, so nothing flickers at the edge.
+    static func bits(_ b: [Bool], _ triggers: (Float, Float), _ stick: (Float, Float), _ held: Int) -> Int {
+        var n = 0
+        for (i, d) in b.enumerated() where d { n |= 1 << (i < 6 ? i : i + 2) }
+        for (i, v) in [(6, triggers.0), (7, triggers.1)] where v > (held & 1 << i == 0 ? 0.118 : 0.079) { n |= 1 << i }
+        for (i, v) in [(16, stick.1), (17, -stick.1), (18, -stick.0), (19, stick.0)] where v >= (held & 1 << i == 0 ? 0.55 : 0.35) { n |= 1 << i }
+        return n
+    }
+    func want(_ yes: Bool) {
+        guard yes != on else { return }
+        on = yes
+        for n in [Notification.Name.GCControllerDidConnect, .GCControllerDidDisconnect] {
+            if yes { NotificationCenter.default.addObserver(self, selector: #selector(change), name: n, object: nil) } else { NotificationCenter.default.removeObserver(self, name: n, object: nil) }
+        }
+        change()
+    }
+    @objc private func change() {
+        let all = on ? GCController.controllers().filter { $0.extendedGamepad != nil } : []
+        // (the same one until it goes away)
+        if let now, all.contains(where: { $0 === now }) { return }
+        now?.extendedGamepad?.valueChangedHandler = nil
+        letGo()
+        now = all.first
+        now?.extendedGamepad?.valueChangedHandler = { [weak self] g, _ in self?.look(g) }
+        look()
+    }
+    // Somebody else gets the keys, or the controller is gone.
+    func letGo() { if held != nil { held = nil; send(false, 820) } }
+    func look() { if let g = now?.extendedGamepad { look(g) } }
+    private func look(_ g: GCExtendedGamepad) {
+        let b = [g.buttonA, g.buttonB, g.buttonX, g.buttonY, g.leftShoulder, g.rightShoulder, g.buttonOptions, g.buttonMenu, g.leftThumbstickButton, g.rightThumbstickButton, g.dpad.up, g.dpad.down, g.dpad.left, g.dpad.right]
+        found(b.map { $0?.isPressed ?? false }, (g.leftTrigger.value, g.rightTrigger.value), (g.leftThumbstick.xAxis.value, g.leftThumbstick.yAxis.value))
+    }
+    func found(_ b: [Bool], _ triggers: (Float, Float), _ stick: (Float, Float)) {
+        guard let was = held else {
+            if ours(), Pad.bits(b, triggers, stick, -1) == 0 { held = 0 }
+            return
+        }
+        let n = Pad.bits(b, triggers, stick, was)
+        held = n
+        for i in 0..<20 where (n ^ was) & 1 << i != 0 { send(n & 1 << i != 0, 800 + i) }
+    }
+}
+
 final class Screen: NSView, NSWindowDelegate, NSApplicationDelegate {
     var link: Link?
     // The picture lies in memory that the window server reads itself, so nobody makes a copy of it. While it shows one surface the next picture goes into another.
@@ -77,7 +139,7 @@ final class Screen: NSView, NSWindowDelegate, NSApplicationDelegate {
     var size = NSSize.zero
     var shared: UnsafeMutableRawPointer?
     var sharedMapped = false
-    let sharedSize = 16 << 20
+    var sharedSize = 16 << 20
     private func mapShared() -> UnsafeMutableRawPointer? {
         guard let s = ProcessInfo.processInfo.environment["TINYDROID_FRAME_FD"], let fd = Int32(s), fd >= 0 else { return nil }
         var info = stat()
@@ -208,10 +270,53 @@ final class Screen: NSView, NSWindowDelegate, NSApplicationDelegate {
         let l = Link(fd: fd)
         link = l
         l.start(onMessage: { [weak self] kind, data in self?.got(kind, data) }, onClose: { [weak self] in self?.closed() })
+        pad.ours = { [weak self] in self?.window?.isKeyWindow == true }
+        pad.send = { [weak self] d, k in self?.send("k \(d ? 0 : 1) \(k) 0") }
         l.send("screen " + room())
         l.send("sound")
         return true
     }
+    let pane = Pane(frame: .zero)
+    func lay(_ d: Data) {
+        pane.removeFromSuperview()
+        pane.layer?.contents = nil
+        guard d.count == 8, let shared, let place = superview else { return }
+        let v = d.withUnsafeBytes { Array($0.bindMemory(to: UInt16.self)).map(Int.init) }, (w, h) = (v[2], v[3])
+        guard w > 0, h > 0, w * h * 4 <= sharedSize, let s = IOSurface(properties: [.width: w, .height: h, .bytesPerElement: 4, .pixelFormat: kCVPixelFormatType_32BGRA]) else { return }
+        s.lock(options: [], seed: nil)
+        var src = vImage_Buffer(data: shared + sharedSize - w * h * 4, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: w * 4)
+        var dst = vImage_Buffer(data: s.baseAddress, height: vImagePixelCount(h), width: vImagePixelCount(w), rowBytes: s.bytesPerRow)
+        vImagePermuteChannels_ARGB8888(&src, &dst, [2, 1, 0, 3], vImage_Flags(kvImageDoNotTile))
+        s.unlock(options: [], seed: nil)
+        pane.at = (v[0], v[1], w, h)
+        pane.wantsLayer = true
+        pane.layerContentsRedrawPolicy = .never
+        pane.layer?.contents = s
+        place.addSubview(pane, positioned: .above, relativeTo: self)
+        pin()
+    }
+    // Pixels of the monitor for each point
+    var dots: CGFloat { window?.backingScaleFactor ?? 1 }
+    // The panel keeps its size when the picture gets another one, and lies on whole pixels.
+    func pin() {
+        guard pane.superview != nil, front >= 0 else { return }
+        let a = area, p = pane.at, w = CGFloat(p.w) / dots, h = CGFloat(p.h) / dots
+        func whole(_ v: CGFloat) -> CGFloat { (v * dots).rounded() / dots }
+        pane.frame = convert(NSRect(x: whole(a.minX + CGFloat(p.r) * a.width / size.width - w), y: whole(a.minY + CGFloat(p.b) * a.height / size.height - h), width: w, height: h), to: superview)
+    }
+    // How many pixels of the monitor are an inch in other windows, and how many are as wide as one of the device: so the quick settings are as big as the rest of the window, whatever size the picture has.
+    var told = ""
+    func look() {
+        guard front >= 0, area.width > 0 else { return }
+        var z = area.width * dots / size.width
+        if abs(z - 1) * max(size.width, size.height) < 2 { z = 1 }
+        let s = "look \(Int((160 * dots).rounded())) \(z)"
+        if s != told { told = s; send(s) }
+    }
+    override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); pin(); look() }
+    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); pin(); look() }
+    let pad = Pad()
+    func windowDidBecomeKey(_ notification: Notification) { pad.look() }
     func got(_ kind: UInt8, _ d: Data) {
         switch kind {
         case 1: handle(String(decoding: d, as: UTF8.self))
@@ -219,17 +324,20 @@ final class Screen: NSView, NSWindowDelegate, NSApplicationDelegate {
         case 3:
             if frameData(d) { taken() }
             else { NSLog("Invalid frame"); link = nil; closed() }
-        case 4: buildMenu(String(decoding: d, as: UTF8.self))
+        // (it comes when a device begins, which does not know yet how big its pixels are)
+        case 4: buildMenu(String(decoding: d, as: UTF8.self)); told = ""; look()
+        case 5: lay(d)
         default: break
         }
     }
-    // The device draws the next picture when it hears that this one was taken. Nobody sees a minimised window, so it hears that when the window is open again.
+    // The device draws the next picture when it hears that this one was taken. Nobody sees a minimised or hidden window, so it hears that when the window is there again.
     var owed = false
     func taken() {
-        owed = window?.isMiniaturized == true
+        owed = window?.isMiniaturized == true || NSApp.isHidden
         if !owed { send("ok") }
     }
     func windowDidDeminiaturize(_ notification: Notification) { if owed { taken() } }
+    func applicationDidUnhide(_ notification: Notification) { if owed { taken() } }
     func closed() {
         guard !quitting else { return }
         quitting = true
@@ -239,6 +347,7 @@ final class Screen: NSView, NSWindowDelegate, NSApplicationDelegate {
         let f = s.split(separator: Character("\0"), omittingEmptySubsequences: false).map(String.init)
         if s.hasPrefix("title ") { window?.title = String(s.dropFirst(6)) }
         else if s.hasPrefix("typing ") { typing = s.hasSuffix("1") }
+        else if s.hasPrefix("pad ") { pad.want(s.hasSuffix("1")) }
         else if f[0] == "pick" { pick(f.count > 1 ? f[1] : "") }
         else if s == "toggle" { fill(!wish) }
         else if s.hasPrefix("fullscreen ") { if !turning { fill(s.hasSuffix("1")) } }
@@ -360,6 +469,8 @@ final class Screen: NSView, NSWindowDelegate, NSApplicationDelegate {
             s.unlock(options: [], seed: nil)
             guard ok else { return false }
             show(i, changed)
+            // (the first one, or the device is held another way)
+            if told.isEmpty || sheets.count == 1 { pin(); look() }
             return true
         }
     }
@@ -504,7 +615,7 @@ final class Screen: NSView, NSWindowDelegate, NSApplicationDelegate {
     static func isText(_ t: String) -> Bool { !t.isEmpty && t.unicodeScalars.allSatisfy { $0.value >= 32 && $0.value != 127 && !(0xf700...0xf8ff).contains($0.value) } }
     func letGo() { for k in held.values { send("k 1 \(k) 0") }; held = [:] }
     // Somebody else gets the keys from now on.
-    func windowDidResignKey(_ notification: Notification) { letGo() }
+    func windowDidResignKey(_ notification: Notification) { letGo(); pad.letGo() }
     override func keyDown(with e: NSEvent) {
         let f = e.modifierFlags
         if f.contains(.command) { return }
@@ -818,9 +929,39 @@ if CommandLine.arguments.contains("--test") {
     expect(screen.queued == 0, "sound that is never played keeps out what comes next")
     screen.hush()
     // Pictures and sound go on behind the question before a page opens.
-    DispatchQueue.main.async { expect(app.modalWindow == nil, "a question stops everything until it is answered") }
+    var went = false
+    DispatchQueue.main.async { went = app.modalWindow == nil }
+    dock.orderFront(nil)
     screen.handle("askurl\0Open?\0http://localhost:9/\0Open\0Cancel")
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+    expect(went && dock.attachedSheet != nil, "a question stops everything until it is answered")
+    dock.endSheet(dock.attachedSheet!)
+    dock.orderOut(nil)
+    // A panel above the picture has its own pixels, and its corner stays where it is on the device.
+    let all2 = NSRect(x: 0, y: 0, width: 400, height: 444), k = dock.backingScaleFactor
+    dock.setContentSize(all2.size)
+    p[0] = 0xff0000ff; for n in 12..<16 { p[n] = UInt32(0xff000000 + n) }
+    screen.sharedSize = 64
+    precondition(screen.frameData(header(2, 2, 0, 0, 2, 2)) && screen.area == NSRect(x: 0, y: 0, width: 400, height: 400))
+    func corner(_ v: [UInt16]) -> Data { v.withUnsafeBytes { Data($0) } }
+    screen.lay(corner([2, 1, 2, 2]))
+    expect(screen.pane.frame == NSRect(x: 400 - 2 / k, y: 244, width: 2 / k, height: 2 / k), "the panel is at \(screen.pane.frame)")
+    dock.setContentSize(NSSize(width: 200, height: 244))
+    expect(screen.pane.frame == NSRect(x: 200 - 2 / k, y: 144, width: 2 / k, height: 2 / k), "the panel of a smaller window is at \(screen.pane.frame)")
+    expect(screen.told == "look \(Int(160 * k)) \(100 * k)", "the window says: \(screen.told)")
+    precondition(all.hitTest(NSPoint(x: 199.5, y: 144.5)) === screen)
+    screen.lay(Data())
+    precondition(screen.pane.superview == nil)
+    // A gamepad: each button has its number, a stick needs more to go down than to stay there, and what was held when it came does not count.
+    let rest = [Bool](repeating: false, count: 14)
+    for i in 0..<14 { var b = rest; b[i] = true; precondition(Pad.bits(b, (0, 0), (0, 0), 0) == 1 << (i < 6 ? i : i + 2)) }
+    precondition(Pad.bits(rest, (1, 0), (0, 1), 0) == 1 << 6 | 1 << 16 && Pad.bits(rest, (0, 1), (-1, 0), 0) == 1 << 7 | 1 << 18 && Pad.bits(rest, (0, 0), (1, -1), 0) == 1 << 19 | 1 << 17)
+    precondition(Pad.bits(rest, (0.1, 0), (0, 0.5), 0) == 0 && Pad.bits(rest, (0.1, 0), (0, 0.5), -1) == 1 << 6 | 1 << 16)
+    let pad = Pad(); var heard: [Int] = [], down = rest
+    pad.send = { d, k in heard.append(d ? k : -k) }
+    down[1] = true; pad.found(down, (0, 0), (0, 0)); pad.found(rest, (0, 0), (0, 0))
+    pad.found(down, (0, 0), (0, 0)); pad.found(down, (0, 0), (1, 0)); pad.found(rest, (0, 0), (1, 0)); pad.letGo(); pad.letGo()
+    expect(heard == [801, 819, -801, -820], "a gamepad says \(heard)")
     buf.deallocate()
     print("Frame tests OK"); exit(0)
 }
