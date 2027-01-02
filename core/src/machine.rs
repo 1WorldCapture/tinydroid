@@ -46,7 +46,7 @@ impl Config {
         if let Some(v) = own("zone=") { self.tz = v; }
     }
 }
-pub struct Machine { pub vm: Box<Vm>, /* when the finger moved last, or 0 */ went: i64, /* a finger that began on the status bar */ pull: bool, keep: Keeper, _only: Only }
+pub struct Machine { pub vm: Box<Vm>, /* when the finger moved last, or 0 */ went: i64, /* a finger that began on the status bar */ pull: bool, /* what the quick settings heard last of how big the picture is; 0: nobody has opened them */ look: (i32, f32), keep: Keeper, _only: Only }
 /// A process has one device, never a second one beside it. That a computer has one such process is up to whoever runs it (host/src/one.rs, web/www/device.js).
 struct Only;
 static THERE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -344,7 +344,7 @@ impl Machine {
         for (k, v) in &c.props { if k == "tinydroid.zone" { let z = crate::zone::name(&mut vm, v, &region); crate::fw::os::set_prop(&mut vm, k, &z); } else { crate::fw::os::set_prop(&mut vm, k, v); } }
         vm.start()?;
         vm.start_daemons()?;
-        Ok(Machine { vm, went: 0, pull: false, keep: Keeper { budget: c.budget_mb as u64 * 1024, ..Default::default() }, _only: only })
+        Ok(Machine { vm, went: 0, pull: false, look: (0, 0.), keep: Keeper { budget: c.budget_mb as u64 * 1024, ..Default::default() }, _only: only })
     }
     /// Boot into an app (guest path of its APK) or the home screen ("").
     pub fn open(&mut self, apk: &str) -> Result<(), String> {
@@ -472,8 +472,11 @@ impl Machine {
     /// Hold the device another way: 0 to 3 quarters of a turn; "" for the other one of upright and lying. It counts for apps that do not ask for
     /// one of them.
     pub fn turn(&mut self, how: &str) { self.tell("Ltinydroid/Wm;", "user(Ljava/lang/String;)V", how) }
-    /// The panel with what one changes often opens above the app in front, or closes.
-    pub fn quick(&mut self) { self.tell("Ltinydroid/Quick;", "toggle(Ljava/lang/String;)V", "") }
+    /// The panel with what one changes often opens above the app in front, or closes. It is as big as other things on that monitor: `inch`, so many of its pixels are an inch there (0: nobody
+    /// knows), and `zoom`, so many are as wide as a pixel of the device.
+    pub fn quick(&mut self, inch: i32, zoom: f32) { self.look = (inch, zoom); self.tell("Ltinydroid/Quick;", "toggle(Ljava/lang/String;)V", &format!("{inch} {zoom}")) }
+    /// The picture may have another size than before. This costs nothing as long as it has not.
+    pub fn spread(&mut self, inch: i32, zoom: f32) { if self.look.0 != 0 && self.look != (inch, zoom) { self.look = (inch, zoom); self.tell("Ltinydroid/Quick;", "spread(Ljava/lang/String;)V", &format!("{inch} {zoom}")) } }
     /// Who draws OpenGL from the next app on: "gpu", "cpu", or "auto" as it fits
     pub fn gl(&mut self, how: &str) { self.tell("Ltinydroid/Prefs;", "gl(Ljava/lang/String;)V", how) }
     /// May native code use several processors, from the next app on: "auto", or "1" for one only

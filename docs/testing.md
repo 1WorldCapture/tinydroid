@@ -121,7 +121,8 @@ A development build takes a script, and shows no window then:
 | `gc`, `hist 30` | collect garbage; the classes with the most objects |
 | `trim`, `short 15` | what Android tells an app when memory gets short |
 | `fps 120`, `game on`, `rotate` | frame rate, game mode, the device held another way |
-| `quick` | the three dots below the picture: the quick settings open or close |
+| `quick`, `quick 160 1.5` | the three dots below the picture: the quick settings open or close (on a monitor with 160 pixels to an inch, 1.5 of them as wide as one of the device) |
+| `spread 160 2` | the picture has another size there now, and the quick settings that are open follow |
 
 The coordinates are pixels of the device, 720x1280 unless `--size` says something else. `--log 2` shows everything that the app logs. `--trace class,call,exc,native,svc` shows what the runtime does: classes, calls, exceptions, native methods, system calls.
 
