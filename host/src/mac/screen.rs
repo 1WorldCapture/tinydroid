@@ -211,7 +211,7 @@ impl Front for Screen {
     }
     fn tell(&mut self, s: &str) {
         match s.split_once(' ') {
-            Some(("typing", _)) => self.say(s),
+            Some(("typing" | "caret", _)) => self.say(s),
             Some(("full", v)) => self.say(&format!("fullscreen {v}")),
             Some(("window", "full")) => self.say("toggle"),
             Some(("language", _)) => self.send_menu(),
@@ -326,11 +326,16 @@ mod tests {
         // one message: the kind of a frame, its length, and where it changed
         let mut pf = libc::pollfd { fd: peer, events: libc::POLLIN, revents: 0 };
         assert_eq!(unsafe { libc::poll(&mut pf, 1, 1000) }, 1);
-        let mut b = [0u8; 17];
-        let mut n = 0;
-        while n < b.len() { let r = unsafe { libc::read(peer, b[n..].as_mut_ptr().cast(), b.len() - n) }; assert!(r > 0); n += r as usize; }
+        let hear = |n: usize| {
+            let (mut b, mut at) = (vec![0u8; n], 0);
+            while at < n { let r = unsafe { libc::read(peer, b[at..].as_mut_ptr().cast(), n - at) }; assert!(r > 0); at += r as usize; }
+            b
+        };
+        let b = hear(17);
         assert_eq!(&b[..5], &[FRAME, 12, 0, 0, 0]);
         assert_eq!(b[5..17].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>(), [2, 2, 0, 0, 2, 2]);
+        // An input method has to know whether somebody writes, and where.
+        for t in ["typing 1", "caret 30 358 34 429"] { crate::serve::Front::tell(&mut s, t); assert_eq!(hear(5 + t.len())[5..], *t.as_bytes()); }
         // The next process goes on in the middle of a message, and knows that the window still has a picture to show.
         let put = |b: &[u8]| assert_eq!(unsafe { libc::write(peer, b.as_ptr().cast(), b.len()) }, b.len() as isize);
         put(&[TEXT, 4, 0, 0, 0, b't', b'u']);

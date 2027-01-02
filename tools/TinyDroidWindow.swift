@@ -67,7 +67,7 @@ final class Link {
     }
 }
 
-final class Screen: NSView, NSWindowDelegate, NSApplicationDelegate {
+final class Screen: NSView, NSWindowDelegate, NSApplicationDelegate, NSTextInputClient {
     var link: Link?
     // The picture lies in memory that the window server reads itself, so nobody makes a copy of it. While it shows one surface the next picture goes into another.
     // `old`: the part of a surface that has changed since it was the one in front
@@ -231,7 +231,11 @@ final class Screen: NSView, NSWindowDelegate, NSApplicationDelegate {
     func handle(_ s: String) {
         let f = s.split(separator: Character("\0"), omittingEmptySubsequences: false).map(String.init)
         if s.hasPrefix("title ") { window?.title = String(s.dropFirst(6)) }
-        else if s.hasPrefix("typing ") { typing = s.hasSuffix("1") }
+        else if s.hasPrefix("typing ") { write(s.hasSuffix("1")) }
+        else if s.hasPrefix("caret ") {
+            let v = s.split(separator: " ").compactMap { Double($0) }
+            if v.count == 4 { caret = NSRect(x: v[0], y: v[1], width: v[2] - v[0], height: v[3] - v[1]); inputContext?.invalidateCharacterCoordinates() }
+        }
         else if f[0] == "pick" { pick(f.count > 1 ? f[1] : "") }
         else if s == "toggle" { fill(!wish) }
         else if s.hasPrefix("fullscreen ") { if !turning { fill(s.hasSuffix("1")) } }
@@ -364,6 +368,9 @@ final class Screen: NSView, NSWindowDelegate, NSApplicationDelegate {
     var gesture = 0
     var downAt = 0.0
     override func mouseDown(with e: NSEvent) {
+        // Who taps somewhere else is done with the word.
+        settle(true)
+        tapped = convert(e.locationInWindow, from: nil)
         if area.contains(convert(e.locationInWindow, from: nil)), let p = point(e) { finishTouch(); gesture += 1; pressed = true; downAt = ProcessInfo.processInfo.systemUptime; send("t 0 " + p) }
     }
     override func mouseDragged(with e: NSEvent) { if pressed, let p = point(e) { send("t 2 " + p) } }
@@ -399,13 +406,16 @@ final class Screen: NSView, NSWindowDelegate, NSApplicationDelegate {
     static let always: [UInt16:Int] = [53:4,36:66,76:66,51:67,48:61,117:112,115:122,119:123,116:92,121:93,123:21,124:22,125:20,126:19]
     static let signs: [UInt16:Int] = [49:62,43:55,47:56,27:69,24:70,33:71,30:72,42:73,41:74,39:75,44:76,50:68,29:7,18:8,19:9,20:10,21:11,23:12,22:13,26:14,28:15,25:16,
         82:144,83:145,84:146,85:147,86:148,87:149,88:150,89:151,91:152,92:153,65:158,67:155,69:157,75:154,78:156,122:131,120:132,99:133,118:134,96:135,97:136,98:137,100:138,101:139,111:142]
+    // A to Z where an English keyboard has them
+    static let letters: [UInt16] = [0,11,8,2,14,3,5,4,34,38,40,37,46,45,31,35,12,15,1,17,32,9,13,7,16,6]
     // Shift and Ctrl on both sides, and which bit says that they are down
     static let sides: [UInt16:(Int,UInt)] = [56:(59,0x2),60:(60,0x4),59:(113,0x1),62:(114,0x2000)]
     static func code(_ key: UInt16, _ text: String?, _ typing: Bool) -> Int? {
         if let k = always[key] { return k }
         if typing { return nil }
-        // A letter goes by what stands on the key: other keyboards have them elsewhere.
+        // A letter goes by what stands on the key: other keyboards have them elsewhere. Those of other scripts go by their place.
         if let t = text?.uppercased().utf8, t.count == 1, let c = t.first, c >= 65, c <= 90 { return Int(c)-65+29 }
+        if let c = text?.unicodeScalars.first, c.value > 126, let i = letters.firstIndex(of: key) { return i+29 }
         return signs[key]
     }
     // Shift, Ctrl and Caps Lock as Android counts them
@@ -420,10 +430,16 @@ final class Screen: NSView, NSWindowDelegate, NSApplicationDelegate {
         if f.contains(.command) { return }
         // (Ctrl+Shift+F9 is for the keys of a game and never a text: core/src/keymap.rs)
         let text = typing && !(e.keyCode == 101 && f.contains(.control) && f.contains(.shift))
+        // What somebody writes goes through macOS, which has the accents and input methods. It calls `insertText` and the like, or `doCommand`: that one is a key.
+        if text, held[e.keyCode] == nil {
+            left = false
+            interpretKeyEvents([e])
+            if !left { return }
+        }
         // Option with a key writes a character of its own.
         let k = held[e.keyCode] ?? (f.contains(.option) ? Screen.always[e.keyCode] : Screen.code(e.keyCode,e.charactersIgnoringModifiers,text))
-        if let k { held[e.keyCode] = k; send("k 0 \(k) \(Screen.meta(f))") }
-        else if let t = e.characters, Screen.isText(t) { send("x "+t) }
+        if let k { held[e.keyCode] = k; said = ""; send("k 0 \(k) \(Screen.meta(f))") }
+        else if !text, let t = e.characters, Screen.isText(t) { send("x "+t) }
     }
     override func keyUp(with e: NSEvent) { if let k = held.removeValue(forKey:e.keyCode) { send("k 1 \(k) \(Screen.meta(e.modifierFlags))") } }
     override func flagsChanged(with e: NSEvent) {
@@ -432,9 +448,81 @@ final class Screen: NSView, NSWindowDelegate, NSApplicationDelegate {
         guard let (k,bit) = Screen.sides[e.keyCode] else { return }
         if e.modifierFlags.rawValue & bit == 0 { keyUp(with:e) } else if !typing { held[e.keyCode] = k; send("k 0 \(k) \(Screen.meta(e.modifierFlags))") }
     }
+    // ---- input methods: macOS shows their lists of words, what they work on stands in the app ----
+    // `marked`: the word that one of them works on; `said`: what has been written since the last key or tap; `left`: a key is not for a text
+    var marked = "", said = "", left = false
+    // Where the caret is, in pixels of the device, and where in this view somebody has tapped last
+    var caret = NSRect.zero, tapped = NSPoint.zero
+    static let nowhere = NSRange(location: NSNotFound, length: 0)
+    // Without a field for text the keys belong to the app: an input method would keep them.
+    override var inputContext: NSTextInputContext? { typing ? super.inputContext : nil }
+    // A field for text has the focus, another one than before, or none.
+    func write(_ on: Bool) {
+        settle(false)
+        typing = on
+        // (AppKit looks for the input method now and not at the first key, which would be lost)
+        NSApp.updateWindows()
+        if on { ask() }
+    }
+    // The device says where the caret is whenever it hears of a word, and this one is empty.
+    func ask() { send("c ") }
+    // It is to end what it works on: that stays as it is, or goes.
+    func settle(_ keep: Bool) {
+        if !marked.isEmpty {
+            if keep { unmarkText() } else { marked = ""; ask() }
+            inputContext?.discardMarkedText()
+        }
+        said = ""
+    }
+    // macOS writes the end of it anew: a letter that somebody holds becomes one with an accent, and a syllable in Korean or Vietnamese changes with every key.
+    // What is the same stays in the app, and this is the rest to write. (Backspace takes the signs of a letter one by one.)
+    func anew(_ r: NSRange, _ t: String) -> String {
+        guard r.location != NSNotFound, r.length > 0, r.upperBound == said.utf16.count else { return t }
+        let old = said.unicodeScalars[String.Index(utf16Offset: r.location, in: said)...], new = t.unicodeScalars
+        let same = zip(old, new).prefix { $0 == $1 }.count, gone = old.count - same
+        for _ in 0..<gone { tap(67) }
+        said.unicodeScalars.removeLast(gone)
+        return String(new.dropFirst(same))
+    }
+    static func plain(_ x: Any) -> String { (x as? NSAttributedString)?.string ?? x as? String ?? "" }
+    func setMarkedText(_ x: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        if marked.isEmpty { _ = anew(replacementRange, "") }
+        marked = Screen.plain(x)
+        send("c " + marked)
+    }
+    func insertText(_ x: Any, replacementRange: NSRange) {
+        // (some keys insert control characters when Ctrl and Option are down)
+        var t = Screen.plain(x).filter { $0 == "\n" || Screen.isText(String($0)) }
+        if marked.isEmpty { t = anew(replacementRange, t) }
+        marked = ""
+        if !t.isEmpty { said += t; send("x " + t) }
+        ask()
+    }
+    func unmarkText() { if !marked.isEmpty { insertText(marked, replacementRange: Screen.nowhere) } }
+    override func doCommand(by selector: Selector) { left = true }
+    func hasMarkedText() -> Bool { !marked.isEmpty }
+    func markedRange() -> NSRange { marked.isEmpty ? Screen.nowhere : NSRange(location: said.utf16.count, length: marked.utf16.count) }
+    func selectedRange() -> NSRange { NSRange(location: said.utf16.count + marked.utf16.count, length: 0) }
+    func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }
+    // (those for Korean and Vietnamese look here for the syllable that they go on with)
+    func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? {
+        let all = (said + marked) as NSString, r = NSIntersectionRange(range, NSRange(location: 0, length: all.length))
+        guard r.length > 0 else { return nil }
+        actualRange?.pointee = r
+        return NSAttributedString(string: all.substring(with: r))
+    }
+    func characterIndex(for point: NSPoint) -> Int { NSNotFound }
+    // The list of words opens at the caret. What is not a field for text (a web page) does not say where in it one writes: that is where somebody has tapped.
+    var place: NSRect {
+        let a = area, k = a.width / max(1, size.width)
+        if caret.height > size.height / 7 { return NSRect(x: tapped.x, y: tapped.y - 12, width: 1, height: 24) }
+        return NSRect(x: a.minX + caret.minX * k, y: a.minY + caret.minY * k, width: max(1, caret.width * k), height: max(8, caret.height * k))
+    }
+    func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect { window?.convertToScreen(convert(place, to: nil)) ?? .zero }
     // The menu bar: the device sends the words and keys of everything it offers; this window puts them where a Mac expects them.
     @objc func menuAction(_ sender: NSMenuItem) { if let id = sender.representedObject as? String { act(id) } }
     func act(_ id: String) {
+        settle(true)
         switch id {
         case "hide": NSApp.hide(nil)
         case "quit": NSApp.terminate(nil)
@@ -627,6 +715,8 @@ if CommandLine.arguments.contains("--test") {
     precondition(Screen.pasted(board) == nil)
     // Letters and digits are keys only when nobody writes text, the others always. A letter goes by what stands on the key (12 is A on a French keyboard).
     precondition(Screen.code(13,"w",false) == 51 && Screen.code(13,"w",true) == nil && Screen.code(12,"a",false) == 29 && Screen.code(29,"0",false) == 7)
+    // (W on a Korean keyboard, Z on a Greek one, and a key with an umlaut, which is no letter on an English one)
+    precondition(Screen.code(13,"ㅈ",false) == 51 && Screen.code(6,"ζ",false) == 54 && Screen.code(13,"ㅈ",true) == nil && Screen.code(33,"ü",false) == 71)
     precondition(Screen.code(36,"\r",true) == 66 && Screen.code(123,"\u{f702}",true) == 21 && Screen.meta([.shift,.control]) == 0x3041)
     precondition(Screen.isText("é") && !Screen.isText("\u{f704}") && !Screen.isText("\r") && !Screen.isText(""))
     // A key comes up as what it went down as, and what is held is let go when somebody else gets the keys.
@@ -647,9 +737,51 @@ if CommandLine.arguments.contains("--test") {
     precondition(Screen.pulled(phone, from: was, to: NSSize(width: 450, height: 640)) == NSSize(width: 450, height: 800))
     precondition(Screen.pulled(phone, from: was, to: NSSize(width: 360, height: 800)) == NSSize(width: 450, height: 800))
     precondition(Screen.pulled(phone, from: was, to: NSSize(width: 10, height: 10)) == NSSize(width: 160, height: 284))
-    // The device says whether somebody writes.
-    screen.handle("typing 0"); precondition(!screen.typing)
-    screen.handle("typing 1"); precondition(screen.typing)
+    // The device says whether somebody writes. An input method is only there then, and the device is asked where the caret is.
+    var ends: [Int32] = [0, 0]
+    precondition(socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0)
+    screen.link = Link(fd: ends[0])
+    func heard(_ f: () -> Void) -> [String] {
+        f()
+        screen.send("end")
+        var l: [String] = []
+        while l.last != "end" {
+            var head = [UInt8](repeating: 0, count: 5)
+            precondition(read(ends[1], &head, 5) == 5)
+            var b = [UInt8](repeating: 0, count: Int(head[1]))
+            precondition(read(ends[1], &b, b.count) == b.count)
+            l.append(String(decoding: b, as: UTF8.self))
+        }
+        return l.dropLast()
+    }
+    func half(_ s: String) { screen.setMarkedText(s, selectedRange: Screen.nowhere, replacementRange: Screen.nowhere) }
+    func put(_ s: String, _ r: NSRange = Screen.nowhere) { screen.insertText(s, replacementRange: r) }
+    precondition(heard { screen.handle("typing 0") } == [] && !screen.typing && screen.inputContext == nil)
+    precondition(heard { screen.handle("typing 1") } == ["c "] && screen.typing && screen.inputContext != nil)
+    // What an input method works on stands in the app, and what comes out of it takes its place.
+    precondition(heard { half("n"); half("ni hao") } == ["c n", "c ni hao"] && screen.hasMarkedText() && screen.markedRange() == NSRange(location: 0, length: 6))
+    precondition(heard { screen.insertText(NSAttributedString(string: "你好"), replacementRange: Screen.nowhere) } == ["x 你好", "c "] && !screen.hasMarkedText())
+    precondition(heard { half("n"); half("") } == ["c n", "c "] && !screen.hasMarkedText())
+    // Who taps somewhere else, or chooses something, is done with the word. In another field nobody goes on with it.
+    precondition(heard { half("ni"); screen.settle(true) } == ["c ni", "x ni", "c "])
+    precondition(heard { half("ni"); screen.act("home") } == ["c ni", "x ni", "c ", "k 0 3 0", "k 1 3 0"])
+    precondition(heard { half("ni"); screen.handle("typing 1") } == ["c ni", "c ", "c "] && !screen.hasMarkedText())
+    // Someone holds a letter and picks one with an accent: that one takes its place. What is further back stays, and so does what was there before the last tap.
+    precondition(heard { put("ae"); put("é", NSRange(location: 1, length: 1)) } == ["x ae", "c ", "k 0 67 0", "k 1 67 0", "x é", "c "])
+    precondition(screen.selectedRange() == NSRange(location: 2, length: 0))
+    precondition(heard { put("b", NSRange(location: 0, length: 1)); screen.settle(true); put("c", NSRange(location: 2, length: 1)) } == ["x b", "c ", "x c", "c "])
+    // A syllable is written anew with every key, out of what macOS finds there. Only what is different goes to the app.
+    var seen = NSRange()
+    precondition(heard { screen.settle(true); put("a ㅎ"); put("하", NSRange(location: 2, length: 1)) } == ["x a ㅎ", "c ", "k 0 67 0", "k 1 67 0", "x 하", "c "])
+    precondition(screen.attributedSubstring(forProposedRange: NSRange(location: 1, length: 9), actualRange: &seen)?.string == " 하" && seen == NSRange(location: 1, length: 2))
+    precondition(screen.attributedSubstring(forProposedRange: NSRange(location: 3, length: 1), actualRange: nil) == nil)
+    precondition(heard { screen.settle(true); put("ti"); put("tie", NSRange(location: 0, length: 2)); put("tiê", NSRange(location: 0, length: 3)) } == ["x ti", "c ", "x e", "c ", "k 0 67 0", "k 1 67 0", "x ê", "c "])
+    precondition(heard { put("\u{17}"); put("two\nlines") } == ["c ", "x two\nlines", "c "])
+    // The list of words opens at the caret, or where somebody has tapped if the app does not know where that is.
+    screen.size = NSSize(width: 400, height: 228); screen.handle("caret 100 20 104 40")
+    precondition(screen.place == NSRect(x: 200, y: 40, width: 8, height: 40))
+    screen.tapped = NSPoint(x: 30, y: 50); screen.handle("caret 0 0 400 228")
+    precondition(screen.place == NSRect(x: 30, y: 38, width: 1, height: 24))
     // The device sends the menu, and the window puts it in the menu bar with its keys.
     screen.buildMenu("group\0file\0File\nitem\0file\0open\0Open APK\0o\0P\ngroup\0device\0Device\nitem\0device\0quick\0Quick settings\0,\0P\nitem\0device\0full\0Full screen\0f\0PC\nitem\0device\0meter\0Show FPS\0F10\0\n")
     let top = NSApp.mainMenu!.items.map { $0.submenu!.items }
