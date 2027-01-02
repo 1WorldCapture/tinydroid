@@ -226,6 +226,35 @@ class Platform {
             for (String[] x : new String[][] { { "EUC_JP", "EUC-JP" }, { "SHIFT-JIS", "Shift_JIS" }, { "windows1251", "windows-1251" }, { "koi8_r", "KOI8-R" }, { "iso8859-15", "ISO-8859-15" }, { "UTF_8", "UTF-8" } }) eq(java.nio.charset.Charset.forName(x[0]).name(), x[1]);
             eq(new String(new byte[] { (byte) 0xa4, (byte) 0xa2 }, "EUC_JP"), "\u3042"); eq(java.nio.charset.Charset.isSupported("EUC_JPN"), false);
         });
+        s.test("generated file stat across opens", () -> {
+            for (String path : new String[] { "/proc/uptime", "/sys/devices/system/cpu/online" }) {
+                StructStat a = Os.stat(path);
+                FileDescriptor fd = Os.open(path, OsConstants.O_RDONLY, 0);
+                try {
+                    FileDescriptor other = Os.open(path, OsConstants.O_RDONLY, 0);
+                    try {
+                        StructStat b = Os.fstat(fd);
+                        eq(b.st_dev, a.st_dev); eq(b.st_ino, a.st_ino); eq(b.st_mode, a.st_mode); eq(b.st_size, a.st_size);
+                        eq(Os.fstat(other).st_ino, b.st_ino);
+                        eq(Os.read(fd, new byte[1], 0, 1), 1);
+                    } finally { Os.close(other); }
+                } finally { Os.close(fd); }
+            }
+        });
+        s.test("directory stat by path and descriptor", () -> {
+            for (String path : new String[] { s.getFilesDir().getPath(), "/system", "/dev", "/dev/pts", "/proc", "/sys" }) {
+                StructStat a = Os.stat(path);
+                FileDescriptor fd = Os.open(path, OsConstants.O_RDONLY, 0);
+                FileDescriptor copy;
+                try {
+                    StructStat b = Os.fstat(fd);
+                    eq(OsConstants.S_ISDIR(b.st_mode), true);
+                    eq(b.st_dev, a.st_dev); eq(b.st_ino, a.st_ino); eq(b.st_mode, a.st_mode); eq(b.st_nlink, a.st_nlink);
+                    copy = Os.dup(fd);
+                } finally { Os.close(fd); }
+                try { eq(Os.fstat(copy).st_ino, a.st_ino); } finally { Os.close(copy); }
+            }
+        });
         s.test("an open file by its number", () -> {
             File f = new File(s.getCacheDir(), "number.txt"); Files.write(f.toPath(), "notes".getBytes());
             try (android.os.ParcelFileDescriptor d = android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY)) {
