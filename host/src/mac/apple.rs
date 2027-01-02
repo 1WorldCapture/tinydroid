@@ -272,6 +272,9 @@ mod tests {
             assert_eq!([4, 32, 60].map(|x| row[x] >> 8 & 255 > 250), [true, false, true], "a strip with indices of kind {ty:#x}");
         }
 
+        // (what comes next draws the triangle again)
+        call(&mut c, "glVertexAttribPointer", &[0, 2, 0x1406, 0, 0, verts.as_ptr() as u64]);
+
         // Now verify ESSL 3.00 + ETC1 compressed texture software decode + VBO draw!
         let vs3 = CString::new("#version 300 es\nlayout(location=0) in vec2 pos;\nout vec2 uv;\nvoid main(){ uv = pos * 0.5 + 0.5; gl_Position = vec4(pos, 0.0, 1.0); }").unwrap();
         let fs3 = CString::new("#version 300 es\nprecision highp float;\nuniform sampler2D tex;\nin vec2 uv;\nout vec4 outColor;\nvoid main(){ outColor = texture(tex, uv); }").unwrap();
