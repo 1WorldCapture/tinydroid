@@ -930,6 +930,26 @@ Kembali
 Home
 Beranda
 
+# The menu of the window on a Mac
+
+Exit full screen
+Kembali ke jendela
+
+File
+Berkas
+
+Paste
+Tempel
+
+Hide Tinydroid
+Sembunyikan Tinydroid
+
+Quit Tinydroid
+Keluar dari Tinydroid
+
+Choose an APK to install. Other files go to Downloads.
+Pilih APK yang mau dipasang. Berkas lain masuk ke Unduhan.
+
 # (in the title of the window)
 game mode
 mode game

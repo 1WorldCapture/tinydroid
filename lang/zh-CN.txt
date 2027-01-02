@@ -930,6 +930,26 @@ Back
 Home
 主屏幕
 
+# The menu of the window on a Mac
+
+Exit full screen
+退出全屏
+
+File
+文件
+
+Paste
+粘贴
+
+Hide Tinydroid
+隐藏 Tinydroid
+
+Quit Tinydroid
+退出 Tinydroid
+
+Choose an APK to install. Other files go to Downloads.
+选择要安装的 APK。其他文件会放到“下载”中。
+
 # (in the title of the window)
 game mode
 游戏模式
