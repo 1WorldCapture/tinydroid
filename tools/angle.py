@@ -54,16 +54,19 @@ c = ANGLE[1]; day = text('git', '-C', src, 'show', '-s', '--format=%ci', 'HEAD')
 (gen / 'angle_commit.h').write_text(f'#define ANGLE_COMMIT_HASH "{c[:12]}"\n#define ANGLE_COMMIT_HASH_SIZE 12\n#define ANGLE_COMMIT_DATE "{day}"\n#define ANGLE_COMMIT_POSITION 0\n')
 # shaders that were kept by another version are not taken
 (gen / 'ANGLEShaderProgramVersion.h').write_text(f'#define ANGLE_PROGRAM_VERSION "{c[:32]}"\n#define ANGLE_PROGRAM_VERSION_HASH_SIZE 16\n')
-# the shaders of ANGLE itself, translated now and not at each start
-air, lib = gen / 'own.air', gen / 'own.metallib'
-run('xcrun', 'metal', '-c', src / M / 'shaders/mtl_internal_shaders_autogen.metal', '-o', air, '--std=macos-metal2.1', '-mmacosx-version-min=10.14'); run('xcrun', 'metallib', air, '-o', lib)
-(gen / 'mtl_internal_shaders_metallib.h').write_text('static constexpr uint8_t gDefaultMetallib[] = {' + ','.join(map(str, lib.read_bytes())) + '};\n')
+# the shaders of ANGLE itself, translated now and not at each start. Only Xcode has the compiler for them: with its command line tools alone ANGLE translates them when it starts
+ready = subprocess.run(['xcrun', 'metal', '--version'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+if ready:
+    air, lib = gen / 'own.air', gen / 'own.metallib'
+    run('xcrun', 'metal', '-c', src / M / 'shaders/mtl_internal_shaders_autogen.metal', '-o', air, '--std=macos-metal2.1', '-mmacosx-version-min=10.14'); run('xcrun', 'metallib', air, '-o', lib)
+    (gen / 'mtl_internal_shaders_metallib.h').write_text('static constexpr uint8_t gDefaultMetallib[] = {' + ','.join(map(str, lib.read_bytes())) + '};\n')
+else: print('there is no compiler for Metal here (Xcode has it): ANGLE translates its shaders when it starts', flush=True)
 
 seen = '__attribute__((visibility("default")))'
 flags = ['-arch', arch, f'-mmacosx-version-min={OLDEST}', '-O2', '-DNDEBUG', '-w', '-fvisibility=hidden', '-fno-strict-aliasing', f'-ffile-prefix-map={work}=angle',
     *('-I' + str(p) for p in (src / 'include', src / 'src', src / 'src/common/base', src / 'src/common/third_party/xxhash/src', gen, zlib / 'google')),
     '-DUSE_SYSTEM_ZLIB', '-DANGLE_OUTSIDE_WEBKIT', '-DANGLE_ENABLE_SHARE_CONTEXT_LOCK=1', '-DANGLE_ENABLE_CONTEXT_MUTEX=1', '-DEGL_NO_X11', '-DANGLE_CAPTURE_ENABLED=0', '-DANGLE_PLATFORM_EXPORT=',
-    '-DANGLE_ENABLE_METAL', '-DANGLE_METAL_HAS_PREBUILT_INTERNAL_SHADERS=1']
+    '-DANGLE_ENABLE_METAL', *(['-DANGLE_METAL_HAS_PREBUILT_INTERNAL_SHADERS=1'] if ready else [])]
 plain = ['-DGL_GLES_PROTOTYPES=0', '-DEGL_EGL_PROTOTYPES=0', '-DLIBANGLE_IMPLEMENTATION']
 named = ['-DGL_GLES_PROTOTYPES=1', '-DEGL_EGL_PROTOTYPES=1', '-DGL_GLEXT_PROTOTYPES', '-DEGL_EGLEXT_PROTOTYPES']
 parts = {

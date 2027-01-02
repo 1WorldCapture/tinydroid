@@ -450,6 +450,8 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     // in a window the settings can keep the apps off the network, unless the command line does that already
     let framed = { #[cfg(windows)] { o.window } #[cfg(not(windows))] { o.screen } };
     if framed { o.cfg.props.push(("tinydroid.window".into(), if o.cfg.net { "net" } else { "1" }.into())); if chosen(&o.data, "net=0") { o.cfg.net = false; } }
+    // (it has keys of its own: java/tinydroid/Prefs.java)
+    if framed && cfg!(target_vendor = "apple") { o.cfg.props.push(("tinydroid.mac".into(), "1".into())); }
     // (a program may start others)
     let _ = prog::WITH.set({
         let mut v: Vec<String> = [("--sys", &o.sys), ("--data", &o.data), ("--share", &o.share), ("--locale", o.speaks.as_ref().unwrap_or(&String::new()))].into_iter().filter(|x| !x.1.is_empty()).flat_map(|x| [x.0.to_string(), x.1.clone()]).collect();

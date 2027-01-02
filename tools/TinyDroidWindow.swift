@@ -101,7 +101,15 @@ final class Screen: NSView, NSWindowDelegate, NSApplicationDelegate {
     deinit { if sharedMapped, let p = shared { munmap(p, sharedSize) } }
     var audio: AVAudioEngine?, player: AVAudioPlayerNode?, format: AVAudioFormat?
     var queued = 0
-    var isFull = false, turning = false
+    // Does the window fill the screen, is it on the way from one to the other, and what does somebody want? macOS takes no order while it is on the way.
+    var isFull = false, turning = false, wish = false
+    func fill(_ on: Bool) { wish = on; if !turning, isFull != on { window?.toggleFullScreen(nil) } }
+    func arrived(_ full: Bool) {
+        isFull = full; turning = false
+        send(full ? "full 1" : "full 0")
+        // (somebody has changed their mind meanwhile)
+        if wish != full { DispatchQueue.main.async { self.fill(self.wish) } }
+    }
     var closing = false
     var quitting = false
     override var acceptsFirstResponder: Bool { true }
@@ -225,8 +233,8 @@ final class Screen: NSView, NSWindowDelegate, NSApplicationDelegate {
         if s.hasPrefix("title ") { window?.title = String(s.dropFirst(6)) }
         else if s.hasPrefix("typing ") { typing = s.hasSuffix("1") }
         else if f[0] == "pick" { pick(f.count > 1 ? f[1] : "") }
-        else if s == "toggle" { window?.toggleFullScreen(nil) }
-        else if s.hasPrefix("fullscreen ") { if isFull != s.hasSuffix("1") { window?.toggleFullScreen(nil) } }
+        else if s == "toggle" { fill(!wish) }
+        else if s.hasPrefix("fullscreen ") { if !turning { fill(s.hasSuffix("1")) } }
         else if s.hasPrefix("reveal ") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: String(s.dropFirst(7)))]) }
         else if f[0] == "askurl", f.count == 5, let window, let url = URL(string: f[2]), ["http", "https"].contains(url.scheme?.lowercased()) {
             let a = NSAlert()
@@ -431,7 +439,7 @@ final class Screen: NSView, NSWindowDelegate, NSApplicationDelegate {
         case "hide": NSApp.hide(nil)
         case "quit": NSApp.terminate(nil)
         case "paste": paste()
-        case "full": window?.toggleFullScreen(nil)
+        case "full": fill(!wish)
         case "back": tap(4)
         case "home": tap(3)
         default: send(id)
@@ -470,14 +478,13 @@ final class Screen: NSView, NSWindowDelegate, NSApplicationDelegate {
         }
         NSApp.mainMenu = main
     }
-    func windowWillEnterFullScreen(_ notification: Notification) { turning = true }
-    func windowWillExitFullScreen(_ notification: Notification) { turning = true }
-    func windowDidFailToEnterFullScreen(_ window: NSWindow) { turning = false }
-    func windowDidFailToExitFullScreen(_ window: NSWindow) { turning = false }
-    func windowDidEnterFullScreen(_ notification: Notification) { isFull = true; turning = false; send("full 1") }
+    func windowWillEnterFullScreen(_ notification: Notification) { turning = true; wish = true }
+    func windowWillExitFullScreen(_ notification: Notification) { turning = true; wish = false }
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) { turning = false; wish = isFull }
+    func windowDidFailToExitFullScreen(_ window: NSWindow) { turning = false; wish = isFull }
+    func windowDidEnterFullScreen(_ notification: Notification) { arrived(true) }
     func windowDidExitFullScreen(_ notification: Notification) {
-        isFull = false; turning = false
-        send("full 0")
+        arrived(false)
         if front >= 0, shaped != (Int(size.width), Int(size.height)) { shape(Int(size.width), Int(size.height)) }
     }
     func windowWillClose(_ notification: Notification) { if !closing { closing = true; send("close") } }

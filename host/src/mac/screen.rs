@@ -371,6 +371,17 @@ mod tests {
         let mut s = Screen::resume(&k).unwrap();
         // (turned, and back)
         for (w, h, c) in [(h, w, [40, 60, 200, 0]), (w, h, [40, 160, 90, 0])] { s.begin(false, w, h, ""); shown(&mut s, c); }
+        // to the full screen and back, and the second order comes while the window is still on its way
+        crate::serve::Front::tell(&mut s, "window full");
+        std::thread::sleep(Duration::from_millis(200));
+        crate::serve::Front::tell(&mut s, "window full");
+        let (mut said, end) = (vec![], Instant::now() + Duration::from_secs(20));
+        while said.len() < 2 {
+            assert!(s.link.read() && Instant::now() < end, "full screen: {said:?}");
+            while let Some((_, d)) = s.link.next() { if d.starts_with(b"full ") { said.push(d[5]); } }
+            sock::wait(&[(s.link.fd, false)], 20_000_000);
+        }
+        assert_eq!(said, b"10");
         std::thread::sleep(Duration::from_secs(1));
         if let Some(f) = std::env::var_os("TINYDROID_SHOT") { assert!(std::process::Command::new("screencapture").arg("-x").arg(f).status().unwrap().success()); }
     }
