@@ -43,7 +43,11 @@ On Apple silicon and Intel Macs, Rust and the command line tools of Xcode are en
     target/release/TinyDroidWindow --test
     ./target/release/tinydroid --net --sys image --data storage
 
-For optional GPU rendering, set `TINYDROID_ANGLE_DIR` to the absolute directory containing the matching macOS builds of `libEGL.dylib` and `libGLESv2.dylib` from ANGLE. Use libraries you trust. Add `--gl gpu` to request OpenGL ES through Metal. Without the libraries the CPU draws the picture.
+For games, the graphics card draws through ANGLE, which turns OpenGL ES into Metal. This builds it from its source and puts it beside the program (`x86_64` on an Intel Mac):
+
+    python3 tools/angle.py arm64 target/release
+
+It needs Xcode, not only its command line tools, because of the compiler for Metal. Nothing that somebody else has compiled is downloaded: the source comes from the project itself, at a commit that is written down in the script. `TINYDROID_ANGLE_DIR` names another folder with `libEGL.dylib` and `libGLESv2.dylib`. `--gl gpu` uses the graphics card for every app. Without the libraries, or with a graphics card that is not of the second GPU family for Macs or newer (`MTLGPUFamily.mac2`), the processor draws the picture.
 
 `TinyDroidWindow` is the AppKit window and must sit beside `tinydroid`, or `TINYDROID_WINDOW` names its path. The device draws into a private 16 MiB mapping that both have open; a local socket carries input, audio, frame notices and the menu. Close the window to end the device. The keys of the menu are in [usage.md](usage.md). "Open APK" on the home screen asks for a file, and files can be dropped on the window, with one app at most: an app is installed and opens, anything else goes to the Download folder of the device. `--serve 8080 --net` still opens the screen as a page in the browser.
 
