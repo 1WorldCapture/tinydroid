@@ -15,4 +15,6 @@ xcrun swiftc -O -target "$A-apple-macos$MACOSX_DEPLOYMENT_TARGET" tools/TinyDroi
 python3 -B tools/angle.py "$A" "$D"
 # nobody has signed it. Apple silicon wants a signature all the same, and one that names nobody is enough
 for f in tinydroid TinyDroidWindow libEGL.dylib libGLESv2.dylib; do codesign --force -s - "$D/$f"; lipo "$D/$f" -verify_arch "$A"; xcrun vtool -show-build "$D/$f" | grep -q "minos $MACOSX_DEPLOYMENT_TARGET" || { echo "$f is for a newer macOS"; exit 1; }; done
-rm -f "$O"; (cd "$T" && find "${D##*/}" | LC_ALL=C sort | zip -q -9 -X -y -@ "$O"); rm -rf "$T"; ls -la "$O"
+# (zip takes options out of a variable that is called ZIP, and makes another file then)
+unset ZIP ZIPOPT; rm -f "$O"; (cd "$T" && find "${D##*/}" | LC_ALL=C sort | zip -q -9 -X -y -@ "$O"); [ "$(unzip -Z1 "$O" | wc -l)" -eq "$(find "$D" | wc -l)" ] || { echo "the package is not complete"; exit 1; }
+rm -rf "$T"; ls -la "$O"
