@@ -235,6 +235,36 @@ class Platform {
             eq((Os.lstat("/proc/self/exe").st_mode & OsConstants.S_IFMT) == OsConstants.S_IFLNK, true); eq(Os.readlink("/proc/self/exe"), "/system/bin/app_process64"); eq(Files.isSymbolicLink(java.nio.file.Paths.get("/proc/self/exe")), true); eq(new File("/proc/self/exe").exists(), true);
             eq(Os.sysconf(OsConstants._SC_PAGESIZE), 4096L); eq(Os.sysconf(OsConstants._SC_CLK_TCK), 100L); eq(Os.sysconf(OsConstants._SC_NPROCESSORS_CONF), (long) Runtime.getRuntime().availableProcessors());
         });
+        s.test("what lies in an open folder, by its number", () -> {
+            File d = new File(s.getCacheDir(), "open"), c = new File(d, "child"); Suite.wipe(d); d.mkdir(); Suite.write(c, "notes"); Os.symlink("child", d + "/link");
+            File[] f = { d, c, new File("/proc"), new File("/system") }; android.os.ParcelFileDescriptor[] p = new android.os.ParcelFileDescriptor[4]; String[] n = new String[4];
+            for (int i = 0; i < 4; i++) { p[i] = android.os.ParcelFileDescriptor.open(f[i], android.os.ParcelFileDescriptor.MODE_READ_ONLY); n[i] = "/proc/self/fd/" + p[i].getFd(); }
+            Os.close(Os.open(n[0] + "/child", OsConstants.O_RDONLY | OsConstants.O_NOFOLLOW, 0));
+            for (String w : new String[] { n[0] + "/child", n[0] + "/link", n[0] + "/../open/./child", "/dev/fd/" + p[0].getFd() + "/child", "/proc/" + android.os.Process.myPid() + "/fd/" + p[0].getFd() + "/child" }) { eq(read(w), "notes"); eq(new String(Files.readAllBytes(Paths.get(w))), "notes"); }
+            eq(read(n[2] + "/version"), read("/proc/version"));
+            // a link where none is wanted, what is no folder, what is not there, and a number that nobody has
+            for (Object[] k : new Object[][] { { n[0] + "/link", OsConstants.ELOOP }, { n[1] + "/child", OsConstants.ENOTDIR }, { n[0] + "/none", OsConstants.ENOENT }, { "/proc/self/fd/9999/child", OsConstants.ENOENT } }) try { Os.open((String) k[0], OsConstants.O_RDONLY | OsConstants.O_NOFOLLOW, 0); eq(k[0], "refused"); } catch (ErrnoException e) { eq(e.errno, k[1]); }
+            // what nobody may do by the name he may not do this way either
+            int[] no = new int[2]; for (int i = 0; i < 2; i++) try { Os.mkdir((i == 0 ? "/system" : n[3]) + "/new", 0700); } catch (ErrnoException e) { no[i] = e.errno; } eq(no[0] != 0, true); eq(no[1], no[0]);
+            eq(new TreeSet<>(Arrays.asList(new File(n[0]).list())).toString(), "[child, link]"); eq(Os.readlink(n[0] + "/link"), "child"); eq(Files.isSymbolicLink(Paths.get(n[0], "link")), true); eq(Os.stat(n[0] + "/child").st_ino, Os.stat(c.getPath()).st_ino);
+            eq(new File(n[0], "link").getCanonicalPath(), c.getCanonicalPath()); eq(Paths.get(n[0]).toRealPath().toString(), d.getCanonicalPath()); eq(Paths.get(n[0], "child").toRealPath().toString(), c.getCanonicalPath());
+            // (the value of a variable is no path)
+            Os.setenv("SUITE_N", n[0] + "/child", true); eq(Os.getenv("SUITE_N"), n[0] + "/child"); Os.unsetenv("SUITE_N");
+            p[1].close(); Suite.wipe(d); eq(new File(n[0], "child").exists(), false); for (android.os.ParcelFileDescriptor x : p) x.close();
+        });
+        s.test("files that are made, moved and removed by the number of their folder", () -> {
+            File d = new File(s.getCacheDir(), "open"); Suite.wipe(d); d.mkdir();
+            try (android.os.ParcelFileDescriptor p = android.os.ParcelFileDescriptor.open(d, android.os.ParcelFileDescriptor.MODE_READ_ONLY)) {
+                String n = "/proc/self/fd/" + p.getFd(); File g = new File(n, "a/new");
+                // the number with a slash is still not the folder itself
+                try { Os.remove(n + "/"); } catch (ErrnoException e) { } eq(d.exists(), true);
+                Os.mkdir(n + "/a", 0700); Files.createDirectory(Paths.get(n, "b")); eq(new File(n, "c").mkdir(), true); eq(g.createNewFile(), true); eq(g.setLastModified(1_000_000_000_000L), true); eq(new File(d, "a/new").lastModified(), 1_000_000_000_000L); Suite.write(new File(n, "b/more"), "notes");
+                Os.chmod(n + "/a/new", 0400); Os.chmod(d + "/b/more", 0400); eq(Os.stat(d + "/a/new").st_mode, Os.stat(d + "/b/more").st_mode); eq(Os.access(n + "/a/new", OsConstants.R_OK), true); eq(new File(n, "a/new").canWrite(), new File(d, "b/more").canWrite()); Os.mkfifo(n + "/pipe", 0600); eq(OsConstants.S_ISFIFO(Os.stat(d + "/pipe").st_mode), true); Os.remove(n + "/pipe"); eq(new String(Os.getxattr(n + "/a", "security.selinux")), new String(Os.getxattr(d + "/a", "security.selinux")));
+                Os.rename(n + "/a/new", n + "/a/old"); Files.move(Paths.get(n, "b", "more"), Paths.get(n, "a", "more")); Files.delete(Paths.get(n, "b")); Os.remove(n + "/c"); Os.symlink("a/more", n + "/one"); Files.createSymbolicLink(Paths.get(n, "two"), Paths.get("one"));
+                eq(new TreeSet<>(Arrays.asList(d.list())).toString(), "[a, one, two]"); eq(new TreeSet<>(Arrays.asList(new File(d, "a").list())).toString(), "[more, old]"); eq(read(d + "/two"), "notes");
+            }
+            Suite.wipe(d);
+        });
         s.test("installer", () -> {
             PackageInstaller q = s.getPackageManager().getPackageInstaller(); eq(q.getMySessions().size(), 0); eq(s.getPackageManager().canRequestPackageInstalls(), true);
             java.util.concurrent.LinkedBlockingQueue<Intent> got = new java.util.concurrent.LinkedBlockingQueue<>();
