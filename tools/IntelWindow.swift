@@ -99,10 +99,10 @@ final class Screen: NSView, NSWindowDelegate {
                 NSLog("%@",e.localizedDescription)
                 self.window?.title = "Tinydroid · Disconnected, ⌘R connects again"
                 self.socket = nil
-                self.files = []; self.file = nil; self.window?.subtitle = ""
+                self.files = []; self.file = nil; self.held = [:]; self.window?.subtitle = ""
                 return
             case .success(.string(let t)):
-                if t == "pick" { self.pick() } else if t == "more" { self.more() } else if t == "window full" { self.window?.toggleFullScreen(nil) }
+                if t == "pick" { self.pick() } else if t == "more" { self.more() } else if t.hasPrefix("typing ") { self.typing = t.hasSuffix("1") } else if t == "window full" { self.window?.toggleFullScreen(nil) }
             case .success(.data(let d)):
                 // (0 and 1 is what lies above the picture of a page: nobody asks for that here)
                 if d.count >= 4 && d[0] == 0 && d[1] == 0 { if d[2] == 0 { self.sound(d) } }
@@ -285,10 +285,46 @@ final class Screen: NSView, NSWindowDelegate {
     @objc func turnScreen() { send("turn") }
     // (0: as big as the device wants them, and part of its picture)
     @objc func quick() { send("quick 0 1") }
-    @objc func reconnect() { files = []; file = nil; window?.subtitle = ""; socket?.cancel(); sheets = []; front = -1; connect() }
+    @objc func reconnect() { files = []; file = nil; held = [:]; window?.subtitle = ""; socket?.cancel(); sheets = []; front = -1; connect() }
+    // A key is down for as long as somebody holds it, and comes up as what it went down as: by then it may stand for something else.
+    var held: [UInt16:Int] = [:]
+    // Does somebody write text? Then the keys with characters on them are text, otherwise they are keys, as games want them.
+    var typing = false
+    static let always: [UInt16:Int] = [53:4,36:66,76:66,51:67,48:61,117:112,115:122,119:123,116:92,121:93,123:21,124:22,125:20,126:19]
+    static let signs: [UInt16:Int] = [49:62,43:55,47:56,27:69,24:70,33:71,30:72,42:73,41:74,39:75,44:76,50:68,29:7,18:8,19:9,20:10,21:11,23:12,22:13,26:14,28:15,25:16,
+        82:144,83:145,84:146,85:147,86:148,87:149,88:150,89:151,91:152,92:153,65:158,67:155,69:157,75:154,78:156,122:131,120:132,99:133,118:134,96:135,97:136,98:137,100:138,101:139,111:142]
+    // Shift and Ctrl on both sides, and which bit says that they are down
+    static let sides: [UInt16:(Int,UInt)] = [56:(59,0x2),60:(60,0x4),59:(113,0x1),62:(114,0x2000)]
+    static func code(_ key: UInt16, _ text: String?, _ typing: Bool) -> Int? {
+        if let k = always[key] { return k }
+        if typing { return nil }
+        // A letter goes by what stands on the key: other keyboards have them elsewhere.
+        if let t = text?.uppercased().utf8, t.count == 1, let c = t.first, c >= 65, c <= 90 { return Int(c)-65+29 }
+        return signs[key]
+    }
+    // Shift, Ctrl and Caps Lock as Android counts them
+    static func meta(_ f: NSEvent.ModifierFlags) -> Int { (f.contains(.shift) ? 0x41 : 0) | (f.contains(.control) ? 0x3000 : 0) | (f.contains(.capsLock) ? 0x100000 : 0) }
+    // Function keys have characters of their own on a Mac, which are no text.
+    static func isText(_ t: String) -> Bool { !t.isEmpty && t.unicodeScalars.allSatisfy { $0.value >= 32 && $0.value != 127 && !(0xf700...0xf8ff).contains($0.value) } }
+    func letGo() { for k in held.values { send("k 1 \(k) 0") }; held = [:] }
+    // Somebody else gets the keys from now on.
+    func windowDidResignKey(_ notification: Notification) { letGo() }
     override func keyDown(with e: NSEvent) {
-        if let k = [53:4,36:66,51:67,48:61,123:21,124:22,125:20,126:19][Int(e.keyCode)] { tap(k) }
-        else if !e.modifierFlags.contains(.command), let text = e.characters { send("x "+text) }
+        let f = e.modifierFlags
+        if f.contains(.command) { return }
+        // (Ctrl+Shift+F9 is for the keys of a game and never a text: core/src/keymap.rs)
+        let text = typing && !(e.keyCode == 101 && f.contains(.control) && f.contains(.shift))
+        // Option with a key writes a character of its own.
+        let k = held[e.keyCode] ?? (f.contains(.option) ? Screen.always[e.keyCode] : Screen.code(e.keyCode,e.charactersIgnoringModifiers,text))
+        if let k { held[e.keyCode] = k; send("k 0 \(k) \(Screen.meta(f))") }
+        else if let t = e.characters, Screen.isText(t) { send("x "+t) }
+    }
+    override func keyUp(with e: NSEvent) { if let k = held.removeValue(forKey:e.keyCode) { send("k 1 \(k) \(Screen.meta(e.modifierFlags))") } }
+    override func flagsChanged(with e: NSEvent) {
+        // While Command is down macOS does not say that another key comes up.
+        if e.modifierFlags.contains(.command) { letGo(); return }
+        guard let (k,bit) = Screen.sides[e.keyCode] else { return }
+        if e.modifierFlags.rawValue & bit == 0 { keyUp(with:e) } else if !typing { held[e.keyCode] = k; send("k 0 \(k) \(Screen.meta(e.modifierFlags))") }
     }
     func windowWillClose(_ notification: Notification) { socket?.cancel(); NSApp.terminate(nil) }
 }
@@ -394,6 +430,18 @@ if CommandLine.arguments.contains("--test") {
     let (one, none, two) = (Screen.order([some[0],some[1]]), Screen.order([dir]), Screen.order(some))
     try! FileManager.default.removeItem(at:dir)
     precondition(one == [some[1],some[0]] && none == nil && two == nil)
+    // Letters and digits are keys only when nobody writes text, the others always. A letter goes by what stands on the key (12 is A on a French keyboard).
+    precondition(Screen.code(13,"w",false) == 51 && Screen.code(13,"w",true) == nil && Screen.code(12,"a",false) == 29 && Screen.code(29,"0",false) == 7)
+    precondition(Screen.code(36,"\r",true) == 66 && Screen.code(123,"\u{f702}",true) == 21 && Screen.meta([.shift,.control]) == 0x3041)
+    precondition(Screen.isText("é") && !Screen.isText("\u{f704}") && !Screen.isText("\r") && !Screen.isText(""))
+    // A key comes up as what it went down as, and what is held is let go when somebody else gets the keys.
+    func press(_ t: NSEvent.EventType, _ n: UInt16, _ c: String) -> NSEvent { NSEvent.keyEvent(with:t,location:.zero,modifierFlags:[],timestamp:0,windowNumber:0,context:nil,characters:c,charactersIgnoringModifiers:c,isARepeat:false,keyCode:n)! }
+    screen.keyDown(with:press(.keyDown,13,"w")); screen.keyDown(with:press(.keyDown,2,"d")); screen.typing = true
+    precondition(screen.held == [13:51,2:32])
+    screen.keyUp(with:press(.keyUp,13,"w")); screen.keyDown(with:press(.keyDown,0,"a"))
+    precondition(screen.held == [2:32])
+    screen.letGo()
+    precondition(screen.held.isEmpty)
     // The bar stays at the lower edge, whatever size the window gets.
     let all = desk(screen,NSRect(x:0,y:0,width:405,height:900))
     all.setFrameSize(NSSize(width:800,height:500))
